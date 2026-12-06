@@ -15,7 +15,7 @@ use super::{Obj, Params, STAGES, build, more, nul, py_sum};
 use crate::{
     AppState, clock,
     meeting::{SIGUN_FULL, fmt_g},
-    ported, proxy, reply, runtime, setting,
+    ported, proxy, runtime, setting,
     situation::{Ctx, compute, forecast, num::Num, py_str, truthy},
     wiki::Wiki,
 };
@@ -361,7 +361,7 @@ async fn gauge_answer(
     headers: HeaderMap,
     tok: String,
 ) -> Option<Value> {
-    if method != Method::GET || headers.contains_key(header::RANGE) || reply::demo() {
+    if method != Method::GET || headers.contains_key(header::RANGE) {
         return None;
     }
     let db = app.db.clone()?;

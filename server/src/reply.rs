@@ -1172,13 +1172,6 @@ fn form(
     }))))
 }
 
-/// 파이썬 판 config.DEMO — 시연판 state 는 사본이라 Rust 의 GN_STATE 와 다르다
-pub(crate) fn demo() -> bool {
-    ["GN_DEMO", "GN_SNAP"]
-        .iter()
-        .any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty()))
-}
-
 // ── 처리기 ───────────────────────────────────────────────────────────
 
 fn with_status(v: &Value, code: StatusCode) -> Response {
@@ -1467,7 +1460,6 @@ pub async fn page(
 ) -> Response {
     if req.method() == Method::GET
         && !req.headers().contains_key(header::RANGE)
-        && !demo()
         && let Some(db) = app.db.clone()
     {
         let path = req.uri().path().to_owned();

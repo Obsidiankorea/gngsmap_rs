@@ -109,14 +109,13 @@ pub struct Sansatai {
 impl Sansatai {
     pub fn new(
         get: &impl Fn(&str) -> Option<String>,
-        demo: bool,
         db: Option<Db>,
         writes: bool,
     ) -> anyhow::Result<Option<Self>> {
         if get("GN_SANSATAI").as_deref() != Some("1") {
             return Ok(None);
         }
-        let db = need("GN_SANSATAI", demo, db, writes)?;
+        let db = need("GN_SANSATAI", db, writes)?;
         let Some((base, live)) = addr(get, "GN_SANSATAI_URL", Some("GN_SANSATAI_LIVE"), LIVE_URL)?
         else {
             bail!("GN_SANSATAI=1 인데 GN_SANSATAI_URL 이 없다 — 기본값은 없다");
@@ -1119,11 +1118,10 @@ pub async fn risk_png(
 /// 켠다(watch::start).
 pub fn start(
     get: &impl Fn(&str) -> Option<String>,
-    demo: bool,
     db: Option<&Db>,
     writes: bool,
 ) -> anyhow::Result<bool> {
-    let Some(s) = Sansatai::new(get, demo, db.cloned(), writes)? else {
+    let Some(s) = Sansatai::new(get, db.cloned(), writes)? else {
         tracing::info!(
             "산사태정보시스템 스위치 꺼짐 — /api/sansatai · risk.png 는 파이썬 판으로 넘긴다"
         );

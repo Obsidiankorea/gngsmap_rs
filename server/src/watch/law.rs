@@ -108,14 +108,13 @@ impl Law {
     /// `GN_LAW=1` 이 아니면 Ok(None). 켰는데 이상하면 Err(뜨지 않는다).
     pub fn new(
         get: &impl Fn(&str) -> Option<String>,
-        demo: bool,
         db: Option<Db>,
         writes: bool,
     ) -> anyhow::Result<Option<Self>> {
         if get("GN_LAW").as_deref() != Some("1") {
             return Ok(None);
         }
-        let db = need("GN_LAW", demo, db, writes)?;
+        let db = need("GN_LAW", db, writes)?;
         let Some((url, live)) = addr(get, "GN_LAW_URL", Some("GN_LAW_LIVE"), LIVE_URL)? else {
             bail!("GN_LAW=1 인데 GN_LAW_URL 이 없다 — 기본값은 없다");
         };

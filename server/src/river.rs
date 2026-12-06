@@ -138,11 +138,10 @@ impl River {
     /// `GN_RIVER=1` 이 아니면 Ok(None). 켰는데 이상하면 Err(뜨지 않는다).
     pub fn new(
         get: &impl Fn(&str) -> Option<String>,
-        demo: bool,
         db: Option<Db>,
         writes: bool,
     ) -> anyhow::Result<Option<Self>> {
-        let Some(c) = live::conf(get, "RIVER", LIVE_URL, demo, db.is_some())? else {
+        let Some(c) = live::conf(get, "RIVER", LIVE_URL, db.is_some())? else {
             return Ok(None);
         };
         let key = live::key(get, "GN_RIVER_KEY")?

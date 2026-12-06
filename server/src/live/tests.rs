@@ -106,13 +106,10 @@ fn switches_are_exact_and_refuse_what_could_be_live() {
             ("GN_RIVER_URL", live),
             ("GN_RIVER_LIVE", "1"),
         ]);
-        assert!(
-            conf(&g, "RIVER", live, false, true).unwrap().is_none(),
-            "{v:?}"
-        );
+        assert!(conf(&g, "RIVER", live, true).unwrap().is_none(), "{v:?}");
     }
     assert!(
-        conf(&env(&RIVER_OK), "RIVER", live, false, true)
+        conf(&env(&RIVER_OK), "RIVER", live, true)
             .unwrap()
             .is_some()
     );
@@ -136,10 +133,7 @@ fn switches_are_exact_and_refuse_what_could_be_live() {
         ("GN_RIVER_URL", "ftp://127.0.0.1/x", "http 아님"),
         ("GN_RIVER_EVERY", "x", "주기 글"),
     ] {
-        assert!(
-            conf(&with(k, v), "RIVER", live, false, true).is_err(),
-            "{why}"
-        );
+        assert!(conf(&with(k, v), "RIVER", live, true).is_err(), "{why}");
     }
     // 진짜 주소는 LIVE=1 과 글자 그대로일 때만
     let g = env(&[
@@ -147,22 +141,18 @@ fn switches_are_exact_and_refuse_what_could_be_live() {
         ("GN_RIVER_URL", live),
         ("GN_RIVER_LIVE", "1"),
     ]);
-    assert!(conf(&g, "RIVER", live, false, true).unwrap().unwrap().live);
+    assert!(conf(&g, "RIVER", live, true).unwrap().unwrap().live);
     let g = env(&[
         ("GN_RIVER", "1"),
         ("GN_RIVER_URL", "https://api.hrfco.go.kr/"),
         ("GN_RIVER_LIVE", "1"),
     ]);
     assert!(
-        conf(&g, "RIVER", live, false, true).is_err(),
+        conf(&g, "RIVER", live, true).is_err(),
         "글자가 다르면 진짜 주소 아님"
     );
     assert!(
-        conf(&env(&RIVER_OK), "RIVER", live, true, true).is_err(),
-        "시연판"
-    );
-    assert!(
-        conf(&env(&RIVER_OK), "RIVER", live, false, false).is_err(),
+        conf(&env(&RIVER_OK), "RIVER", live, false).is_err(),
         "state 없음"
     );
     // 키
@@ -175,7 +165,7 @@ fn switches_are_exact_and_refuse_what_could_be_live() {
 fn services_refuse_without_their_gates() {
     let db = || Some(Db::new(std::env::temp_dir()));
     // 하천 — 키가 주소 길에 들어간다 · 갈아타기는 쓰기 스위치와 같이
-    let r = |p: &[(&str, &str)], w| crate::river::River::new(&env(p), false, db(), w);
+    let r = |p: &[(&str, &str)], w| crate::river::River::new(&env(p), db(), w);
     assert!(r(&RIVER_OK, false).unwrap().is_some());
     let mut p = RIVER_OK.to_vec();
     p[2] = ("GN_RIVER_KEY", "a/b");
@@ -191,7 +181,7 @@ fn services_refuse_without_their_gates() {
         ("GN_ITS_KEY", "k"),
         ("GN_ITS_CUTOVER", "1"),
     ];
-    let i = |p: &[(&str, &str)], w| crate::its::Its::new(&env(p), false, db(), w);
+    let i = |p: &[(&str, &str)], w| crate::its::Its::new(&env(p), db(), w);
     assert!(i(&its, true).unwrap().is_some());
     assert!(i(&its, false).is_err(), "GN_WRITE 없음");
     assert!(i(&its[..3], true).is_err(), "CUTOVER 없음");
@@ -202,7 +192,7 @@ fn services_refuse_without_their_gates() {
         ("GN_SAFETY_CUTOVER", "1"),
         ("GN_SAFETY_RES_KEY", "k"),
     ];
-    let f = |p: &[(&str, &str)], w| crate::safety::Safety::new(&env(p), false, db(), w);
+    let f = |p: &[(&str, &str)], w| crate::safety::Safety::new(&env(p), db(), w);
     assert!(f(&sd, true).unwrap().is_some());
     assert!(f(&sd, false).is_err(), "GN_WRITE 없음");
     assert!(f(&sd[..3], true).is_err(), "키 하나도 없음");
@@ -407,23 +397,23 @@ async fn switches_off_forward_and_never_call_out() {
             ("GN_SAFETY_CUTOVER", "1"),
         ]);
         assert!(
-            crate::river::River::new(&g, false, Some(db.clone()), write)
+            crate::river::River::new(&g, Some(db.clone()), write)
                 .unwrap()
                 .is_none()
         );
         assert!(
-            crate::its::Its::new(&g, false, Some(db.clone()), write)
+            crate::its::Its::new(&g, Some(db.clone()), write)
                 .unwrap()
                 .is_none()
         );
         assert!(
-            crate::safety::Safety::new(&g, false, Some(db.clone()), write)
+            crate::safety::Safety::new(&g, Some(db.clone()), write)
                 .unwrap()
                 .is_none()
         );
         assert!(crate::river::SWITCH.get().is_none() && crate::its::SWITCH.get().is_none());
         assert!(crate::safety::SWITCH.get().is_none() && super::KICK.get().is_none());
-        let w = Writes::new(write.then_some("1"), Some(&db), false).unwrap();
+        let w = Writes::new(write.then_some("1"), Some(&db)).unwrap();
         let before = files(&dir);
         let app = AppState {
             up: proxy::Upstream::new(&up).unwrap(),

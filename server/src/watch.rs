@@ -364,17 +364,16 @@ pub fn tg_init(get: &impl Fn(&str) -> Option<String>) -> anyhow::Result<Option<&
 /// 스위치를 읽어 켠다(main). 켠 것은 `LAW` · `RHWP` 에, 날마다 일도 띄운다.
 pub fn start(db: Option<&Db>, writes: bool) -> anyhow::Result<()> {
     let get = |k: &str| std::env::var(k).ok();
-    let demo = live::demo();
     if get("GN_RIVER_ALERT").as_deref() == Some("1") && crate::river::SWITCH.get().is_none() {
         bail!("GN_RIVER_ALERT=1 은 GN_RIVER=1 과 같이 켠다");
     }
-    let law = law::Law::new(&get, demo, db.cloned(), writes)?;
-    let rhwp = rhwp::Rhwp::new(&get, demo, db.cloned(), writes)?;
+    let law = law::Law::new(&get, db.cloned(), writes)?;
+    let rhwp = rhwp::Rhwp::new(&get, db.cloned(), writes)?;
     let sansatai_on = get("GN_SANSATAI").as_deref() == Some("1");
     if law.is_some() || rhwp.is_some() || sansatai_on {
         tg_init(&get)?;
     }
-    let sansatai_live = sansatai::start(&get, demo, db, writes)?;
+    let sansatai_live = sansatai::start(&get, db, writes)?;
     let live = law.as_ref().is_some_and(|l| l.live)
         || rhwp.as_ref().is_some_and(|r| r.live)
         || sansatai_live
@@ -408,11 +407,8 @@ pub fn start(db: Option<&Db>, writes: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// 켰을 때 공통 — 시연판 · state 없음 · 쓰기 스위치 없음이면 뜨지 않는다.
-pub(crate) fn need(sw: &str, demo: bool, db: Option<Db>, writes: bool) -> anyhow::Result<Db> {
-    if demo {
-        bail!("{sw}=1 은 시연판(GN_DEMO · GN_SNAP)에서 쓰지 않는다");
-    }
+/// 켰을 때 공통 — state 없음 · 쓰기 스위치 없음이면 뜨지 않는다.
+pub(crate) fn need(sw: &str, db: Option<Db>, writes: bool) -> anyhow::Result<Db> {
     let db = db.with_context(|| format!("{sw}=1 인데 GN_STATE 가 없다"))?;
     if !writes {
         bail!(

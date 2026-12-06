@@ -88,10 +88,9 @@ impl Pass {
     /// `GN_KMA_PASS=1` 이 아니면 Ok(None). 켰는데 이상하면 **뜨지 않는다**.
     pub fn new(
         get: impl Fn(&str) -> Option<String>,
-        demo: bool,
         has_state: bool,
     ) -> anyhow::Result<Option<Arc<Self>>> {
-        let Some(c) = live::conf(&get, "KMA_PASS", LIVE_URL, demo, has_state)? else {
+        let Some(c) = live::conf(&get, "KMA_PASS", LIVE_URL, has_state)? else {
             return Ok(None);
         };
         let u = Url::parse(&c.url).context("GN_KMA_PASS_URL 을 못 읽었다")?;
@@ -133,7 +132,7 @@ impl Pass {
 
     /// 켜졌으면 `SWITCH` 에 — main 이 뜰 때 한 번.
     pub fn start(has_state: bool) -> anyhow::Result<()> {
-        let Some(p) = Self::new(|k| std::env::var(k).ok(), live::demo(), has_state)? else {
+        let Some(p) = Self::new(|k| std::env::var(k).ok(), has_state)? else {
             tracing::info!("기상청 대신 받기 스위치 꺼짐 — /api/kma/pass 는 파이썬 판으로 넘긴다");
             return Ok(());
         };
@@ -427,16 +426,16 @@ mod tests {
     #[test]
     fn switch() {
         // 꺼짐(기본) — 아무것도 없다
-        assert!(Pass::new(env(&[]), false, true).unwrap().is_none());
+        assert!(Pass::new(env(&[]), true).unwrap().is_none());
         assert!(
-            Pass::new(env(&[("GN_KMA_PASS", "true")]), false, true)
+            Pass::new(env(&[("GN_KMA_PASS", "true")]), true)
                 .unwrap()
                 .is_none()
         );
         let on = |extra: &[(&str, &str)]| {
             let mut v = vec![("GN_KMA_PASS", "1")];
             v.extend_from_slice(extra);
-            Pass::new(env(&v), false, true)
+            Pass::new(env(&v), true)
         };
         // 주소 · 키가 없거나 loopback 이 아니면 뜨지 않는다
         assert!(on(&[("GN_KMA_PASS_KEY", "k")]).is_err());
@@ -509,7 +508,7 @@ mod tests {
         .unwrap();
         assert!(!p.live);
         assert_eq!(p.base, "http://127.0.0.1:9301");
-        // 시연판 · state 없음은 뜨지 않는다
+        // state 없음은 뜨지 않는다
         assert!(
             Pass::new(
                 env(&[
@@ -517,19 +516,6 @@ mod tests {
                     ("GN_KMA_PASS_URL", "http://127.0.0.1:9301"),
                     ("GN_KMA_PASS_KEY", "k")
                 ]),
-                true,
-                true
-            )
-            .is_err()
-        );
-        assert!(
-            Pass::new(
-                env(&[
-                    ("GN_KMA_PASS", "1"),
-                    ("GN_KMA_PASS_URL", "http://127.0.0.1:9301"),
-                    ("GN_KMA_PASS_KEY", "k")
-                ]),
-                false,
                 false
             )
             .is_err()
@@ -544,7 +530,6 @@ mod tests {
                 ("GN_KMA_PASS_URL", "http://127.0.0.1:9301"),
                 ("GN_KMA_PASS_KEY", "k+/=Ab~"),
             ]),
-            false,
             true,
         )
         .unwrap()

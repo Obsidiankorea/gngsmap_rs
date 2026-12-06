@@ -67,7 +67,6 @@ fn flood_elsewhere_shows_key_and_file_time() {
                 ("GN_SAFETY_RES_KEY", "k"),
                 ("GN_SAFETY_FLOOD", flood),
             ]),
-            false,
             Some(crate::db::Db::new(dir.clone())),
             true,
         )

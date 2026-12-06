@@ -2,7 +2,7 @@
 /* 공지 팝업 — 관리자가 '팝업'으로 올린 공지(posts.html)를 지도를 열 때 한 번. '확인'하면 그 공지는 다시 뜨지 않는다
    (gn-notice-seen — gn-* 라 계정 화면 저장에 따라가 다른 PC 에서도). 처음 안내(13-tour)가 떠 있으면 끝난 뒤에 */
 async function noticePop() {
-  if (window.GN_SNAP || CASE) return;
+  if (CASE) return;
   let rows;
   try { rows = (await getJson("/api/posts/popup")).rows || []; } catch { return; }
   let seen = [];

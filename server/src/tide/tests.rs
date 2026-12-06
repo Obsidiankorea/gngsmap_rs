@@ -39,15 +39,15 @@ fn off_unless_exactly_one() {
     for s in ["", "0", "true", " 1", "1 "] {
         let mut p = OK.to_vec();
         p[0] = ("GN_TIDE", s);
-        assert!(Tide::new(env(&p), false, true).unwrap().is_none(), "{s:?}");
+        assert!(Tide::new(env(&p), true).unwrap().is_none(), "{s:?}");
     }
     // 꺼져 있으면 나머지는 읽지도 않는다(진짜 주소여도)
     assert!(
-        Tide::new(env(&[("GN_TIDE_URL", LIVE_URL)]), false, true)
+        Tide::new(env(&[("GN_TIDE_URL", LIVE_URL)]), true)
             .unwrap()
             .is_none()
     );
-    assert!(Tide::new(env(&OK), false, true).unwrap().is_some());
+    assert!(Tide::new(env(&OK), true).unwrap().is_some());
 }
 
 #[test]
@@ -76,19 +76,18 @@ fn refuses_what_could_be_live() {
         ("GN_TIDE_KEY", "a b", "빈칸 든 키"),
         ("GN_TIDE_EVERY", "x", "주기 글"),
     ] {
-        assert!(Tide::new(env(&with(k, v)), false, true).is_err(), "{why}");
+        assert!(Tide::new(env(&with(k, v)), true).is_err(), "{why}");
     }
-    assert!(Tide::new(env(&OK), true, true).is_err(), "시연판");
-    assert!(Tide::new(env(&OK), false, false).is_err(), "GN_STATE 없음");
+    assert!(Tide::new(env(&OK), false).is_err(), "GN_STATE 없음");
     // live 문 — 글자 그대로의 진짜 주소만(이 시험은 만들기만 하고 부르지 않는다)
     let mut live = OK.to_vec();
     live[1] = ("GN_TIDE_URL", LIVE_URL);
     live.push(("GN_TIDE_LIVE", "1"));
-    assert!(Tide::new(env(&live), false, true).unwrap().is_some());
+    assert!(Tide::new(env(&live), true).unwrap().is_some());
     live[1] = ("GN_TIDE_URL", "https://apis.data.go.kr/other");
-    assert!(Tide::new(env(&live), false, true).is_err(), "다른 경로");
+    assert!(Tide::new(env(&live), true).is_err(), "다른 경로");
     live[1] = ("GN_TIDE_URL", "https://evil.example/x");
-    assert!(Tide::new(env(&live), false, true).is_err(), "다른 이름");
+    assert!(Tide::new(env(&live), true).is_err(), "다른 이름");
 }
 
 #[test]
@@ -442,12 +441,11 @@ async fn switch_off_forwards_and_never_calls_out() {
                 ("GN_TIDE_URL", &format!("{portal_url}/t")),
                 ("GN_TIDE_KEY", "fakekey"),
             ]),
-            false,
             true,
         )
         .unwrap();
         assert!(tide.is_none());
-        let w = Writes::new(write.then_some("1"), Some(&db), false).unwrap();
+        let w = Writes::new(write.then_some("1"), Some(&db)).unwrap();
         let before = files(&dir);
         let app = AppState {
             up: proxy::Upstream::new(&up).unwrap(),
@@ -494,12 +492,11 @@ async fn switch_on_collects_from_the_fake_portal_only() {
             ("GN_TIDE_KEY", "fake+key"),
             ("GN_TIDE_EVERY", "0"),
         ]),
-        false,
         true,
     )
     .unwrap();
     assert!(tide.is_some());
-    let w = Writes::new(Some("1"), Some(&db), false).unwrap();
+    let w = Writes::new(Some("1"), Some(&db)).unwrap();
     let before = files(&dir);
     let app = AppState {
         up: proxy::Upstream::new(&up).unwrap(),

@@ -1,6 +1,6 @@
 //! 화면이 맨 먼저 읽는 작은 스크립트 둘 — 파이썬 판 main.api_clock_js · api_prefs_js.
 //!
-//! - GET /api/clock.js — 시연이 아니면 `window.GN_NOW=<GN_NOW 의 ms 또는 null>;window.GN_SNAP=null;`
+//! - GET /api/clock.js — `window.GN_NOW=<GN_NOW 의 ms 또는 null>;`
 //! - GET /api/prefs.js — 계정마다 마지막 화면(설정 `view:<아이디>`, 없으면 `view:default`)
 //!
 //! 본문이 JSON 이 아니라 스크립트라 파이썬 `json.dumps` 글 모양(`", "` · `": "` · ensure_ascii)을 그대로 만든다.
@@ -62,9 +62,7 @@ fn clock_body() -> Option<String> {
         }
         Some(_) => return None,
     };
-    // 시연 서버(GN_DEMO — mapdemo.rs)면 그 시연
-    let snap = crate::mapdemo::clock_snap().unwrap_or_else(|| "null".to_owned());
-    Some(format!("window.GN_NOW={now};window.GN_SNAP={snap};"))
+    Some(format!("window.GN_NOW={now};"))
 }
 
 // ── prefs.js ───────────────────────────────────────────────────────

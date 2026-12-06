@@ -21,9 +21,7 @@ fn law_off_unless_exactly_one() {
     for s in ["", "0", "true", " 1"] {
         let g = env(&[("GN_LAW", s), ("GN_LAW_URL", "https://evil.example")]);
         assert!(
-            law::Law::new(&g, false, Some(db()), true)
-                .unwrap()
-                .is_none(),
+            law::Law::new(&g, Some(db()), true).unwrap().is_none(),
             "{s:?}"
         );
     }
@@ -37,37 +35,34 @@ fn law_needs_write_loopback_and_list() {
         ("GN_LAW_OC", "fakeOC"),
         ("GN_LAW_WATCH", "/x/law_watch.json"),
     ];
-    let l = law::Law::new(&env(&ok), false, Some(db()), true)
-        .unwrap()
-        .unwrap();
+    let l = law::Law::new(&env(&ok), Some(db()), true).unwrap().unwrap();
     assert!(l.on() && !l.live);
-    // 쓰기 스위치 · state 없음 · 시연판
-    assert!(law::Law::new(&env(&ok), false, Some(db()), false).is_err());
-    assert!(law::Law::new(&env(&ok), false, None, true).is_err());
-    assert!(law::Law::new(&env(&ok), true, Some(db()), true).is_err());
+    // 쓰기 스위치 · state 없음
+    assert!(law::Law::new(&env(&ok), Some(db()), false).is_err());
+    assert!(law::Law::new(&env(&ok), None, true).is_err());
     // 진짜 주소는 GN_LAW_LIVE=1 과 글자 그대로일 때만
     let mut p = ok.to_vec();
     p[1] = ("GN_LAW_URL", law::LIVE_URL);
-    assert!(law::Law::new(&env(&p), false, Some(db()), true).is_err());
+    assert!(law::Law::new(&env(&p), Some(db()), true).is_err());
     p.push(("GN_LAW_LIVE", "1"));
     assert!(
-        law::Law::new(&env(&p), false, Some(db()), true)
+        law::Law::new(&env(&p), Some(db()), true)
             .unwrap()
             .unwrap()
             .live
     );
     p[1] = ("GN_LAW_URL", "https://www.law.go.kr/DRF/lawSearch.do/");
-    assert!(law::Law::new(&env(&p), false, Some(db()), true).is_err());
+    assert!(law::Law::new(&env(&p), Some(db()), true).is_err());
     // OC 는 주소에 그대로 들어가는 글자만
     let mut p = ok.to_vec();
     p[2] = ("GN_LAW_OC", "a+b");
-    assert!(law::Law::new(&env(&p), false, Some(db()), true).is_err());
+    assert!(law::Law::new(&env(&p), Some(db()), true).is_err());
     // OC 없으면 on 거짓(400)
-    let l = law::Law::new(&env(&[ok[0], ok[1], ok[3]]), false, Some(db()), true)
+    let l = law::Law::new(&env(&[ok[0], ok[1], ok[3]]), Some(db()), true)
         .unwrap()
         .unwrap();
     assert!(!l.on());
-    assert!(law::Law::new(&env(&ok[..3]), false, Some(db()), true).is_err());
+    assert!(law::Law::new(&env(&ok[..3]), Some(db()), true).is_err());
 }
 
 #[test]
@@ -81,21 +76,21 @@ fn rhwp_report_is_loopback_only() {
         ("GN_RHWP_REPORT_URL", "http://127.0.0.1:8/"),
     ];
     assert!(
-        rhwp::Rhwp::new(&env(&ok), false, Some(db()), true)
+        rhwp::Rhwp::new(&env(&ok), Some(db()), true)
             .unwrap()
             .is_some()
     );
     let mut p = ok.to_vec();
     p[2] = ("GN_RHWP_REPORT_URL", "http://100.106.116.92:8080");
-    assert!(rhwp::Rhwp::new(&env(&p), false, Some(db()), true).is_err());
+    assert!(rhwp::Rhwp::new(&env(&p), Some(db()), true).is_err());
     p.push(("GN_RHWP_LIVE", "1"));
-    assert!(rhwp::Rhwp::new(&env(&p), false, Some(db()), true).is_err());
+    assert!(rhwp::Rhwp::new(&env(&p), Some(db()), true).is_err());
     let mut p = ok.to_vec();
     p[1] = ("GN_RHWP_URL", rhwp::LIVE_URL);
-    assert!(rhwp::Rhwp::new(&env(&p), false, Some(db()), true).is_err());
+    assert!(rhwp::Rhwp::new(&env(&p), Some(db()), true).is_err());
     p.push(("GN_RHWP_LIVE", "1"));
     assert!(
-        rhwp::Rhwp::new(&env(&p), false, Some(db()), true)
+        rhwp::Rhwp::new(&env(&p), Some(db()), true)
             .unwrap()
             .unwrap()
             .live

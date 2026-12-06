@@ -95,26 +95,19 @@ pub struct Writes {
 }
 
 impl Writes {
-    /// `GN_WRITE=1` 이 아니면 Ok(None) — 오늘 그대로(쓰기는 전부 파이썬 판). 켰는데 쓸 수 있는 state 가 없거나
-    /// 시연판(GN_DEMO · GN_SNAP)이면 **뜨지 않는다**(잘못 켠 것을 조용히 넘기지 않게).
+    /// `GN_WRITE=1` 이 아니면 Ok(None) — 쓰기는 전부 파이썬 판. 켰는데 쓸 수 있는 state 가 없으면
+    /// **뜨지 않는다**(잘못 켠 것을 조용히 넘기지 않게).
     pub fn from_env(db: Option<&Db>) -> anyhow::Result<Option<Arc<Self>>> {
-        Self::new(std::env::var("GN_WRITE").ok().as_deref(), db, demo())
+        Self::new(std::env::var("GN_WRITE").ok().as_deref(), db)
     }
 
-    pub(crate) fn new(
-        switch: Option<&str>,
-        db: Option<&Db>,
-        demo: bool,
-    ) -> anyhow::Result<Option<Arc<Self>>> {
+    pub(crate) fn new(switch: Option<&str>, db: Option<&Db>) -> anyhow::Result<Option<Arc<Self>>> {
         if switch != Some("1") {
             return Ok(None);
         }
         let Some(db) = db else {
             bail!("GN_WRITE=1 인데 GN_STATE 가 없다");
         };
-        if demo {
-            bail!("GN_WRITE=1 은 시연판(GN_DEMO · GN_SNAP)에서 쓰지 않는다");
-        }
         // 쓸 수 있는가 — 쓰기 잠금을 잡았다 바로 놓는다(아무것도 바꾸지 않는다)
         let con = db
             .open_rw()
@@ -131,13 +124,6 @@ impl Writes {
             mem: Memory::default(),
         })))
     }
-}
-
-/// 파이썬 판 config.DEMO
-fn demo() -> bool {
-    ["GN_DEMO", "GN_SNAP"]
-        .iter()
-        .any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty()))
 }
 
 #[derive(Clone)]

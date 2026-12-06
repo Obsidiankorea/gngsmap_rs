@@ -910,7 +910,7 @@ const BOOT_SRC = [["alerts", "기상특보"], ["rain", "관측소 시간 강수"
   ["odam", "동네예보 실황"], ["forecast", "초단기예측"], ["short", "단기예보"], ["qpf", "예측 강수 그림"]];
 const BOOT_CORE = ["alerts", "rain", "grid"];      // 이것만 오면 지도가 그려진다 — 예측은 발표를 기다리느라 늦을 수 있다
 async function bootWatch() {
-  if (window.GN_SNAP || CASE || test) return;
+  if (CASE || test) return;
   let st;
   try { st = (await getJson("/api/status")).collect || {}; } catch { return; }
   const ready = () => BOOT_CORE.every(k => st[k]?.ok_at);
@@ -945,7 +945,7 @@ bootWatch();
    늦음 = 마지막 정상 수집이 그 주기의 3배(최소 15분) 넘게 지났다. 한 번도 받은 적 없는 것(스방 — 서버에서 접속할 수 없다)은 빼고 ── */
 const COL_NAME = Object.fromEntries([...BOOT_SRC, ["bangjae", "스방 강우"], ["tide", "조위"], ["snow", "적설"]]);
 async function colWatch() {
-  if (window.GN_SNAP || CASE || test) return;
+  if (CASE || test) return;
   const b = $("colwarn"), pop = $("colwarn-pop");
   if (!b) return;
   const tick = async () => {

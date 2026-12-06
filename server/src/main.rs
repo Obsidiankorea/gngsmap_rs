@@ -36,7 +36,6 @@ mod keys;
 mod layers;
 mod live;
 mod llm;
-mod mapdemo;
 mod mapset;
 mod meeting;
 mod minute;
@@ -74,6 +73,7 @@ mod sites;
 mod situation;
 mod terrain;
 mod tide;
+mod tiles;
 mod watch;
 mod wiki;
 mod write;
@@ -121,11 +121,8 @@ async fn serve() -> anyhow::Result<()> {
         .unwrap_or_else(|_| "0.0.0.0:8002".into())
         .parse()?;
 
-    // 파이썬 판 state 폴더(gnweather.db) — 없으면 옮긴 경로도 모두 파이썬 판으로 넘긴다.
-    // 시연 서버(GN_DEMO · GN_SNAP — mapdemo.rs)면 굳힌 state 의 사본
-    let db = mapdemo::boot()?
-        .or_else(|| std::env::var_os("GN_STATE").map(Into::into))
-        .map(db::Db::new);
+    // state 폴더(gnweather.db) — 없으면 옮긴 경로도 모두 파이썬 판으로 넘긴다(운영은 늘 있다).
+    let db = std::env::var_os("GN_STATE").map(|p| db::Db::new(p.into()));
     // DB 만들기 · 고치기(db.init) — GN_NO_PYTHON=1 · GN_DB_INIT=1 일 때만(schema.rs)
     schema::prepare(db.as_ref())?;
     let state = AppState {
@@ -237,6 +234,15 @@ async fn serve() -> anyhow::Result<()> {
 }
 
 /// 경로 표 — 옮긴 읽기 경로 + (스위치가 켜졌으면) 쓰기 문. 나머지는 파이썬 판으로 넘긴다.
+/// 없앤 시연(스냅숏) 경로 — `/api/snaps` · `/api/snaps/{이름}` · `/snap/{이름}`. 시연 서버(gn-demo)와 굳히기는 2026-12 에 없앴다.
+async fn demo_gone() -> axum::response::Response {
+    let mut res = ported::json(&serde_json::json!({
+        "detail": "시연(스냅숏) 기능은 없앴다 — 재현 사례(?case=)는 그대로 쓴다",
+    }));
+    *res.status_mut() = axum::http::StatusCode::GONE;
+    res
+}
+
 fn router(state: AppState, writes: Option<Arc<write::Writes>>) -> Router {
     // 파이썬 판 GZipMiddleware(minimum_size=2000)와 같게 — 넘긴 응답은 파이썬 판이 누른 그대로 둔다
     let gzip = CompressionLayer::new().compress_when(
@@ -370,7 +376,10 @@ fn router(state: AppState, writes: Option<Arc<write::Writes>>) -> Router {
         // 파이썬 판 메모리 값(state/runtime.json) — runtime.rs. 파일이 없거나 오래되면 넘긴다
         .route("/api/status", any(runtime::status).layer(gzip.clone()))
         .route("/api/origin", any(runtime::origin).layer(gzip.clone()))
-        .route("/api/snaps", any(runtime::snaps).layer(gzip.clone()))
+        // 시연(스냅숏) 기능은 없앴다 — 옛 화면 · 북마크가 부르면 410
+        .route("/api/snaps", any(demo_gone))
+        .route("/api/snaps/{name}", any(demo_gone))
+        .route("/snap/{name}", any(demo_gone))
         // 보고서 서버가 기상청 대신 읽는 원자료 — raw.rs(기계 열쇠는 파이썬 판에 물어 증명될 때만)
         .route("/api/alerts/raw", any(raw::alerts_raw).layer(gzip.clone()))
         .route("/api/kma/raw", any(raw::kma_raw).layer(gzip.clone()))
@@ -465,5 +474,20 @@ fn router(state: AppState, writes: Option<Arc<write::Writes>>) -> Router {
         app.layer(middleware::from_fn(nopy::gate))
     } else {
         app
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// 없앤 시연 경로는 410(옛 화면 · 북마크가 부르면 까닭이 보이게)
+    #[tokio::test]
+    async fn demo_routes_are_gone() {
+        let res = super::demo_gone().await;
+        assert_eq!(res.status(), axum::http::StatusCode::GONE);
+        let body = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(v["detail"].as_str().unwrap().contains("시연"));
     }
 }

@@ -20,7 +20,7 @@ use axum::{
 };
 use serde_json::{Map, Value, json};
 
-use crate::{AppState, auth, ported, proxy, runtime::to_json_val, write};
+use crate::{AppState, auth, ported, runtime::to_json_val, write};
 
 /// 안쪽 머리 — 문이 통과시킨 손님 종류(손님이 보낸 같은 이름 머리는 문이 지운다)
 const PASS: &str = "x-gn-nopy";
@@ -29,8 +29,6 @@ struct NoPy {
     app: AppState,
     /// 안쪽 머리 값의 앞(프로세스마다 다르다)
     nonce: String,
-    /// 시연 서버(`GN_DEMO_UPSTREAM`) — 시연 화면(/snap/*)만 그리로(굳히기 · 지우기는 mapdemo.rs)
-    demo: Option<proxy::Upstream>,
     key: Option<String>,
 }
 
@@ -63,13 +61,7 @@ pub fn start(app: &AppState, writes: bool) -> anyhow::Result<()> {
         ("GN_SAFETY=1", crate::safety::SWITCH.get().is_some()),
         ("GN_GEOCODE=1", crate::geocode::SWITCH.get().is_some()),
     ];
-    // 시연 서버(GN_DEMO — mapdemo.rs)는 수집하지 않는다 — state 만 있으면 된다(하천 · 조위 · 산사태는 굳힌 장면)
-    let demo = crate::mapdemo::demo();
-    let missing: Vec<&str> = need
-        .iter()
-        .filter(|(n, ok)| !ok && (!demo || n.starts_with("GN_STATE")))
-        .map(|(n, _)| *n)
-        .collect();
+    let missing: Vec<&str> = need.iter().filter(|(_, ok)| !ok).map(|(n, _)| *n).collect();
     if !missing.is_empty() {
         anyhow::bail!(
             "GN_NO_PYTHON=1 인데 같이 켜야 할 스위치가 꺼져 있다: {}",
@@ -110,10 +102,6 @@ pub fn start(app: &AppState, writes: bool) -> anyhow::Result<()> {
     let mut raw = [0u8; 16];
     getrandom::getrandom(&mut raw).map_err(|e| anyhow::anyhow!("난수를 얻지 못했다: {e}"))?;
     let nonce: String = raw.iter().map(|b| format!("{b:02x}")).collect();
-    let demo = match std::env::var("GN_DEMO_UPSTREAM") {
-        Ok(u) if !u.is_empty() => Some(proxy::Upstream::new(&u)?),
-        _ => None,
-    };
     let key = std::env::var("GN_API_KEY")
         .ok()
         .map(|k| k.trim().to_owned())
@@ -121,7 +109,6 @@ pub fn start(app: &AppState, writes: bool) -> anyhow::Result<()> {
     let _ = NOPY.set(NoPy {
         app: app.clone(),
         nonce,
-        demo,
         key,
     });
     tracing::warn!(
@@ -141,8 +128,6 @@ pub enum Passed {
     Machine,
     /// 계정 없는 서버 · OPEN 경로(사용자 None)
     Nobody,
-    /// 시연 서버(GN_DEMO) — 로그인 없이 도 사용자 'demo'(파이썬 판 auth.DEMO)
-    Demo,
 }
 
 impl Passed {
@@ -168,12 +153,6 @@ impl Passed {
                 role: auth::Role::Admin,
                 sigun: None,
             }),
-            Self::Demo => Some(auth::User {
-                id: 0,
-                login: "demo".into(),
-                role: auth::Role::Do,
-                sigun: None,
-            }),
         }
     }
 
@@ -182,7 +161,6 @@ impl Passed {
             Self::Local => "local",
             Self::Machine => "machine",
             Self::Nobody => "nobody",
-            Self::Demo => "demo",
         }
     }
 }
@@ -199,7 +177,6 @@ pub fn passed(h: &HeaderMap) -> Option<Passed> {
         "local" => Some(Passed::Local),
         "machine" => Some(Passed::Machine),
         "nobody" => Some(Passed::Nobody),
-        "demo" => Some(Passed::Demo),
         _ => None,
     }
 }
@@ -261,14 +238,6 @@ pub async fn gate(
         _ => false,
     };
     let (m2, p2) = (method.clone(), path.clone());
-    // 시연 서버(GN_DEMO) — 가짜 자료뿐이라 막지 않는다(파이썬 판 auth.decide 의 DEMO)
-    if crate::mapdemo::demo() {
-        if let Ok(v) = HeaderValue::from_str(&format!("{}:demo", n.nonce)) {
-            req.headers_mut().insert(PASS, v);
-        }
-        req.extensions_mut().insert(Caller::Pass(Passed::Demo));
-        return next.run(req).await;
-    }
     let got = tokio::task::spawn_blocking(move || {
         let con = db.open_rw()?;
         write::need_login(&con, &h, peer, &m2, &p2, key_ok)
@@ -486,10 +455,6 @@ const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/kma/raw"),
     ("GET", "/api/kma/pass"),
     ("GET", "/api/clock.js"),
-    ("GET", "/api/snaps"),
-    ("POST", "/api/snaps"),
-    ("DELETE", "/api/snaps/{}"),
-    ("GET", "/snap/{}"),
     ("GET", "/api/origin"),
     ("PUT", "/api/origin"),
     ("POST", "/api/origin/test"),
@@ -594,8 +559,8 @@ async fn defined(
     method: &Method,
     path: &str,
 ) -> Option<Response> {
-    // 시연 · 지형 조각 · 시연 장면 — mapdemo.rs
-    let req = match crate::mapdemo::answer(&n.app, peer, req).await {
+    // 지형 · 건물 확대 조각 — tiles.rs
+    let req = match crate::tiles::answer(req) {
         Ok(res) => return Some(res),
         Err(req) => req,
     };
@@ -609,7 +574,7 @@ async fn defined(
         ("GET", "/api/admin/mem") => {
             // `u.get("role", "admin")` — 계정 없는 서버(사용자 None)도 관리자로 본다(파이썬 판 그대로)
             let ok = match caller {
-                Caller::Pass(p) => !matches!(p, Passed::Machine | Passed::Demo),
+                Caller::Pass(p) => !matches!(p, Passed::Machine),
                 Caller::User { role, .. } => role == "admin",
             };
             if !ok {
@@ -660,11 +625,6 @@ async fn defined(
             StatusCode::NOT_IMPLEMENTED,
             "Rust 판은 늘 이 서버의 자료를 쓴다(받는 곳 local) — 다른 서버에서 받기는 없다",
         ),
-        // 시연 화면은 시연 서버에서 — 실황 서버는 GN_DEMO_UPSTREAM(있으면)으로 넘긴다(굳히기 · 지우기는 mapdemo 가 여기서)
-        _ if m == "GET" && fits("/snap/{}", path) => match &n.demo {
-            Some(up) => proxy::relay(up, peer, req).await,
-            None => detail(StatusCode::NOT_FOUND, "시연 서버(:8001)에서 연다"),
-        },
         ("GET", "/api/districts/all") => {
             let db = n.app.db.clone()?;
             let Some((river, safety, _)) = mem().await else {

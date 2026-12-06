@@ -112,11 +112,10 @@ fn pop(v: &mut Vec<(String, String)>, k: &str) {
 impl Safety {
     pub fn new(
         get: &impl Fn(&str) -> Option<String>,
-        demo: bool,
         db: Option<Db>,
         writes: bool,
     ) -> anyhow::Result<Option<Self>> {
-        let Some(c) = live::conf(get, "SAFETY", LIVE_URL, demo, db.is_some())? else {
+        let Some(c) = live::conf(get, "SAFETY", LIVE_URL, db.is_some())? else {
             return Ok(None);
         };
         if !c.cutover || !writes {

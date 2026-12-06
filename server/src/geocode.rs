@@ -188,7 +188,7 @@ impl Geo {
     /// `GN_GEOCODE=1` 이면 Some. 켰는데 이상하면 뜨지 않는다(Err).
     pub fn from_env(db: Option<&Db>) -> anyhow::Result<Option<Arc<Self>>> {
         let get = |k: &str| std::env::var(k).ok();
-        let Some(c) = live::conf(&get, "GEOCODE", LIVE_URL, live::demo(), db.is_some())? else {
+        let Some(c) = live::conf(&get, "GEOCODE", LIVE_URL, db.is_some())? else {
             return Ok(None);
         };
         if wiki::SWITCH.get().is_none() {

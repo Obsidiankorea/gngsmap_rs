@@ -37,7 +37,7 @@ const SNOW_COL = ["#DCE9F8", "#B9D3F1", "#8DB6E6", "#5E93D6", "#3A6FC0", "#2A4FA
 const snowCol = v => { let c = null; SNOW_ST.forEach((t, i) => { if (v >= t) c = SNOW_COL[i]; }); return c; };
 
 async function loadSnow() {
-  if (SNOW?.sample || CASE || window.GN_SNAP) return;
+  if (SNOW?.sample || CASE) return;
   try { SNOW = await getJson("/api/snow"); } catch { return; }
   if (SNOW.active && !SNOW_OFF && !OV.has("snow")) OV.add("snow");   // 눈 · 대설특보 — 저절로 켠다(설정에는 남기지 않는다)
   renderLayers(); drawSnow(); buildLegend(); glLate(); modeIcon();

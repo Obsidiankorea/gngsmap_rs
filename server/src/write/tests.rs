@@ -215,7 +215,7 @@ async fn switch_off_forwards_every_write_and_never_opens_db_for_writing() {
         Some("yes"),
         Some(" 1"),
     ] {
-        assert!(Writes::new(s, Some(&db), false).unwrap().is_none(), "{s:?}");
+        assert!(Writes::new(s, Some(&db)).unwrap().is_none(), "{s:?}");
     }
     let before = fingerprint(&dir);
     let (up, seen) = fake_python().await;
@@ -225,7 +225,7 @@ async fn switch_off_forwards_every_write_and_never_opens_db_for_writing() {
         out: None,
         tide: None,
     };
-    let addr = serve(router(app, Writes::new(None, Some(&db), false).unwrap())).await;
+    let addr = serve(router(app, Writes::new(None, Some(&db)).unwrap())).await;
     let got = send_all(addr).await;
     let reqs = requests();
     for ((m, path, body), (status, by_rust)) in reqs.iter().zip(&got) {
@@ -259,7 +259,7 @@ async fn switch_on_answers_the_same_requests() {
     let dir = state("on");
     let db = Db::new(dir.clone());
     let (up, seen) = fake_python().await;
-    let w = Writes::new(Some("1"), Some(&db), false).unwrap();
+    let w = Writes::new(Some("1"), Some(&db)).unwrap();
     assert!(w.is_some());
     let app = AppState {
         up: proxy::Upstream::new(&up).unwrap(),
@@ -285,13 +285,9 @@ async fn switch_on_answers_the_same_requests() {
 fn switch_refuses_bad_setups() {
     let dir = state("bad");
     let db = Db::new(dir.clone());
+    assert!(Writes::new(Some("1"), None).is_err(), "GN_STATE 없음");
     assert!(
-        Writes::new(Some("1"), None, false).is_err(),
-        "GN_STATE 없음"
-    );
-    assert!(Writes::new(Some("1"), Some(&db), true).is_err(), "시연판");
-    assert!(
-        Writes::new(Some("1"), Some(&Db::new(dir.join("없는 폴더"))), false).is_err(),
+        Writes::new(Some("1"), Some(&Db::new(dir.join("없는 폴더")))).is_err(),
         "DB 없음"
     );
     // 읽기 전용 파일(언레이드 :ro 처럼) — root 가 아니면 쓸 수 없다
@@ -300,10 +296,7 @@ fn switch_refuses_bad_setups() {
     perm.set_readonly(true);
     std::fs::set_permissions(&file, perm).unwrap();
     if std::fs::OpenOptions::new().write(true).open(&file).is_err() {
-        assert!(
-            Writes::new(Some("1"), Some(&db), false).is_err(),
-            "읽기 전용 DB"
-        );
+        assert!(Writes::new(Some("1"), Some(&db)).is_err(), "읽기 전용 DB");
     }
     let mut perm = std::fs::metadata(&file).unwrap().permissions();
     #[allow(clippy::permissions_set_readonly_false)]

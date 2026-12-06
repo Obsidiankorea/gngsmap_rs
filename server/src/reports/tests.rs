@@ -485,11 +485,7 @@ fn on(jaenan: &str) -> Option<Arc<Outbound>> {
         ("GN_REPORT_TOKEN", "faketok".to_owned()),
         ("GN_PUBLIC_URL", "http://share.invalid".to_owned()),
     ];
-    Outbound::new(
-        |k| env.iter().find(|(x, _)| *x == k).map(|(_, v)| v.clone()),
-        false,
-    )
-    .unwrap()
+    Outbound::new(|k| env.iter().find(|(x, _)| *x == k).map(|(_, v)| v.clone())).unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -503,14 +499,11 @@ async fn switch_off_forwards_every_report_route_and_never_calls_out() {
             ("GN_REPORT_TOKEN", "t"),
             ("GN_PUBLIC_URL", "http://x"),
         ];
-        let got = Outbound::new(
-            |k| {
-                env.iter()
-                    .find(|(x, _)| *x == k)
-                    .map(|(_, v)| (*v).to_owned())
-            },
-            false,
-        )
+        let got = Outbound::new(|k| {
+            env.iter()
+                .find(|(x, _)| *x == k)
+                .map(|(_, v)| (*v).to_owned())
+        })
         .unwrap();
         assert!(got.is_none(), "{v:?}");
     }
@@ -525,7 +518,7 @@ async fn switch_off_forwards_every_report_route_and_never_calls_out() {
             out: None,
             tide: None,
         };
-        let w = Writes::new(write.then_some("1"), Some(&db), false).unwrap();
+        let w = Writes::new(write.then_some("1"), Some(&db)).unwrap();
         let addr = serve(router(app, w)).await;
         let got = send_all(addr).await;
         let reqs = requests();
@@ -574,7 +567,7 @@ async fn switch_on_answers_and_calls_only_the_fake_report_server() {
             out: on(&jaenan_url),
             tide: None,
         };
-        let w = Writes::new(write.then_some("1"), Some(&db), false).unwrap();
+        let w = Writes::new(write.then_some("1"), Some(&db)).unwrap();
         let addr = serve(router(app, w)).await;
         let got = send_all(addr).await;
         let mut n_python = 0;
@@ -635,7 +628,7 @@ fn file_urls_outside_the_report_server_are_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn wait_switch_owns_the_wait_file() {
     // GN_REPORTS_TICK=1 은 GN_REPORTS=1 없이 켜지 않는다
-    assert!(Outbound::new(|k| (k == "GN_REPORTS_TICK").then(|| "1".to_owned()), false).is_err());
+    assert!(Outbound::new(|k| (k == "GN_REPORTS_TICK").then(|| "1".to_owned())).is_err());
     let (jaenan_url, called) = fake(jaenan).await;
     let dir = state("tick");
     let db = Db::new(dir.clone());
@@ -647,11 +640,7 @@ async fn wait_switch_owns_the_wait_file() {
         ("GN_REPORT_TOKEN", "faketok".to_owned()),
         ("GN_PUBLIC_URL", "http://share.invalid".to_owned()),
     ];
-    let out = Outbound::new(
-        |k| env.iter().find(|(x, _)| *x == k).map(|(_, v)| v.clone()),
-        false,
-    )
-    .unwrap();
+    let out = Outbound::new(|k| env.iter().find(|(x, _)| *x == k).map(|(_, v)| v.clone())).unwrap();
     assert!(out.as_ref().is_some_and(|o| o.tick));
     let app = AppState {
         up: proxy::Upstream::new(&up).unwrap(),
@@ -659,7 +648,7 @@ async fn wait_switch_owns_the_wait_file() {
         out,
         tide: None,
     };
-    let w = Writes::new(Some("1"), Some(&db), false).unwrap();
+    let w = Writes::new(Some("1"), Some(&db)).unwrap();
     let addr = serve(router(app, w)).await;
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let send = |m: Method, path: &str, body: &str| {

@@ -47,14 +47,13 @@ fn report_addr(get: &impl Fn(&str) -> Option<String>) -> anyhow::Result<Option<(
 impl Rhwp {
     pub fn new(
         get: &impl Fn(&str) -> Option<String>,
-        demo: bool,
         db: Option<Db>,
         writes: bool,
     ) -> anyhow::Result<Option<Self>> {
         if get("GN_RHWP").as_deref() != Some("1") {
             return Ok(None);
         }
-        let db = need("GN_RHWP", demo, db, writes)?;
+        let db = need("GN_RHWP", db, writes)?;
         let Some((latest, live)) = addr(get, "GN_RHWP_URL", Some("GN_RHWP_LIVE"), LIVE_URL)? else {
             bail!("GN_RHWP=1 인데 GN_RHWP_URL 이 없다 — 기본값은 없다");
         };

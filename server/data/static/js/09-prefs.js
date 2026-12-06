@@ -282,7 +282,7 @@ function updHtml() {
       + (L ? row("마지막 갱신", `${L.ok ? "" : `<span class="warnx">실패</span> `}${escH(L.done || L.at)} → <code>${escH(L.version)}</code>
           <details><summary class="hint">기록</summary><pre class="hint">${escH(L.log)}</pre></details>`) : "")
       + row("", `<button class="ubtn" data-upd="srv-check"${busy ? " disabled" : ""}>다시 확인</button><button class="ubtn pri" data-upd="srv-go"${
-          busy || s.updater_stale ? " disabled" : ""}>서버 갱신</button><span class="hint">${escH(UPD.smsg || "GitHub 최신 판으로 다시 빌드해 띄운다(시연 :8001 도)")}</span>`);
+          busy || s.updater_stale ? " disabled" : ""}>서버 갱신</button><span class="hint">${escH(UPD.smsg || "GitHub 최신 판으로 다시 빌드해 띄운다")}</span>`);
   }
   const u = UPD.pc;
   if (!u) return h + row("", `<span class="note">${UPD.loading ? "확인하는 중…" : "—"}</span>`);
@@ -328,7 +328,7 @@ async function updAct(a) {
   if (a === "srv-go") {
     const s = UPD.srv || {};
     if (!confirm((s.behind ? `새 판 ${s.behind}개로 서버를 갱신합니다.` : "새 판이 없습니다. 그래도 서버를 다시 빌드해 띄울까요?")
-                 + "\n\n1~2분 동안 서버 화면이 끊깁니다(시연 :8001 도).")) return;
+                 + "\n\n1~2분 동안 서버 화면이 끊깁니다.")) return;
     try { await askServer("deploy"); } catch (e) { UPD.smsg = "부탁하지 못했다: " + e.message; updPaint(); return; }
     const from = s.version || s.running, t0 = Date.now();
     UPD.smsg = "부탁함 — 1분 안에 시작한다";

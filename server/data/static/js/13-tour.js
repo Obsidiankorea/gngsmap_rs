@@ -20,7 +20,7 @@ const TOUR = [
 ];
 let TOUR_I = -1, TOUR_BACK = null;
 function tourAuto() {
-  if (window.GN_SNAP || CASE) return;
+  if (CASE) return;
   try { if (localStorage.getItem("gn-tour") === "done") return; } catch { return; }
   const go = (n = 0) => (FEAT && V) || n > 20 ? tourStart() : setTimeout(() => go(n + 1), 500);   // 지도가 그려진 뒤
   go();

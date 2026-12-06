@@ -24,7 +24,6 @@
   .su { margin-top: 0; } body { align-content: center; gap: 14px; }
   .warn { color: #ffcf8a; background: #2a1f0e; border: 1px solid #5a4318; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; }
   #su-msg { min-height: 1.3em; font-size: 13px; color: var(--bad); } #su-msg.ok { color: #7ad19b; }
-  p.demo { text-align: center; } p.demo a { display: inline-block; padding: 10px 4px; color: var(--accent); }
 </style>
 <link rel="stylesheet" href="css/pages.css">
 <script>try { if (localStorage.getItem("gn-theme") === "light") document.documentElement.dataset.theme = "light"; } catch (e) {}</script>
@@ -42,7 +41,6 @@
   <p id="hint">계정이 없으면 아래에서 신청합니다 — 도 관리자가 승인하면 로그인됩니다.</p>
   <p id="plain" class="warn" hidden><b>암호화되지 않은 주소(http)입니다.</b> 비밀번호가 그대로 인터넷을 지나갑니다 — 공용 와이파이에서는 넣지 말고, https 주소로 들어와 주세요.</p>
   <button type="button" id="su-open" class="sub" hidden aria-expanded="false" aria-controls="su">계정 신청</button>
-  <p class="demo"><a id="demo" href="/">시연 화면 보기(가짜 자료 · 로그인 없음)</a></p>
 </form>
 <form id="cp" class="su" novalidate hidden>
   <p><b>비밀번호 바꾸기</b> — 임시 비밀번호로 들어왔습니다. 새 비밀번호를 정해야 계속 쓸 수 있습니다.</p>
@@ -66,8 +64,6 @@
 <script>
   const $ = id => document.getElementById(id);
   const next = (() => { const n = new URLSearchParams(location.search).get("next") || "/map.html"; return n.startsWith("/") && !n.startsWith("//") ? n : "/map.html"; })();
-  { const h = location.hostname, tun = !location.port && /[a-z]/i.test(h) && h.includes(".");   // https 터널(gisang.day)이면 demo.gisang.day
-    $("demo").href = tun ? `${location.protocol}//${h.replace(/^(demo\.)?/, "demo.")}/map.html` : `${location.protocol}//${h}:8001/map.html`; }
   let SETUP = false;                                   // 계정이 하나도 없는 서버 — 첫 관리자를 만든다
   const cpShow = old => {                                // 임시 비밀번호 — 바꾸기 전에는 다른 화면이 열리지 않는다(서버가 막는다)
     $("f").hidden = true; $("cp").hidden = false;

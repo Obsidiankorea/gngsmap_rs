@@ -67,21 +67,12 @@ pub struct Wiki {
 
 impl Wiki {
     pub fn from_env() -> anyhow::Result<Option<Arc<Self>>> {
-        let demo = ["GN_DEMO", "GN_SNAP"]
-            .iter()
-            .any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty()));
-        Self::new(|k| std::env::var(k).ok(), demo)
+        Self::new(|k| std::env::var(k).ok())
     }
 
-    pub fn new(
-        get: impl Fn(&str) -> Option<String>,
-        demo: bool,
-    ) -> anyhow::Result<Option<Arc<Self>>> {
+    pub fn new(get: impl Fn(&str) -> Option<String>) -> anyhow::Result<Option<Arc<Self>>> {
         if get("GN_AI_WIKI").as_deref() != Some("1") {
             return Ok(None);
-        }
-        if demo {
-            bail!("GN_AI_WIKI=1 은 시연판(GN_DEMO · GN_SNAP)에서 쓰지 않는다");
         }
         let Some(root) = get("GN_WIKI").filter(|s| !s.is_empty()) else {
             bail!(

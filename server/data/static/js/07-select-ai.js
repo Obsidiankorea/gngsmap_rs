@@ -108,7 +108,7 @@ async function aiLoad() {
   try { r = await getJson(`/api/ai/report?${qs}`); }
   catch (e) { if (my === AIW.seq) $("aiw-bd").innerHTML = `<div class="ld">못 만들었다 — ${aiEsc(e.message)}</div>`; return; }
   if (my !== AIW.seq) return;
-  $("aiw-tm").textContent = r.tm ? `${md(r.tm)} ${hm(r.tm)} 실황 기준${window.GN_SNAP?.fake ? " · 가상" : ""}` : "";
+  $("aiw-tm").textContent = r.tm ? `${md(r.tm)} ${hm(r.tm)} 실황 기준` : "";
   $("aiw-md").innerHTML = (r.modes || []).map(m => `<button type="button" role="tab" data-m="${m.id}" class="${m.id === (r.mode || "all") ? "on" : ""}"
     aria-selected="${m.id === (r.mode || "all")}">${aiEsc(m.label)}</button>`).join("");
   const fl = r.flash ? `<div class="flash t${r.flash.tone}"><b>속보</b>${aiTxt(r.flash.text)}</div><div class="hl">종합 해설</div>` : "";

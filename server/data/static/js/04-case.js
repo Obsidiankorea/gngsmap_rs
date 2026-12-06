@@ -124,71 +124,10 @@ function setTest(on) {
   if (!test) loadCards();                // 테스트는 loadFlow 가 합성 흐름으로 카드를 다시 뽑는다
 }
 /* 설정 › 데모 — 실황 · 테스트(합성) · 재현 사례 목록. 예전엔 머리줄에 단추가 따로 있었다 */
-/* 시연 한 줄의 설명 — 시각 · 누적 구간 · 특보 · 빠진 것 · 크기 */
-const ACCL = a => !a ? "" : a.from === "today" ? "오늘 0시부터" : a.from === "yesterday" ? "어제 0시부터" : `지난 ${a.hours}시간`;
-function snapSub(x) {
-  return [`${md(x.now)} ${hm(x.now)}`, x.acc ? "누적 " + ACCL(x.acc) : "", (x.alerts || []).join(", "),
-          x.mb ? x.mb + "MB" : ""].filter(Boolean).join(" · ")
-    + ((x.warn || []).length ? ` <i class="sw">${x.warn.join(" · ")}</i>` : "")
-    + (x.note ? `<br>${x.note}` : "");
-}
-/* 지금 저장 — 서버가 뒤에서 굳힌다(수십 초). 끝날 때까지 /api/snaps 의 job 을 본다 */
-async function snapSave(btn, title, acc) {
-  const label = btn.textContent;
-  btn.disabled = true; btn.textContent = "굳히는 중…";
-  const post = overwrite => fetch("/api/snaps", { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ title, ...(acc ? { acc } : {}), overwrite }) });
-  try {
-    let r = await post(false);
-    if (r.status === 409) {
-      const d = (await r.json().catch(() => ({}))).detail || "";
-      if (!/이미 있다/.test(d) || !confirm(d + "\n덮어쓸까요?")) throw new Error(d || "저장하지 않았다");
-      r = await post(true);
-    }
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
-    const t0 = Date.now();
-    for (;;) {
-      await new Promise(res => setTimeout(res, 1200));
-      const j = await getJson("/api/snaps");
-      if (!j.job || j.job.done) {
-        if (j.job?.error) throw new Error(j.job.error);
-        const m = j.job?.meta;
-        toast(`시연을 저장했다 — ${m ? m.title : ""}${m?.warn?.length ? " (" + m.warn.join(" · ") + ")" : ""}`);
-        return true;
-      }
-      btn.textContent = `굳히는 중… ${Math.round((Date.now() - t0) / 1000)}초`;
-    }
-  } catch (e) {
-    alert("시연을 저장하지 못했다: " + e.message);
-    return false;
-  } finally {
-    btn.disabled = false; btn.textContent = label;
-  }
-}
-async function snapDel(name, title) {
-  if (!confirm(`시연 «${title}» 을 지울까요?\n서버에서 지워져 되돌릴 수 없습니다.`)) return false;
-  const r = await fetch(`/api/snaps/${encodeURIComponent(name)}`, { method: "DELETE" });
-  if (!r.ok) { alert("지우지 못했다: " + ((await r.json().catch(() => ({}))).detail || r.status)); return false; }
-  toast(`시연을 지웠다 — ${title}`);
-  return true;
-}
-
 async function fillDemo(box) {
   let list = [];
   try { list = (await getJson("/api/grid/cases")).cases; } catch {}
-  let snaps = [], job = null, demo = false;
-  try { ({ snaps, job, demo } = await getJson("/api/snaps")); } catch {}
-  const S = window.GN_SNAP, busy = job && !job.done, ro = S || demo;
-  box.innerHTML = (S ? `<a href="${LIVE_URL("/map.html")}"><b>실황(지금)으로</b><small>시연을 끝내고 수집 중인 화면으로(:8000)</small></a>` : "")
-    + `<div class="dh">시연 — 그때를 굳혀 둔 것</div>`
-    + (ro ? "" : `<div class="snapsave">
-        <input id="sv-title" type="text" maxlength="80" placeholder="제목 — 비우면 시각 · 특보로">
-        <button id="sv-go" type="button"${busy ? " disabled" : ""}>${busy ? "굳히는 중…" : "지금 저장"}</button>
-        <small>지금 실측 · 그전까지 온 비(72시간) · 초단기 · 단기(오늘~모레) · 예측 분포 · 특보 · 이 화면 설정(층 · 누적 구간)을 서버에 굳혀 둔다</small></div>`)
-    + (snaps.length ? snaps.map(x => `<div class="snaprow"><a class="${S && S.name === x.name ? "on" : ""}" href="${SNAP_OPEN(x.name, "/map.html")}" target="${S ? "_self" : "gn-snap"}">
-        <b>${x.title}</b><small>${snapSub(x)}</small></a>${ro ? "" : `<button class="snapdel" type="button" data-del="${x.name}" title="지우기 — 서버에서 지운다(되돌릴 수 없다)" aria-label="지우기"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v4M9 7v4"/></svg></button>`}</div>`).join("")
-      : `<div class="al-none" style="padding:6px 10px">굳혀 둔 시연이 없다${ro ? "" : " — 비가 올 때 '지금 저장'"}</div>`)
-    + (S ? "" : `<div class="dh">이 화면</div><a href="/map.html" data-live class="${!CASE && !test ? "on" : ""}"><b>실황(지금)</b><small>수집 중인 자료</small></a>`)
+  box.innerHTML = `<div class="dh">이 화면</div><a href="/map.html" data-live class="${!CASE && !test ? "on" : ""}"><b>실황(지금)</b><small>수집 중인 자료</small></a>`
     + `
 <a href="/map.html?test=1" data-test class="t ${test ? "on" : ""}"><b>테스트 — 합성</b><small>비 없는 날 화면 점검 · 합성 격자 · 특보 · 지점(경남 AWS 흉내) · T 키</small></a>
     <div class="dh">재현 사례 — 지난 호우</div>`
@@ -199,12 +138,6 @@ async function fillDemo(box) {
   for (const a of box.querySelectorAll("a[data-live], a[data-test]")) a.onclick = ev => {
     if (CASE) return;                    // 사례에서는 주소로 옮긴다
     ev.preventDefault(); closePrefs(); setTest(a.hasAttribute("data-test"));
-  };
-  const go = box.querySelector("#sv-go");
-  if (go) go.onclick = async () => { if (await snapSave(go, box.querySelector("#sv-title").value.trim())) fillDemo(box); };
-  for (const b of box.querySelectorAll("[data-del]")) b.onclick = async () => {
-    const x = snaps.find(y => y.name === b.dataset.del);
-    if (await snapDel(x.name, x.title)) fillDemo(box);
   };
 }
 

@@ -75,7 +75,7 @@ pub fn start(app: &AppState, writes: bool) -> anyhow::Result<()> {
         tracing::info!("AI 알림 스위치 꺼짐 — 5분 알림 · AI 알림 설정은 파이썬 판이");
         return Ok(());
     }
-    let db = watch::need("GN_AIWATCH", live::demo(), app.db.clone(), writes)?;
+    let db = watch::need("GN_AIWATCH", app.db.clone(), writes)?;
     let wiki = crate::wiki::SWITCH
         .get()
         .cloned()

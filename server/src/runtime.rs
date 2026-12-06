@@ -2,7 +2,6 @@
 //!
 //! - GET /api/status — {collect: queries.status(), poll: POLL_DEFAULT, reports_busy: REP_BUSY, intervals: intervals(), qpf: qpf.cfg(), publish}
 //! - GET /api/origin — {**origin.cfg(), collecting: _collecting()}
-//! - GET /api/snaps — {snaps: snaps.list_all(), this: config.SNAP, demo: config.DEMO, job: snaps.JOB}
 //!
 //! 메모리 값(보고서 기다리는 수 · 스케줄러가 도는가 · 굳히기 일)은 파이썬 판이 바뀔 때마다 · 30초마다 적는 파일에서 읽는다.
 //! 파일이 없음(옛 파이썬 판) · 90초보다 오래됨 · 모양이 다름 · 시연 서버면 넘긴다. 바깥 호출 스위치(GN_REPORTS=1)가 켜져 있으면
@@ -42,10 +41,6 @@ const POLL: [(&str, i64); 7] = [
 pub struct Runtime {
     reports_busy: i64,
     collecting: bool,
-    /// None = 그 칸을 모른다(굳히기 결과가 JSON 글이 아니었다)
-    snaps_job: Option<Value>,
-    /// 파이썬 판이 기본 시연 폴더(state/snaps)를 쓰는가
-    snaps_default: bool,
 }
 
 fn now_secs() -> f64 {
@@ -54,7 +49,7 @@ fn now_secs() -> f64 {
         .map_or(0.0, |d| d.as_secs_f64())
 }
 
-/// 파일을 읽어 믿을 수 있으면 Some. 시연 서버(demo · snap)는 None — Rust 판은 시연 서버에 붙이지 않는다.
+/// 파일을 읽어 믿을 수 있으면 Some. 파이썬 판 시연 서버(demo · snap)가 적은 파일은 None.
 pub fn read(state: &Path, now: f64) -> Option<Runtime> {
     let text = std::fs::read_to_string(state.join("runtime.json")).ok()?;
     let Value::Object(d) = serde_json::from_str::<Value>(&text).ok()? else {
@@ -67,30 +62,18 @@ pub fn read(state: &Path, now: f64) -> Option<Runtime> {
     if d.get("demo")? != &Value::Bool(false) || !d.get("snap")?.is_null() {
         return None;
     }
-    let py_state = d.get("state")?.as_str()?;
-    let snaps_dir = d.get("snaps_dir")?.as_str()?;
-    let snaps_job = match d.get("snaps_job_unknown") {
-        Some(Value::Bool(true)) => None,
-        None => Some(d.get("snaps_job")?.clone()),
-        Some(_) => return None,
-    };
     Some(Runtime {
         reports_busy: d.get("reports_busy")?.as_i64()?,
         collecting: d.get("collecting")?.as_bool()?,
-        snaps_job,
-        snaps_default: Path::new(snaps_dir) == Path::new(py_state).join("snaps"),
     })
 }
 
 fn current(state: &Path) -> Option<Runtime> {
-    // 파이썬 판 없이(GN_NO_PYTHON) — 파이썬 판 메모리 값 대신 Rust 의 것: 보고서 기다림은 세지 않는다(0) · 수집은 수집기가 돈다(참) ·
-    // 굳히기 일은 시연 서버의 것(없음) · 시연 폴더는 기본(state/snaps)
+    // 파이썬 판 없이(GN_NO_PYTHON) — 파이썬 판 메모리 값 대신 Rust 의 것: 보고서 기다림은 세지 않는다(0) · 수집은 수집기가 돈다(참)
     if crate::nopy::on() {
         return Some(Runtime {
             reports_busy: 0,
             collecting: true,
-            snaps_job: Some(crate::mapdemo::job()),
-            snaps_default: true,
         });
     }
     read(state, now_secs())
@@ -135,20 +118,6 @@ pub async fn origin(
             return Ok(None);
         };
         Ok(origin_body(con, &rt)?.map(|v| ported::json(&v)))
-    })
-    .await
-}
-
-pub async fn snaps(
-    State(app): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    req: Request,
-) -> Response {
-    ported::read(app, peer, req, |db, _| {
-        let Some(rt) = current(&db.state) else {
-            return Ok(None);
-        };
-        Ok(snaps_body(&db.state, &rt).map(|v| ported::json(&v)))
     })
     .await
 }
@@ -246,88 +215,6 @@ pub(crate) fn to_json_val(v: &cpyjson::Val) -> Option<Value> {
             Value::Object(m)
         }
     })
-}
-
-/// snaps.list_all — state/snaps/*/meta.json(.tmp* 빼고), (now or "", 이름) 내림차순.
-/// 파이썬 판이 500 을 낼 꼴(meta.json 이 폴더 · 못 읽음 · dict 아님 · 글 아닌 now)이나 따라 하기 애매한 꼴(바로가기)은 None.
-fn list_all(base: &Path) -> Option<Vec<Value>> {
-    let rd = match std::fs::read_dir(base) {
-        Ok(rd) => rd,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
-        Err(_) => return None,
-    };
-    let mut out: Vec<(String, String, Value)> = Vec::new();
-    for ent in rd {
-        let ent = ent.ok()?;
-        let ft = ent.file_type().ok()?;
-        if ft.is_symlink() {
-            return None;
-        }
-        if !ft.is_dir() {
-            continue;
-        }
-        let name = ent.file_name().into_string().ok()?;
-        let meta = ent.path().join("meta.json");
-        let Ok(mt) = std::fs::symlink_metadata(&meta) else {
-            continue; // 없음 — glob 이 내지 않는다
-        };
-        if name.starts_with(".tmp") {
-            continue;
-        }
-        if !mt.is_file() {
-            return None; // 폴더 · 바로가기 meta.json — 파이썬 판 read_text 가 OSError 거나 따라가기 애매
-        }
-        let bytes = std::fs::read(&meta).ok()?;
-        // read_text("utf-8") 의 UnicodeDecodeError 는 ValueError — 건너뛴다
-        let Ok(text) = String::from_utf8(bytes) else {
-            continue;
-        };
-        let j = match cpyjson::loads(&text) {
-            Ok(j) => j,
-            Err(cpyjson::Error::Decode(_)) => continue,
-            Err(cpyjson::Error::Unsupported(_)) => return None,
-        };
-        let cpyjson::Val::Obj(_) = &j else {
-            return None; // j.get — AttributeError(500)
-        };
-        let get = |k: &str| j.get(k).map_or(Some(Value::Null), to_json_val);
-        let acc = match j.get("acc") {
-            Some(a) if a.truthy() => to_json_val(a)?,
-            _ => match j.get("hours") {
-                Some(h) if h.truthy() => json!({"from": "hours", "hours": to_json_val(h)?}),
-                _ => Value::Null,
-            },
-        };
-        let warn = match j.get("warn") {
-            Some(w) if w.truthy() => to_json_val(w)?,
-            _ => json!([]),
-        };
-        let now = get("now")?;
-        let key = match &now {
-            Value::String(s) => s.clone(),
-            v if !setting::truthy(v) => String::new(),
-            _ => return None, // 글 아닌 참값 — 정렬이 TypeError 일 수 있다
-        };
-        let row = json!({
-            "name": name, "title": get("title")?, "now": now, "note": get("note")?, "acc": acc,
-            "alerts": get("alerts")?, "warn": warn, "mb": get("mb")?, "made_at": get("made_at")?,
-        });
-        out.push((key, name, row));
-    }
-    out.sort_by(|a, b| (&b.0, &b.1).cmp(&(&a.0, &a.1)));
-    Some(out.into_iter().map(|(_, _, r)| r).collect())
-}
-
-fn snaps_body(state: &Path, rt: &Runtime) -> Option<Value> {
-    if !rt.snaps_default {
-        return None;
-    }
-    let job = rt.snaps_job.clone()?;
-    // 시연 폴더 · 이 시연 · 시연 서버인가 — mapdemo.rs(파이썬 판 없이가 아니면 state/snaps · null · false)
-    let list = list_all(&crate::mapdemo::snaps_dir(state))?;
-    Some(
-        json!({"snaps": list, "this": crate::mapdemo::this(), "demo": crate::mapdemo::demo(), "job": job}),
-    )
 }
 
 #[cfg(test)]

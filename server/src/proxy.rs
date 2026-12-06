@@ -128,7 +128,7 @@ pub async fn send(up: &Upstream, peer: SocketAddr, req: Request) -> Response {
     relay(up, peer, req).await
 }
 
-/// 그대로 넘기기(파이썬 판 · 파이썬 판 없이는 시연 서버로만 — `nopy.rs`)
+/// 그대로 넘기기(파이썬 판 — 파이썬 판 없이(`nopy.rs`)는 쓰지 않는다)
 pub async fn relay(up: &Upstream, peer: SocketAddr, req: Request) -> Response {
     let path_q = req
         .uri()

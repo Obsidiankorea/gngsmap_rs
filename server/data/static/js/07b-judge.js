@@ -361,7 +361,7 @@ async function sjTab(name) {
   catch (e) { bd.innerHTML = `<p class="mute">못 읽었다 — ${escH(e.message)}</p>`; return; }
   if (SJ.tab !== name) return;
   bd.innerHTML = `<div class="src">${escH(SJ_PG[name].src || "")}${SJ_PG[name].date ? ` · 기준일 ${escH(SJ_PG[name].date)}` : ""}`
-    + `${window.GN_SNAP ? "" : ` <button class="g wed-go" title="이 위키 글 고치기 — 관리자는 바로 반영, 다른 계정은 관리자 검토 뒤">고치기</button>`}</div>${sjMd(SJ_PG[name].text)}`;
+    + ` <button class="g wed-go" title="이 위키 글 고치기 — 관리자는 바로 반영, 다른 계정은 관리자 검토 뒤">고치기</button></div>${sjMd(SJ_PG[name].text)}`;
   bd.querySelector(".wed-go")?.addEventListener("click", () => sjWikiEdit(name, bd));
 }
 /* 위키 [고치기] — 글 통째(머리말 포함)를 고쳐 요청으로 보낸다(app/wikiedit.py). 관리자는 1분 안에 깃에 반영, 다른 계정은 검토 뒤 */
@@ -414,7 +414,7 @@ function sjRender() {
     ...(h ? [["앞으로 6시간", `${h.fc6h}㎜`], ["오늘 · 내일 더", `${h.later.today} · ${h.later.tomorrow}㎜`]] : [])].filter(x => x[1])
     .map(([k, v]) => `<div><em>${escH(k)}</em><b>${escH(String(v))}</b></div>`).join("");
   $("sj-top").innerHTML = `<h2><select id="sj-sg" aria-label="시군">${["all", ...ORDER_GN()].map(s => `<option value="${s}"${s === SJ.sg ? " selected" : ""}>${s === "all" ? "경남 전체" : s}</option>`).join("")}</select></h2>
-    <div class="ttl">상황판단<br><span>${d.tm ? `${+d.tm.slice(4, 6)}.${+d.tm.slice(6, 8)}. ${d.tm.slice(8, 10)}:${d.tm.slice(10, 12)} 실황` : ""}${window.GN_SNAP?.fake ? " · 가상 시연" : ""}${d.computed_at ? ` · <span title="서버가 판정을 센 시각 — 2분 남짓 같은 계산을 다시 준다">${Math.max(0, Math.round((Date.now() - new Date(d.computed_at)) / 60000))}분 전 계산</span> <button class="g" id="sj-re" title="캐시를 건너뛰고 지금 다시 센다(경남 전체는 수 초~수십 초)">다시 계산</button>` : ""}</span></div>
+    <div class="ttl">상황판단<br><span>${d.tm ? `${+d.tm.slice(4, 6)}.${+d.tm.slice(6, 8)}. ${d.tm.slice(8, 10)}:${d.tm.slice(10, 12)} 실황` : ""}${d.computed_at ? ` · <span title="서버가 판정을 센 시각 — 2분 남짓 같은 계산을 다시 준다">${Math.max(0, Math.round((Date.now() - new Date(d.computed_at)) / 60000))}분 전 계산</span> <button class="g" id="sj-re" title="캐시를 건너뛰고 지금 다시 센다(경남 전체는 수 초~수십 초)">다시 계산</button>` : ""}</span></div>
     <div class="hud">${hud}</div>
     <span class="seg">${["grid", "aws"].map(k => `<button data-bs="${k}" class="${SJ.basis === k ? "on" : ""}">${SJ_BN[k]}</button>`).join("")}</span>
     <label class="cut" title="불러올 범위 — 지금 또는 예보(초단기 포함)로 이 % 까지 오를 수 있는 지구만 서버에서 모은다(빠르다)">불러오기<select id="sj-min" aria-label="불러올 범위">${[0, 30, 50, 70, 90].map(v => `<option value="${v}"${v === SJ.min ? " selected" : ""}>${v ? `${v}% 이상만` : "전부"}</option>`).join("")}</select></label>

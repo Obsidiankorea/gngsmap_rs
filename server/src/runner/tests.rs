@@ -41,15 +41,13 @@ const OK: [(&str, &str); 3] = [
 fn switch_off_by_default_and_strict_when_on() {
     let d = tmp("conf");
     let st = Some(d.as_path());
-    assert!(conf(&env(&[]), no_file, st, true, false).unwrap().is_none());
+    assert!(conf(&env(&[]), no_file, st, true).unwrap().is_none());
     assert!(
-        conf(&env(&[("GN_COLLECT_ALL", "")]), no_file, st, true, false)
+        conf(&env(&[("GN_COLLECT_ALL", "")]), no_file, st, true)
             .unwrap()
             .is_none()
     );
-    let c = conf(&env(&OK), no_file, st, true, false)
-        .unwrap()
-        .expect("켜짐");
+    let c = conf(&env(&OK), no_file, st, true).unwrap().expect("켜짐");
     assert!(!c.kma.live);
     assert!(c.skip.is_empty());
     let with = |extra: &[(&'static str, &'static str)]| {
@@ -58,26 +56,18 @@ fn switch_off_by_default_and_strict_when_on() {
         v.extend_from_slice(extra);
         v
     };
-    // 거절 — (환경, 쓰기, 시연)
-    for (pairs, writes, demo, why) in [
-        (
-            with(&[("GN_COLLECT_ALL", "true")]),
-            true,
-            false,
-            "1 이 아님",
-        ),
-        (OK.to_vec(), false, false, "GN_WRITE 없음"),
-        (OK.to_vec(), true, true, "시연"),
+    // 거절 — (환경, 쓰기)
+    for (pairs, writes, why) in [
+        (with(&[("GN_COLLECT_ALL", "true")]), true, "1 이 아님"),
+        (OK.to_vec(), false, "GN_WRITE 없음"),
         (
             with(&[("GN_COLLECT_STATE", "/tmp/x")]),
             true,
-            false,
             "시험 state 변수",
         ),
         (
             with(&[("GN_COLLECT_KMA_BASE", "https://apihub-pub.kma.go.kr")]),
             true,
-            false,
             "진짜 기상청인데 LIVE 없음",
         ),
         (
@@ -86,13 +76,11 @@ fn switch_off_by_default_and_strict_when_on() {
                 ("GN_COLLECT_LIVE", "1"),
             ]),
             true,
-            false,
             "다른 기상청 호스트",
         ),
         (
             with(&[("GN_COLLECT_KMA_BASE", "http://10.0.0.1:1")]),
             true,
-            false,
             "바깥 주소",
         ),
         (
@@ -101,25 +89,17 @@ fn switch_off_by_default_and_strict_when_on() {
                 ("GN_COLLECT_KMA_BASE", "http://127.0.0.1:1"),
             ],
             true,
-            false,
             "키 없음",
         ),
         (
             with(&[("GN_COLLECT_SKIP", "rain,tide")]),
             true,
-            false,
             "모르는 이름",
         ),
     ] {
-        assert!(
-            conf(&env(&pairs), no_file, st, writes, demo).is_err(),
-            "{why}"
-        );
+        assert!(conf(&env(&pairs), no_file, st, writes).is_err(), "{why}");
     }
-    assert!(
-        conf(&env(&OK), no_file, None, true, false).is_err(),
-        "state 없음"
-    );
+    assert!(conf(&env(&OK), no_file, None, true).is_err(), "state 없음");
     // 진짜 기상청은 LIVE=1 + 글자 그대로만
     let live = conf(
         &env(&with(&[
@@ -129,7 +109,6 @@ fn switch_off_by_default_and_strict_when_on() {
         no_file,
         st,
         true,
-        false,
     )
     .unwrap()
     .expect("live");
@@ -144,7 +123,6 @@ fn switch_off_by_default_and_strict_when_on() {
         |_: &Path| Ok("ORG_API_KEY=SECRETX\n".to_string()),
         st,
         true,
-        false,
     )
     .expect_err("이름=값 파일");
     assert!(!format!("{e:#}").contains("SECRETX"));
@@ -153,17 +131,13 @@ fn switch_off_by_default_and_strict_when_on() {
         no_file,
         st,
         true,
-        false,
     )
     .unwrap()
     .expect("skip");
     assert_eq!(c.skip, ["qpf", "maint"]);
     // 시험 state 표지가 있으면 운영 state 가 아니다
     std::fs::write(d.join(guard::MARK), "").expect("표지");
-    assert!(
-        conf(&env(&OK), no_file, st, true, false).is_err(),
-        "시험 표지"
-    );
+    assert!(conf(&env(&OK), no_file, st, true).is_err(), "시험 표지");
     std::fs::remove_dir_all(&d).ok();
 }
 
@@ -331,7 +305,6 @@ fn manual_refresh_runs_collector_on_the_state() {
         no_file,
         Some(&d),
         true,
-        false,
     )
     .unwrap()
     .unwrap();

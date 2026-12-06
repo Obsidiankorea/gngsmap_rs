@@ -589,24 +589,17 @@ fn bad_secret(v: &str) -> bool {
 }
 
 impl Tide {
-    /// `GN_TIDE=1` 이 아니면 Ok(None). 켰는데 필요한 것이 없거나 진짜 주소인데 live 가 아니거나 시연판이면 **뜨지 않는다**.
+    /// `GN_TIDE=1` 이 아니면 Ok(None). 켰는데 필요한 것이 없거나 진짜 주소인데 live 가 아니면 **뜨지 않는다**.
     pub fn from_env(db: Option<&Db>) -> anyhow::Result<Option<Arc<Self>>> {
-        let demo = ["GN_DEMO", "GN_SNAP"]
-            .iter()
-            .any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty()));
-        Self::new(|k| std::env::var(k).ok(), demo, db.is_some())
+        Self::new(|k| std::env::var(k).ok(), db.is_some())
     }
 
     pub fn new(
         get: impl Fn(&str) -> Option<String>,
-        demo: bool,
         has_state: bool,
     ) -> anyhow::Result<Option<Arc<Self>>> {
         if get("GN_TIDE").as_deref() != Some("1") {
             return Ok(None);
-        }
-        if demo {
-            bail!("GN_TIDE=1 은 시연판(GN_DEMO · GN_SNAP)에서 쓰지 않는다");
         }
         if !has_state {
             bail!("GN_TIDE=1 인데 GN_STATE 가 없다 — 받는 곳 · 수집 주기 설정을 읽어야 한다");

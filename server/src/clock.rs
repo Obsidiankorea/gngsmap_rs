@@ -6,12 +6,9 @@ use std::sync::LazyLock;
 use chrono::{Local, NaiveDateTime};
 
 static PINNED: LazyLock<Option<NaiveDateTime>> = LazyLock::new(|| {
-    // 시연 서버(GN_DEMO — mapdemo.rs)는 굳힌 시각(meta.now)
-    crate::mapdemo::pinned().or_else(|| {
-        std::env::var("GN_NOW")
-            .ok()
-            .and_then(|s| NaiveDateTime::parse_from_str(&s, "%Y%m%d%H%M").ok())
-    })
+    std::env::var("GN_NOW")
+        .ok()
+        .and_then(|s| NaiveDateTime::parse_from_str(&s, "%Y%m%d%H%M").ok())
 });
 
 pub fn now() -> NaiveDateTime {

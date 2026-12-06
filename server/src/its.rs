@@ -96,15 +96,6 @@ fn link_lines(ids: &[Val]) -> Val {
     )
 }
 
-/// 시연(GN_DEMO) 장면 — 링크 번호들(JSON) → 칸 좌표 선(JSON). 모르는 번호는 뺀다.
-pub(crate) fn lines_json(ids: &[serde_json::Value]) -> serde_json::Value {
-    let ids: Vec<Val> = ids
-        .iter()
-        .filter_map(|v| v.as_str().map(|s| Val::Str(s.to_owned())))
-        .collect();
-    crate::runtime::to_json_val(&link_lines(&ids)).unwrap_or_else(|| serde_json::json!([]))
-}
-
 struct Live {
     at: Option<String>,
     err: Option<String>,
@@ -125,11 +116,10 @@ pub struct Its {
 impl Its {
     pub fn new(
         get: &impl Fn(&str) -> Option<String>,
-        demo: bool,
         db: Option<Db>,
         writes: bool,
     ) -> anyhow::Result<Option<Self>> {
-        let Some(c) = live::conf(get, "ITS", LIVE_URL, demo, db.is_some())? else {
+        let Some(c) = live::conf(get, "ITS", LIVE_URL, db.is_some())? else {
             return Ok(None);
         };
         if !c.cutover || !writes {

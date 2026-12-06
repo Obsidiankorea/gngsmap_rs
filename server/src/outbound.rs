@@ -136,27 +136,18 @@ fn client(secs: u64) -> anyhow::Result<reqwest::Client> {
 }
 
 impl Outbound {
-    /// `GN_REPORTS=1` 이 아니면 Ok(None). 켰는데 필요한 것이 없거나 loopback 이 아니거나 시연판이면 **뜨지 않는다**.
+    /// `GN_REPORTS=1` 이 아니면 Ok(None). 켰는데 필요한 것이 없거나 loopback 이 아니면 **뜨지 않는다**.
     pub fn from_env() -> anyhow::Result<Option<Arc<Self>>> {
-        let demo = ["GN_DEMO", "GN_SNAP"]
-            .iter()
-            .any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty()));
-        Self::new(|k| std::env::var(k).ok(), demo)
+        Self::new(|k| std::env::var(k).ok())
     }
 
-    pub fn new(
-        get: impl Fn(&str) -> Option<String>,
-        demo: bool,
-    ) -> anyhow::Result<Option<Arc<Self>>> {
+    pub fn new(get: impl Fn(&str) -> Option<String>) -> anyhow::Result<Option<Arc<Self>>> {
         let tick = get("GN_REPORTS_TICK").as_deref() == Some("1");
         if get("GN_REPORTS").as_deref() != Some("1") {
             if tick {
                 bail!("GN_REPORTS_TICK=1 은 GN_REPORTS=1 과 같이 켠다");
             }
             return Ok(None);
-        }
-        if demo {
-            bail!("GN_REPORTS=1 은 시연판(GN_DEMO · GN_SNAP)에서 쓰지 않는다");
         }
         let report = base(&get, "GN_REPORT_URL", Live::AnyHost("GN_REPORT_LIVE"))?
             .context("GN_REPORTS=1 인데 GN_REPORT_URL 이 없다 — 기본값은 없다")?;
@@ -265,16 +256,16 @@ mod tests {
         for s in ["", "0", "true", "yes", " 1", "1 "] {
             let mut p = OK.to_vec();
             p[0] = ("GN_REPORTS", s);
-            assert!(Outbound::new(env(&p), false).unwrap().is_none(), "{s:?}");
+            assert!(Outbound::new(env(&p)).unwrap().is_none(), "{s:?}");
         }
-        assert!(Outbound::new(env(&OK[1..]), false).unwrap().is_none());
+        assert!(Outbound::new(env(&OK[1..])).unwrap().is_none());
         // 꺼져 있으면 나머지가 이상해도 상관없다(읽지도 않는다)
         assert!(
-            Outbound::new(env(&[("GN_REPORT_URL", "https://gisang.day")]), false)
+            Outbound::new(env(&[("GN_REPORT_URL", "https://gisang.day")]))
                 .unwrap()
                 .is_none()
         );
-        let on = Outbound::new(env(&OK), false).unwrap().unwrap();
+        let on = Outbound::new(env(&OK)).unwrap().unwrap();
         assert!(on.tg.is_none());
         assert_eq!(on.report, "http://127.0.0.1:8881");
     }
@@ -308,18 +299,17 @@ mod tests {
             ("GN_REPORT_TOKEN", "a\nb", "줄바꿈 토큰"),
             ("GN_PUBLIC_URL", "", "공개 주소 없음"),
         ] {
-            assert!(Outbound::new(env(&with(k, v)), false).is_err(), "{why}");
+            assert!(Outbound::new(env(&with(k, v))).is_err(), "{why}");
         }
-        assert!(Outbound::new(env(&OK), true).is_err(), "시연판");
         let mut tg = OK.to_vec();
         tg.push(("GN_TG_TOKEN", "t"));
-        assert!(Outbound::new(env(&tg), false).is_err(), "텔레그램 일부만");
+        assert!(Outbound::new(env(&tg)).is_err(), "텔레그램 일부만");
         tg.push(("GN_TG_CHAT", "c"));
         tg.push(("GN_TG_API", "https://api.telegram.org"));
-        assert!(Outbound::new(env(&tg), false).is_err(), "진짜 텔레그램");
+        assert!(Outbound::new(env(&tg)).is_err(), "진짜 텔레그램");
         tg.pop();
         tg.push(("GN_TG_API", "http://[::1]:8882/"));
-        let on = Outbound::new(env(&tg), false).unwrap().unwrap();
+        let on = Outbound::new(env(&tg)).unwrap().unwrap();
         assert_eq!(on.tg.as_ref().unwrap().api, "http://[::1]:8882");
     }
 
@@ -328,14 +318,14 @@ mod tests {
         // 보고서 서버 — GN_REPORT_LIVE=1 이면 집 망 · Tailscale 주소도(경로 · 사용자는 여전히 거절)
         let mut p = OK.to_vec();
         p[1] = ("GN_REPORT_URL", "http://100.106.116.92:8765");
-        assert!(Outbound::new(env(&p), false).is_err());
+        assert!(Outbound::new(env(&p)).is_err());
         p.push(("GN_REPORT_LIVE", "1"));
-        let on = Outbound::new(env(&p), false).unwrap().unwrap();
+        let on = Outbound::new(env(&p)).unwrap().unwrap();
         assert_eq!(on.report, "http://100.106.116.92:8765");
         p[1] = ("GN_REPORT_URL", "http://100.106.116.92:8765/api");
-        assert!(Outbound::new(env(&p), false).is_err(), "경로");
+        assert!(Outbound::new(env(&p)).is_err(), "경로");
         p[1] = ("GN_REPORT_URL", "http://u@100.106.116.92:8765");
-        assert!(Outbound::new(env(&p), false).is_err(), "사용자");
+        assert!(Outbound::new(env(&p)).is_err(), "사용자");
         // 텔레그램 — GN_TG_LIVE=1 과 글자 그대로만
         let mut tg = OK.to_vec();
         tg.extend([
@@ -350,10 +340,10 @@ mod tests {
         ] {
             let mut t = tg.clone();
             t.push(("GN_TG_API", bad));
-            assert!(Outbound::new(env(&t), false).is_err(), "{bad}");
+            assert!(Outbound::new(env(&t)).is_err(), "{bad}");
         }
         tg.push(("GN_TG_API", "https://api.telegram.org/"));
-        let on = Outbound::new(env(&tg), false).unwrap().unwrap();
+        let on = Outbound::new(env(&tg)).unwrap().unwrap();
         assert_eq!(on.tg.as_ref().unwrap().api, TG_LIVE);
         // GN_REPORT_LIVE 는 텔레그램을 풀지 않는다
         let mut t = OK.to_vec();
@@ -363,7 +353,7 @@ mod tests {
             ("GN_REPORT_LIVE", "1"),
             ("GN_TG_API", "https://api.telegram.org"),
         ]);
-        assert!(Outbound::new(env(&t), false).is_err());
+        assert!(Outbound::new(env(&t)).is_err());
     }
 
     #[test]
@@ -374,7 +364,7 @@ mod tests {
             ("GN_TG_TOKEN", "TGSECRET"),
             ("GN_TG_CHAT", "9"),
         ]);
-        let on = Outbound::new(env(&p), false).unwrap().unwrap();
+        let on = Outbound::new(env(&p)).unwrap().unwrap();
         assert_eq!(on.mask("a tok b TGSECRET c"), "a *** b *** c");
     }
 }

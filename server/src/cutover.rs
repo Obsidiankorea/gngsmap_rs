@@ -300,49 +300,47 @@ mod tests {
         let some = |what: &str, ok: bool| assert!(ok, "{what} 가 처방을 받아들이지 않았다");
         some(
             "tide",
-            crate::tide::Tide::new(get, false, true)
-                .expect("tide")
-                .is_some(),
+            crate::tide::Tide::new(get, true).expect("tide").is_some(),
         );
         some(
             "river",
-            crate::river::River::new(&get, false, Some(db.clone()), true)
+            crate::river::River::new(&get, Some(db.clone()), true)
                 .expect("river")
                 .is_some(),
         );
         some(
             "its",
-            crate::its::Its::new(&get, false, Some(db.clone()), true)
+            crate::its::Its::new(&get, Some(db.clone()), true)
                 .expect("its")
                 .is_some(),
         );
         some(
             "safety",
-            crate::safety::Safety::new(&get, false, Some(db.clone()), true)
+            crate::safety::Safety::new(&get, Some(db.clone()), true)
                 .expect("safety")
                 .is_some(),
         );
         some(
             "kma pass",
-            crate::raw::pass::Pass::new(get, false, true)
+            crate::raw::pass::Pass::new(get, true)
                 .expect("pass")
                 .is_some(),
         );
         some(
             "law",
-            crate::watch::law::Law::new(&get, false, Some(db.clone()), true)
+            crate::watch::law::Law::new(&get, Some(db.clone()), true)
                 .expect("law")
                 .is_some(),
         );
         some(
             "rhwp",
-            crate::watch::rhwp::Rhwp::new(&get, false, Some(db.clone()), true)
+            crate::watch::rhwp::Rhwp::new(&get, Some(db.clone()), true)
                 .expect("rhwp")
                 .is_some(),
         );
         some(
             "sansatai",
-            crate::watch::sansatai::Sansatai::new(&get, false, Some(db.clone()), true)
+            crate::watch::sansatai::Sansatai::new(&get, Some(db.clone()), true)
                 .expect("sansatai")
                 .is_some(),
         );
@@ -350,7 +348,7 @@ mod tests {
             "telegram",
             crate::watch::Tg::from_get(&get).expect("tg").is_some(),
         );
-        let out = crate::outbound::Outbound::new(get, false)
+        let out = crate::outbound::Outbound::new(get)
             .expect("outbound")
             .expect("켜짐");
         assert!(out.tick && out.tg.is_some());
@@ -358,15 +356,9 @@ mod tests {
         assert!(!env.contains_key("GN_GEOCODE_CUTOVER") && !env.contains_key("GN_GEOCODE_EVERY"));
         some(
             "geocode",
-            crate::live::conf(
-                &get,
-                "GEOCODE",
-                "https://api.vworld.kr/req/address",
-                false,
-                true,
-            )
-            .expect("geocode")
-            .is_some(),
+            crate::live::conf(&get, "GEOCODE", "https://api.vworld.kr/req/address", true)
+                .expect("geocode")
+                .is_some(),
         );
         some(
             "flood",

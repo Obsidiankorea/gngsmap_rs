@@ -1677,7 +1677,6 @@ body.editing .panel {
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 1.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span id="lb-period">10분</span><svg class="chev" width="8" height="8" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M2 4l3 3 3-3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
 
-    <span class="mb-origin snap" id="mb-snap" hidden></span>
     <span class="mb-origin" id="mb-origin" hidden title="자료를 서버에서 받는 중 — 설정(Ctrl+,) › 자료"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="16" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.9"/><rect x="4" y="13.5" width="16" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.9"/><circle cx="8" cy="7.25" r="1.1" fill="currentColor"/><circle cx="8" cy="16.75" r="1.1" fill="currentColor"/></svg><span>서버</span></span>
     <span class="mb-when" id="mb-when" title="이 판의 자료를 언제 받았고, 언제 기준인지">
       <span class="w1">조회 <b id="w-got">—</b></span>
@@ -2608,16 +2607,8 @@ const inkOn = v => (v >= 10 ? "var(--on-fill)" : "var(--ink)");
       막대의 점선을 그 값에 긋기 위해서였는데, 이제 점선은 그때그때 시군 분포에서
       뽑는다(drawRain 의 quant). 고정값은 지웠다 — 남겨 두면 안 쓰는 기준이
       코드에 남아 다음 사람이 그걸 믿는다. */
-/* 지금 시각 — 시연(스냅숏)이면 서버가 멈춰 둔 그 시각(/api/clock.js 가 맨 먼저 window.GN_NOW 를 둔다) */
+/* 지금 시각 — 서버가 GN_NOW 로 멈춰 두었으면 그 시각(/api/clock.js 가 맨 먼저 window.GN_NOW 를 둔다) */
 const NOWD = () => (window.GN_NOW ? new Date(window.GN_NOW) : new Date());
-/* 시연 서버 주소 — 같은 주소의 8001(언레이드 gn-demo · PC python -m app.main --snap). 실황은 8000 */
-/* ⚠️ PC 가 서버에서 받는 중이면 시연도 그 서버의 것이다 — 이 PC 의 8001 이 아니라 서버의 8001 */
-let SNAP_HOST = location.hostname;
-if (!window.GN_SNAP) getJson("/api/origin").then(o => { if (o.mode !== "local" && o.url) SNAP_HOST = new URL(o.url).hostname; }).catch(() => {});
-const SNAP_URL = (path = "") => `${location.protocol}//${SNAP_HOST}:8001${path}`;
-/* 그 시연으로 연다 — 시연 서버가 다른 것을 띄우고 있으면 갈아 탄다(몇 초) */
-const SNAP_OPEN = (name, to) => SNAP_URL(`/snap/${encodeURIComponent(name)}?to=${encodeURIComponent(to)}`);
-const LIVE_URL = (path = "") => `${location.protocol}//${location.hostname}:8000${path}`;
 const today0 = () => NOWD().getHours() + 1;
 const RANGE = [
   { k: "3",  l: "3시간", get slots() { return 3; }             },
@@ -2628,21 +2619,6 @@ const RANGE = [
   { k: "d3", l: "3일",   get slots() { return today0() + 48; } },
 ];
 let rangeKey   = "12";
-/* 시연(스냅숏)이 누적 구간을 정해 두었으면 그것으로 연다 — 발표 화면이 처음부터 그 비를 담게.
-   오늘 0시부터 → 당일 · 어제 0시부터 → 2일.
-   ⚠️ 지도의 '지난 6시간'은 마지막 정시까지 정시 여섯 장(00:24 면 18~24시)이다. 여기 칸은 덜 찬 지금 시간까지
-      담으므로 같은 18시부터가 되려면 한 칸 더(18 … 23 · 00시 칸). 이름도 '18시부터'로 */
-{
-  const A = window.GN_SNAP?.acc;
-  if (A?.from === "today") rangeKey = "d1";
-  else if (A?.from === "yesterday") rangeKey = "d2";
-  else if (A?.hours) {
-    const n = new Date(window.GN_NOW), h = +A.hours, slots = h + (n.getMinutes() ? 1 : 0);
-    const from = (n.getHours() - h + 24) % 24;
-    RANGE.push({ k: "cu", l: `${from}시부터`, slots });
-    rangeKey = "cu";
-  }
-}
 let fcHours    = 6;         // 향후 예측 시간 — 3 또는 6
 /* 강수 타임라인 — 향후 예측을 보일지 · 실측 중 최근 1시간을 빗금으로 가를지(경남 지도의 두 단추와 같다).
    예측을 끄면 막대 · 합계 · 정렬 · 칸 · 선에서 다 뺀다 — 실측만으로 줄을 세운다.
@@ -4458,13 +4434,6 @@ document.getElementById("pf-server").addEventListener("change", async e => {
                               body: JSON.stringify({ url: e.target.value.trim() }) }).then(loadDataOrigin);
 });
 loadDataOrigin();
-/* 시연(스냅숏) 화면이면 메뉴바에 늘 — 발표 화면이 실황으로 읽히지 않게 */
-if (window.GN_SNAP) {
-  const c = document.getElementById("mb-snap"), n = window.GN_SNAP.now;
-  c.textContent = `시연 · ${+n.slice(4, 6)}.${+n.slice(6, 8)}. ${n.slice(8, 10)}:${n.slice(10, 12)} 저장`;
-  c.title = window.GN_SNAP.title + (window.GN_SNAP.note ? " — " + window.GN_SNAP.note : "");
-  c.hidden = false;
-}
 document.getElementById("pf-slot").addEventListener("change", e => setSlot(e.target.value));
 document.getElementById("pf-side").addEventListener("change", e => { sidePos = e.target.value; applySide(); });
 document.getElementById("pf-mncount").addEventListener("change", e => {
@@ -4478,87 +4447,12 @@ document.getElementById("pf-metric").addEventListener("change", e => setMetric(e
 const fmtMB = b => (b >= 1048576 ? (b / 1048576).toFixed(1) + "MB"
                                  : Math.max(1, Math.round(b / 1024)) + "KB");
 
-/* 시연(굳힌 것) 한 줄 설명 — 시각 · 누적 구간 · 특보 · 빠진 것 · 크기 */
-const ACCL = a => !a ? "" : a.from === "today" ? "오늘 0시부터" : a.from === "yesterday" ? "어제 0시부터" : `지난 ${a.hours}시간`;
-const snapWhen = t => t ? `${+t.slice(4, 6)}.${+t.slice(6, 8)}. ${t.slice(8, 10)}:${t.slice(10, 12)}` : "";
-function snapSub(x) {
-  return [snapWhen(x.now), x.acc ? "누적 " + ACCL(x.acc) : "", (x.alerts || []).join(", "), x.mb ? x.mb + "MB" : ""]
-    .filter(Boolean).join(" · ")
-    + ((x.warn || []).length ? ` <span class="sw">${x.warn.join(" · ")}</span>` : "")
-    + (x.note ? `<br>${x.note}` : "");
-}
-/* 이 화면의 누적 구간 → 시연에 담을 구간(지도와 같은 말로). 지도에 없는 구간(3시간 · 3일 …)은 담지 않는다 */
-function accOfRange() {
-  if (rangeKey === "d1") return { from: "today", hours: 12 };
-  if (rangeKey === "d2") return { from: "yesterday", hours: 12 };
-  const h = rng().slots;
-  return [6, 12, 24, 48].includes(h) ? { from: "hours", hours: h } : null;
-}
-/* 지금 저장 — 서버가 뒤에서 굳힌다(수십 초). 끝날 때까지 /api/snaps 의 job 을 본다 */
-async function snapSave(btn, title, acc, say) {
-  const label = btn.textContent;
-  btn.disabled = true; btn.textContent = "굳히는 중…";
-  const post = overwrite => fetch("/api/snaps", { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ title, ...(acc ? { acc } : {}), overwrite }) });
-  try {
-    let r = await post(false);
-    if (r.status === 409) {
-      const d = (await r.json().catch(() => ({}))).detail || "";
-      if (!/이미 있다/.test(d) || !confirm(d + "\n덮어쓸까요?")) throw new Error(d || "저장하지 않았다");
-      r = await post(true);
-    }
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
-    const t0 = Date.now();
-    for (;;) {
-      await new Promise(res => setTimeout(res, 1200));
-      const j = await getJson("/api/snaps");
-      if (!j.job || j.job.done) {
-        if (j.job?.error) throw new Error(j.job.error);
-        const m = j.job?.meta;
-        say(`저장했다 — ${m ? m.title : ""}${m?.warn?.length ? " (" + m.warn.join(" · ") + ")" : ""}`);
-        return true;
-      }
-      btn.textContent = `굳히는 중… ${Math.round((Date.now() - t0) / 1000)}초`;
-    }
-  } catch (e) {
-    alert("시연을 저장하지 못했다: " + e.message);
-    return false;
-  } finally {
-    btn.disabled = false; btn.textContent = label;
-  }
-}
-async function snapDel(name, title) {
-  if (!confirm(`시연 «${title}» 을 지울까요?\n서버에서 지워져 되돌릴 수 없습니다.`)) return false;
-  const r = await fetch(`/api/snaps/${encodeURIComponent(name)}`, { method: "DELETE" });
-  if (!r.ok) { alert("지우지 못했다: " + ((await r.json().catch(() => ({}))).detail || r.status)); return false; }
-  return true;
-}
-
-let SNAPS = [];
-async function loadDemoList(msg = "") {
+async function loadDemoList() {
   const box = document.getElementById("pf-demos");
   if (!box.children.length) box.innerHTML = `<p class="note">불러오는 중…</p>`;
   try {
     const j = await getJson("/api/demo");
-    let job = null, demo = false;
-    SNAPS = [];
-    try { ({ snaps: SNAPS, job, demo } = await getJson("/api/snaps")); } catch {}
-    const S = window.GN_SNAP, busy = job && !job.done, ro = S || demo;
-    box.innerHTML = (S ? `<div class="demo-card"><div class="d"><b>실황으로 돌아가기</b><div class="n">시연을 끝내고 수집 중인 화면(:8000)</div></div>
-        <a class="sbtn primary" href="${LIVE_URL("/")}">실황</a></div>` : "")
-      + `<h4 class="snap-h">시연 — 그때를 굳혀 둔 것</h4>`
-      + (ro ? "" : `<div class="snapsave">
-          <input id="sv-title" type="text" maxlength="80" placeholder="제목 — 비우면 시각 · 특보로">
-          <button class="sbtn primary" id="sv-go" type="button"${busy ? " disabled" : ""}>${busy ? "굳히는 중…" : "지금 저장"}</button>
-          <div class="n">지금 실측 · 그전까지 온 비(72시간) · 초단기 · 단기(오늘~모레) · 예측 분포 · 특보 · 이 화면 누적 구간(${rng().l})을 서버에 굳혀 둔다</div>
-          ${msg ? `<div class="ok">${msg}</div>` : ""}</div>`)
-      + (SNAPS.length ? SNAPS.map(x => `
-      <div class="demo-card">
-        <div class="d"><b>${x.title}</b> <span class="tagx">시연</span><div class="n">${snapSub(x)}</div></div>
-        <a class="sbtn primary" href="${SNAP_OPEN(x.name, "/")}" target="${S ? "_self" : "gn-snap"}">${S && S.name === x.name ? "지금 보는 중" : "열기"}</a>
-        ${ro ? "" : `<button class="sbtn ghost snapdel" type="button" data-del="${x.name}" title="지우기 — 서버에서 지운다(되돌릴 수 없다)">지우기</button>`}
-      </div>`).join("") : `<p class="note">굳혀 둔 시연이 없다${ro ? "" : " — 비가 올 때 '지금 저장'"}</p>`)
-      + `<h4 class="snap-h">재현 사례 — 지난 호우</h4><p class="note">특보는 발표 내역이 아니라 담긴 강수량에 호우 기준(3시간 60/90㎜, 12시간 110/180㎜)을 적용해 <b>산출</b>한다.</p>`
+    box.innerHTML = `<h4 class="snap-h">재현 사례 — 지난 호우</h4><p class="note">특보는 발표 내역이 아니라 담긴 강수량에 호우 기준(3시간 60/90㎜, 12시간 110/180㎜)을 적용해 <b>산출</b>한다.</p>`
       + j.cases.map(c => `
       <div class="demo-card${c.fake ? " fake" : ""}">
         <div class="d">
@@ -4575,18 +4469,6 @@ async function loadDemoList(msg = "") {
 
 document.getElementById("pf-demos").addEventListener("click", async e => {
   if (e.target.id === "pf-demo-off") return demoOff();
-  if (e.target.id === "sv-go") {
-    let msg = "";
-    const ok = await snapSave(e.target, document.getElementById("sv-title").value.trim(), accOfRange(), m => { msg = m; });
-    if (ok) loadDemoList(msg);
-    return;
-  }
-  const del = e.target.closest("[data-del]");
-  if (del) {
-    const x = SNAPS.find(y => y.name === del.dataset.del);
-    if (x && await snapDel(x.name, x.title)) loadDemoList(`지웠다 — ${x.title}`);
-    return;
-  }
   const b = e.target.closest("[data-demo]");
   if (!b) return;
   b.disabled = true; b.textContent = "받는 중…";
@@ -4657,7 +4539,7 @@ async function loadServerUpdate() {
         <details style="margin-top:3px"><summary class="hint">기록</summary><pre class="hint" style="white-space:pre-wrap;margin:4px 0">${esc(L.log)}</pre></details>`) : "")
     + row("", `<button class="sbtn" id="pf-srv-check" type="button"${busy ? " disabled" : ""}>다시 확인</button>
         <button class="sbtn primary" id="pf-srv-go" type="button"${busy || u.updater_stale ? " disabled" : ""}>서버 갱신</button>
-        <span class="hint" id="pf-srv-umsg">GitHub 최신 판으로 다시 빌드해 띄운다(시연 :8001 도)</span>`);
+        <span class="hint" id="pf-srv-umsg">GitHub 최신 판으로 다시 빌드해 띄운다</span>`);
 }
 async function askServer(action) {
   const r = await fetch("/api/server-update", { method: "POST", headers: { "content-type": "application/json" },
@@ -4675,7 +4557,7 @@ document.getElementById("pf-srvup").addEventListener("click", async e => {
   if (e.target.id !== "pf-srv-go") return;
   const u = SRVUP || {};
   if (!confirm((u.behind ? `새 판 ${u.behind}개로 서버를 갱신합니다.` : "새 판이 없습니다. 그래도 서버를 다시 빌드해 띄울까요?")
-               + "\n\n1~2분 동안 서버 화면이 끊깁니다(시연 :8001 도).")) return;
+               + "\n\n1~2분 동안 서버 화면이 끊깁니다.")) return;
   try { await askServer("deploy"); } catch (err) { msg.textContent = "부탁하지 못했다: " + err.message; return; }
   const from = u.version || u.running, t0 = Date.now();
   await loadServerUpdate();

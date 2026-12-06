@@ -30,14 +30,13 @@ pub(crate) const OPEN: [&str; 10] = [
     "/t/",
 ];
 /// 파이썬 판 auth.ADMIN_ONLY — 관리자가 아니면 쓰기는 막고, 읽기는 `ADMIN_READ` 만 막는다.
-pub(crate) const ADMIN_ONLY: [&str; 13] = [
+pub(crate) const ADMIN_ONLY: [&str; 12] = [
     "/api/settings",
     "/api/keys",
     "/api/update",
     "/api/server-update",
     "/api/origin",
     "/api/storage",
-    "/api/snaps",
     "/api/ai/wiki",
     "/api/ai/task",
     "/api/ai/llm",
@@ -166,7 +165,6 @@ pub(crate) fn starts_any(path: &str, prefixes: &[&str]) -> bool {
 ///
 /// 확실하지 않으면 None(→ 파이썬 판): GET 이 아닌 것 · OPEN 경로(사용자 None) · 기계 열쇠 머리(맞으면 MACHINE) ·
 /// loopback Host(이 컴퓨터면 LOCAL 관리자) · 쿠키 없음 · 401 · 임시 비밀번호 403 · 관리자 전용 403.
-/// 시연(GN_DEMO) 판에는 붙이지 않는다(그 판은 누구나 DEMO 사용자).
 pub fn user(
     con: &Connection,
     headers: &HeaderMap,

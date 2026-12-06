@@ -23,26 +23,25 @@ fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
 #[test]
 fn switch_is_off_unless_exactly_one() {
     for s in ["", "0", "true", " 1", "1 "] {
-        let got = Wiki::new(env(&[("GN_AI_WIKI", s), ("GN_WIKI", "/wiki")]), false).unwrap();
+        let got = Wiki::new(env(&[("GN_AI_WIKI", s), ("GN_WIKI", "/wiki")])).unwrap();
         assert!(got.is_none(), "{s:?}");
     }
     assert!(
-        Wiki::new(env(&[("GN_AI_WIKI", "1"), ("GN_WIKI", "/wiki")]), false)
+        Wiki::new(env(&[("GN_AI_WIKI", "1"), ("GN_WIKI", "/wiki")]))
             .unwrap()
             .is_some()
     );
-    // 켰는데 폴더가 없음 · 정리 안 된 경로 · 시연판 → 뜨지 않는다
-    assert!(Wiki::new(env(&[("GN_AI_WIKI", "1")]), false).is_err());
+    // 켰는데 폴더가 없음 · 정리 안 된 경로 → 뜨지 않는다
+    assert!(Wiki::new(env(&[("GN_AI_WIKI", "1")])).is_err());
     for bad in [
         "wiki", "/wiki/", "//wiki", "/a//b", "/a/./b", "/a/../b", "/",
     ] {
         assert!(!normal_abs(bad), "{bad}");
         assert!(
-            Wiki::new(env(&[("GN_AI_WIKI", "1"), ("GN_WIKI", bad)]), false).is_err(),
+            Wiki::new(env(&[("GN_AI_WIKI", "1"), ("GN_WIKI", bad)])).is_err(),
             "{bad}"
         );
     }
-    assert!(Wiki::new(env(&[("GN_AI_WIKI", "1"), ("GN_WIKI", "/wiki")]), true).is_err());
 }
 
 #[test]
@@ -247,14 +246,11 @@ async fn switch_on_answers_only_when_sure() {
     let (up, seen) = fake_python().await;
     let dir = state("on");
     let root = wiki_dir("on");
-    let w = Wiki::new(
-        env(&[
-            ("GN_AI_WIKI", "1"),
-            ("GN_WIKI", root.to_str().unwrap()),
-            ("GN_WIKI_DEFAULT", "/root/obsidian/재난"),
-        ]),
-        false,
-    )
+    let w = Wiki::new(env(&[
+        ("GN_AI_WIKI", "1"),
+        ("GN_WIKI", root.to_str().unwrap()),
+        ("GN_WIKI_DEFAULT", "/root/obsidian/재난"),
+    ]))
     .unwrap()
     .unwrap();
     let mut w = Arc::into_inner(w).unwrap();

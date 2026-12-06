@@ -601,19 +601,8 @@ $("legend").addEventListener("contextmenu", ev => { ev.preventDefault(); if (ev.
 document.addEventListener("pointerdown", ev => { if (!$("lg-pop").hidden && !ev.target.closest?.("#lg-pop")) lgPop(null); });
 
 /* ── 머리 ─────────────────────────────────────────────────────────── */
-/* 지금 시각 — 시연(스냅숏)이면 서버가 멈춰 둔 그 시각(/api/clock.js 가 맨 먼저 window.GN_NOW 를 둔다) */
+/* 지금 시각 — 서버가 GN_NOW 로 멈춰 두었으면 그 시각(/api/clock.js 가 맨 먼저 window.GN_NOW 를 둔다) */
 const NOWD = () => (window.GN_NOW ? new Date(window.GN_NOW) : new Date());
-/* 시연 서버(:8001 — 언레이드 gn-demo · PC python -m app.main --demo) 주소. 실황은 8000.
-   ⚠️ PC 가 서버에서 받는 중이면 시연도 그 서버의 것이다 — 이 PC 의 8001 이 아니라 서버의 8001 */
-let SNAP_HOST = location.hostname;
-if (!window.GN_SNAP) getJson("/api/origin").then(o => { if (o.mode !== "local" && o.url) SNAP_HOST = new URL(o.url).hostname; }).catch(() => {});
-const TUNNEL = !location.port && /[a-z]/i.test(location.hostname) && location.hostname.includes(".");   // https 터널 주소(gisang.day — 시연은 demo.gisang.day)
-const SNAP_URL = (path = "") => TUNNEL ? `${location.protocol}//${location.hostname.replace(/^(demo\.)?/, "demo.")}${path}`
-  : `${location.protocol}//${SNAP_HOST}:8001${path}`;
-/* 그 시연으로 연다 — 시연 서버가 다른 것을 띄우고 있으면 갈아 탄다(몇 초) */
-const SNAP_OPEN = (name, to) => SNAP_URL(`/snap/${encodeURIComponent(name)}?to=${encodeURIComponent(to)}`);
-const LIVE_URL = (path = "") => TUNNEL ? `${location.protocol}//${location.hostname.replace(/^demo\./, "")}${path}`
-  : `${location.protocol}//${location.hostname}:8000${path}`;
 const hm = t => t ? `${t.slice(8, 10)}:${t.slice(10, 12)}` : "—";
 const md = t => t ? `${+t.slice(4, 6)}.${+t.slice(6, 8)}.` : "";
 function when(gr) {
@@ -662,7 +651,6 @@ function paintHead() {
     : kind === "acc" && CUR?.live ? `${L.src || ""} + 정시 뒤 ${hm(CUR.live)}까지(일강수 차)` : (L.src || "");
   const b = [];
   const past = isPast();
-  if (window.GN_SNAP) b.push(`<span class="badge snap" title="${window.GN_SNAP.title} — ${window.GN_SNAP.note || ""}">${window.GN_SNAP.fake ? "가상 시연(실제 아님)" : "시연"} · ${md(window.GN_SNAP.now)} ${hm(window.GN_SNAP.now)} 저장</span>`);
   if (CASE) b.push(`<span class="badge past">재현 · ${CASEM?.title || CASE}</span>`);
   else if (test) b.push(`<span class="badge test">테스트</span>`);
   else if (pinned(kind)) b.push(`<span class="badge past">지난 시각 보기 (tm=${PIN_TM})</span>`);

@@ -1,7 +1,7 @@
 use rusqlite::Connection;
 use serde_json::json;
 
-use super::{Runtime, list_all, origin_body, read, snaps_body, status_body};
+use super::{Runtime, origin_body, read, status_body};
 
 fn tmp(name: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!("gn-runtime-{name}-{}", std::process::id()));
@@ -28,8 +28,6 @@ fn reads_only_fresh_live_server_files() {
         Runtime {
             reports_busy: 2,
             collecting: true,
-            snaps_job: Some(json!({"name": "snap-1", "done": false})),
-            snaps_default: true,
         }
     );
     assert_eq!(read(&d, 1091.0), None, "90초 넘게 오래됨");
@@ -39,21 +37,10 @@ fn reads_only_fresh_live_server_files() {
         (r#", "snap": "x""#, "굳힌 시연"),
         (r#", "v": 2"#, "모르는 판"),
         (r#", "reports_busy": "2""#, "수가 아님"),
-        (r#", "snaps_job_unknown": false"#, "표지 꼴"),
     ] {
         std::fs::write(d.join("runtime.json"), rt_text(1000.0, extra)).unwrap();
         assert_eq!(read(&d, 1000.0), None, "{why}");
     }
-    std::fs::write(
-        d.join("runtime.json"),
-        rt_text(
-            1000.0,
-            r#", "snaps_job_unknown": true, "snaps_dir": "/other""#,
-        ),
-    )
-    .unwrap();
-    let rt = read(&d, 1000.0).unwrap();
-    assert_eq!((rt.snaps_job, rt.snaps_default), (None, false));
     std::fs::write(d.join("runtime.json"), "{\"v\": 1, ").unwrap();
     assert_eq!(read(&d, 1000.0), None, "쓰는 중 잘린 글");
 }
@@ -75,8 +62,6 @@ fn rt(collecting: bool) -> Runtime {
     Runtime {
         reports_busy: 3,
         collecting,
-        snaps_job: Some(json!(null)),
-        snaps_default: true,
     }
 }
 
@@ -133,59 +118,4 @@ fn origin_like_python() {
             .unwrap();
         assert_eq!(origin_body(&c, &rt(true)).unwrap(), want, "{v}");
     }
-}
-
-#[test]
-fn snaps_list_like_python() {
-    let d = tmp("snaps");
-    let base = d.join("snaps");
-    assert_eq!(list_all(&base), Some(vec![]), "폴더 없음");
-    let put = |name: &str, body: &[u8]| {
-        std::fs::create_dir_all(base.join(name)).unwrap();
-        std::fs::write(base.join(name).join("meta.json"), body).unwrap();
-    };
-    put(
-        "snap-a",
-        br#"{"title": "A", "now": "2026-12-01T10:00", "hours": 6, "warn": ["w"], "mb": 1.5}"#,
-    );
-    put(
-        "snap-b",
-        br#"{"title": "B", "now": "2026-12-02T10:00", "acc": {"from": "today"}}"#,
-    );
-    put("snap-c", br#"{"now": null}"#);
-    put(".tmp-x", b"{}");
-    put("bad", b"not json");
-    put("bom", b"\xef\xbb\xbf{}");
-    put("latin", b"{\"t\": \"\xff\"}");
-    std::fs::create_dir_all(base.join("empty")).unwrap();
-    std::fs::write(base.join("file"), b"x").unwrap();
-    let got = list_all(&base).unwrap();
-    let names: Vec<&str> = got.iter().map(|r| r["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["snap-b", "snap-a", "snap-c"]);
-    assert_eq!(got[1]["acc"], json!({"from": "hours", "hours": 6}));
-    assert_eq!(got[2]["warn"], json!([]));
-    assert_eq!(got[2]["acc"], json!(null));
-    let job = snaps_body(&d, &rt(true)).unwrap();
-    assert_eq!(
-        (job["this"].clone(), job["demo"].clone(), job["job"].clone()),
-        (json!(null), json!(false), json!(null))
-    );
-    let mut unknown = rt(true);
-    unknown.snaps_job = None;
-    assert_eq!(snaps_body(&d, &unknown), None, "굳히기 일 모름");
-    put("nan", br#"{"now": NaN}"#);
-    assert_eq!(list_all(&base), None, "NaN — 파이썬 판 응답 500");
-    std::fs::remove_dir_all(base.join("nan")).unwrap();
-    put("list", b"[1]");
-    assert_eq!(list_all(&base), None, "dict 아님 — AttributeError");
-    std::fs::remove_dir_all(base.join("list")).unwrap();
-    put("num", br#"{"now": 5}"#);
-    assert_eq!(list_all(&base), None, "글 아닌 now");
-    std::fs::remove_dir_all(base.join("num")).unwrap();
-    std::fs::create_dir_all(base.join("dirmeta").join("meta.json")).unwrap();
-    assert_eq!(
-        list_all(&base),
-        None,
-        "meta.json 이 폴더 — IsADirectoryError"
-    );
 }

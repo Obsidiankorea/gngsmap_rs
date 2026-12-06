@@ -5,7 +5,7 @@
 //!
 //! auth.OPEN('/t/') 이라 로그인 · 받는 곳(from_server 는 /api/ 만) 판단이 없다 — 누구에게나 같은 답이다.
 //! Rust 가 답하지 않고 넘기는 것: GET 아닌 것(HEAD 포함) · Range(FileResponse 가 자른다) · 인코딩된 경로(%XX) ·
-//! 토큰 꼴이 아님 · 링크 없음(404 글은 파이썬 판이) · 시연판(GN_DEMO · GN_SNAP — 그 판 state 는 사본) · state 없음.
+//! 토큰 꼴이 아님 · 링크 없음(404 글은 파이썬 판이) · state 없음.
 //! FileResponse 의 ETag · Last-Modified · Accept-Ranges 머리는 붙이지 않는다(grid 경계 파일 · qpf 그림과 같은 약속).
 //!
 //! `POST /api/reports/brief-sample`(GN_REPORTS=1 · GN_WRITE=1 — write.rs 문을 지난 뒤, 관리자) — 파이썬 판 share.sample:
@@ -50,13 +50,6 @@ fn token_ok(t: &str) -> bool {
     (12..=32).contains(&t.len())
         && t.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
-
-/// 시연판(파이썬 판 config.DEMO) — 그 판의 state 는 사본이라 Rust 의 GN_STATE 와 다르다
-fn demo() -> bool {
-    ["GN_DEMO", "GN_SNAP"]
-        .iter()
-        .any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty()))
 }
 
 /// 공유 자료 파일 — 파이썬 판 share.path(꼴이 맞고 파일이 있으면).
@@ -113,7 +106,6 @@ pub async fn handle(
 ) -> Response {
     if req.method() == Method::GET
         && !req.headers().contains_key(header::RANGE)
-        && !demo()
         && let Some(db) = app.db.as_ref()
     {
         let state = db.state.clone();

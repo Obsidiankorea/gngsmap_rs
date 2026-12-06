@@ -50,26 +50,16 @@ pub struct Conf {
     pub live: bool,
 }
 
-pub fn demo() -> bool {
-    ["GN_DEMO", "GN_SNAP"]
-        .iter()
-        .any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty()))
-}
-
 /// `GN_{name}=1`(정확히) 이면 Some(공통 설정). 켰는데 이상하면 **뜨지 않는다**(Err).
 pub fn conf(
     get: &impl Fn(&str) -> Option<String>,
     name: &str,
     live_url: &str,
-    demo: bool,
     has_state: bool,
 ) -> anyhow::Result<Option<Conf>> {
     let sw = format!("GN_{name}");
     if get(&sw).as_deref() != Some("1") {
         return Ok(None);
-    }
-    if demo {
-        bail!("{sw}=1 은 시연판(GN_DEMO · GN_SNAP)에서 쓰지 않는다");
     }
     if !has_state {
         bail!("{sw}=1 인데 GN_STATE 가 없다 — 받는 곳 · 특보 · 호출 수를 읽어야 한다");
@@ -780,10 +770,9 @@ pub async fn kick(
 /// 세 스위치를 읽어 켠다(main) — 켠 것은 각 `SWITCH` 에, 스케줄러도 띄운다.
 pub fn start(db: Option<&Db>, writes: bool) -> anyhow::Result<()> {
     let get = |k: &str| std::env::var(k).ok();
-    let demo = demo();
-    let river = crate::river::River::new(&get, demo, db.cloned(), writes)?;
-    let its = crate::its::Its::new(&get, demo, db.cloned(), writes)?;
-    let safety = crate::safety::Safety::new(&get, demo, db.cloned(), writes)?;
+    let river = crate::river::River::new(&get, db.cloned(), writes)?;
+    let its = crate::its::Its::new(&get, db.cloned(), writes)?;
+    let safety = crate::safety::Safety::new(&get, db.cloned(), writes)?;
     if its.is_some() && river.is_none() {
         bail!(
             "GN_ITS=1 은 GN_RIVER=1 과 같이 켠다 — ITS 상태(road)는 /api/river 에만 나간다(파이썬 판 키를 지웠으면 그 판 road 는 비어 있다)"

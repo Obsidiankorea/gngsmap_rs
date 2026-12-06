@@ -14,7 +14,7 @@
 //! - 밤 04:20 `_nightly`(백업 + 정리, gn-collect `maint::nightly`) — 받는 곳 local · mix 에서. 1초 넘게 늦으면 그날은 건너뜀.
 //! - 실패는 `collect_log` 에 이 컴퓨터 시계로(run_one). 수동 조회 `POST /api/refresh/{kind}`(write.rs) · `/api/rain` 빈 시각 채우기(rain.rs).
 //!
-//! 켜는 조건(하나라도 없으면 **뜨지 않는다**): `GN_WRITE=1`(쓸 수 있는 GN_STATE) · 시연판 아님 · `GN_COLLECT_STATE` 없음(시험 state 변수) ·
+//! 켜는 조건(하나라도 없으면 **뜨지 않는다**): `GN_WRITE=1`(쓸 수 있는 GN_STATE) · `GN_COLLECT_STATE` 없음(시험 state 변수) ·
 //! state 에 시험 표지 없음 · 기상청 주소 · 키(gn-collect `guard::kma_config` — loopback 만, 진짜 기상청은 `GN_COLLECT_LIVE=1` 과 글자 그대로의
 //! `https://apihub-pub.kma.go.kr`, 키는 `GN_COLLECT_KMA_KEY` 또는 한 덩이 파일 `GN_COLLECT_KMA_KEY_FILE`) ·
 //! **파이썬 판 스케줄러가 돌지 않음**(`state/runtime.json` 이 90초 안이고 `collecting` 이 거짓이 아니면 거절, 최근 3분 안에 남의 수집 기록이 있으면 거절) ·
@@ -93,15 +93,11 @@ pub fn conf(
     read: impl Fn(&Path) -> std::io::Result<String>,
     state: Option<&Path>,
     writes: bool,
-    demo: bool,
 ) -> anyhow::Result<Option<Conf>> {
     match get("GN_COLLECT_ALL").as_deref() {
         None | Some("") => return Ok(None),
         Some("1") => {}
         Some(_) => bail!("GN_COLLECT_ALL 은 1 이거나 없어야 한다"),
-    }
-    if demo {
-        bail!("GN_COLLECT_ALL=1 은 시연판(GN_DEMO · GN_SNAP)에서 쓰지 않는다");
     }
     let Some(state) = state else {
         bail!("GN_COLLECT_ALL=1 인데 GN_STATE 가 없다");
@@ -273,7 +269,6 @@ pub fn start(app: &AppState, writes: bool) -> anyhow::Result<()> {
         |p| std::fs::read_to_string(p),
         state.as_deref(),
         writes,
-        crate::live::demo(),
     )?
     else {
         tracing::info!(
