@@ -1,8 +1,8 @@
 #!/bin/bash
 # 최종 갈아타기 — 파이썬 판(gn-monitor :8000)을 끄고 Rust 판(gn-monitor-rs :8002)이 혼자 수집 · 저장 · 표출(GN_NO_PYTHON=1).
-# 차례 · 확인 · 되돌리기 글은 rust/CUTOVER.md. 이 스크립트는 **apply 없이는 아무것도 띄우거나 끄지 않는다**.
+# 차례 · 확인 · 되돌리기 글은 docs/CUTOVER.md. 이 스크립트는 **apply 없이는 아무것도 띄우거나 끄지 않는다**.
 #
-#   확인    : bash /mnt/user/appdata/gn-monitor-rs/repo/rust/deploy/unraid/final-cutover.sh check     (읽기만 — 바꾸는 것 없음)
+#   확인    : bash /mnt/user/appdata/gn-monitor-rs/repo/deploy/unraid/final-cutover.sh check     (읽기만 — 바꾸는 것 없음)
 #   갈아타기: bash …/final-cutover.sh apply      (묻는다 — YES=1 이면 묻지 않음. 안 뜨면 스스로 되돌린다)
 #   되돌리기: bash …/final-cutover.sh rollback   (파이썬 판 · 앞의 Rust(읽기 전용) · cloudflared · 파이썬 판 예약 작업을 되살린다)
 #   상태    : bash …/final-cutover.sh status
@@ -92,7 +92,6 @@ run_final() {
     -e GN_LAW=1 -e GN_LAW_LIVE=1 -e GN_LAW_URL=https://www.law.go.kr/DRF/lawSearch.do \
     -e GN_RHWP=1 -e GN_RHWP_LIVE=1 -e GN_RHWP_URL=https://api.github.com/repos/edwardkim/rhwp/releases/latest \
     -e GN_SANSATAI=1 -e GN_SANSATAI_LIVE=1 -e GN_SANSATAI_URL=https://sansatai.forest.go.kr \
-    -e GN_DEMO_UPSTREAM=http://host.docker.internal:8001 \
     -v "$PY/state:/state" "${wiki[@]+"${wiki[@]}"}" "${terrain[@]+"${terrain[@]}"}" \
     -l net.unraid.docker.webui="http://[IP]:[PORT:8002]/" \
     "$img" >/dev/null
@@ -109,7 +108,7 @@ check() {
   else
     warn "이미지 $NAME:latest 가 없다 — 먼저 deploy.sh"; bad=1
   fi
-  [ -f "$D/repo/rust/server/src/cutover.rs" ] || { warn "저장소($D/repo)에 갈아타기 몫(cutover.rs)이 없다 — main 을 받은 뒤 deploy.sh"; bad=1; }
+  [ -f "$D/repo/server/src/cutover.rs" ] || { warn "저장소($D/repo)에 갈아타기 몫(cutover.rs)이 없다 — main 을 받은 뒤 deploy.sh"; bad=1; }
   # 키 · 주소 파일 — 주인 · 권한 · 이름만
   if [ -f "$ENVF" ]; then
     local mode; mode=$(stat -c '%a %U' "$ENVF")
@@ -120,7 +119,7 @@ check() {
     for n in "${OPT[@]}"; do has_name "$n" || say "final.env 에 $n 없음(그 기능은 꺼지거나 기본값)"; done
     for n in "${FIXED[@]}"; do has_name "$n" && { warn "final.env 에 $n 가 있다 — 처방이 정하는 이름이라 빼 둔다"; bad=1; }; done
   else
-    warn "$ENVF 가 없다 — rust/CUTOVER.md '키 · 주소 파일'대로 만든다"; bad=1
+    warn "$ENVF 가 없다 — docs/CUTOVER.md '키 · 주소 파일'대로 만든다"; bad=1
   fi
   # state
   [ -f "$PY/state/gnweather.db" ] || { warn "$PY/state/gnweather.db 가 없다"; bad=1; }
@@ -131,10 +130,9 @@ check() {
     free=$(df -Pk "$PY/state" | awk 'NR==2{print $4}')
     [ "$free" -gt $((need * 2)) ] || { warn "디스크가 모자라다(DB 사본 ${need}KB 의 두 배 필요, 남은 ${free}KB)"; bad=1; }
   fi
-  # 위키 · 지형 · 시연
+  # 위키 · 지형
   [ -d "$PY_WIKI" ] || { warn "위키 폴더가 없다($PY_WIKI) — GN_AI_WIKI=1 이 GN_WIKI 없이 뜨지 않는다"; bad=1; }
   [ -d "$PY/terrain" ] || say "지형 조각($PY/terrain) 없음 — 확대 지형만 빈다"
-  $DOCKER ps --format '{{.Names}}' | grep -qx gn-demo || say "시연 서버 gn-demo 가 없다 — 시연 굳히기 · /snap 은 501"
   # 파이썬 판 — 떠 있나, 보고서를 기다리나
   if $DOCKER ps --format '{{.Names}}' | grep -qx "$PYNAME"; then
     n=$($CURL -fsS "http://127.0.0.1:$PY_PORT/api/status" 2>/dev/null | grep -o '"reports_busy": *[0-9]*' | grep -o '[0-9]*$' || echo 0)
@@ -238,7 +236,7 @@ apply() {
     $DOCKER restart "$CF_NAME" >/dev/null
     say "cloudflared gisang.day → :$PORT (사본 $REC/config.yml.bak-$ts)"
   fi
-  say "끝 — rust/CUTOVER.md '켠 뒤 볼 것' 을 차례로 본다. 되돌리기: $0 rollback"
+  say "끝 — docs/CUTOVER.md '켠 뒤 볼 것' 을 차례로 본다. 되돌리기: $0 rollback"
 }
 
 rollback() {
@@ -267,7 +265,7 @@ rollback() {
     mv "$REC/gn-monitor.cron.off" "$PY_CRON"; $UPDATE_CRON || true
   fi
   $DOCKER update --restart always "$PYNAME" >/dev/null 2>&1 || true
-  $DOCKER start "$PYNAME" >/dev/null 2>&1 && say "파이썬 판 다시 켬" || warn "파이썬 판을 켜지 못했다 — deploy/unraid/deploy.sh"
+  $DOCKER start "$PYNAME" >/dev/null 2>&1 && say "파이썬 판 다시 켬" || warn "파이썬 판을 켜지 못했다 — 옛 monitoring 저장소의 deploy/unraid/deploy.sh"
   say "되돌렸다. DB 는 그대로다(Rust 가 쓴 것 포함). 망가졌을 때만 사본으로: $REC/backup-${AT:-?}/ (파이썬 판을 멈춘 뒤 cp)"
   mv "$REC/prev.env" "$REC/prev.env.done-$(date +%Y%m%d-%H%M%S)"
 }
