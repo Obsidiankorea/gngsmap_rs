@@ -15,6 +15,7 @@
 mod cond;
 mod judge;
 mod ladder;
+mod landslide;
 mod num;
 mod report;
 mod text;
@@ -288,6 +289,7 @@ where
         let tx = con.unchecked_transaction()?;
         let out = f(&Ctx {
             con: &tx,
+            root: w.root(),
             cache: &db.cache,
             rules: &rules,
             raw: &raw,
@@ -362,6 +364,7 @@ pub(crate) fn job_scan(
     let tx = con.unchecked_transaction()?;
     let out = watch::job(&Ctx {
         con: &tx,
+        root: w.root(),
         cache: &db.cache,
         rules: &rules,
         raw: &raw,
@@ -389,6 +392,8 @@ pub(crate) struct Mem {
 
 pub(crate) struct Ctx<'a> {
     con: &'a Connection,
+    /// 위키 뿌리 — 산사태 위기경보 비율 기준을 위키 글에서 읽는다(`landslide`)
+    root: &'a std::path::Path,
     cache: &'a std::path::Path,
     rules: &'a Rules,
     /// 위키 우려지역 CSV 바이트

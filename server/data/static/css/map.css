@@ -2693,3 +2693,24 @@ body.bv #bv-b::after { animation: bvGlow 1.4s .9s ease-out; }
 #lg-pop .snpal button { width: 24px; height: 24px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; } #lg-pop .snpal button.on { border-color: var(--ink); }
 #lg-pop .snpal input { width: 34px; height: 26px; padding: 1px; border: 1px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
 #lg-pop .rs { display: block; width: calc(100% - 20px); margin: 0 10px 8px; }
+/* 산사태 단계(07b sjLandslide) — 특보 색만: 주의보 · 통제 · 주의 = --lv-watch, 예비경보 · 사전대피 · 경계 = --t80, 경보 · 긴급대피 · 심각 = --lv-warn, 관심 = --lv-pre */
+#sj .lsc { font-style: normal; font-size: 10.5px; padding: 0 5px; border-radius: 4px; margin-left: 4px; border: 1px solid var(--line); color: var(--ink-2); white-space: nowrap; }
+#sj .lsc.v1, #sj .lsb.v1 { border-color: var(--lv-watch); color: var(--lv-watch); }
+#sj .lsc.v2, #sj .lsb.v2 { border-color: var(--t80); color: var(--t80); }
+#sj .lsc.v3, #sj .lsb.v3 { border-color: var(--lv-warn); color: var(--lv-warn); }
+#sj .lsb.vp { border-color: var(--lv-pre); color: var(--lv-pre); }
+#sj .lsb { font-size: 11px; font-weight: 700; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; color: var(--ink-2); }
+#sj .lsx { margin: 4px 0; padding: 4px 8px; border-radius: 6px; background: var(--panel-2); border-left: 3px solid var(--line); font-size: 12px; }
+#sj .lsx.v1 { border-left-color: var(--lv-watch); } #sj .lsx.v2 { border-left-color: var(--t80); } #sj .lsx.v3 { border-left-color: var(--lv-warn); } #sj .lsx.vp { border-left-color: var(--lv-pre); }
+#sj .lsx summary, #sj .lsn { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
+#sj .lsx summary { cursor: pointer; }
+#sj .lsx summary:focus-visible, #sj .lsph summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+#sj .lsx summary > span:first-of-type, #sj .lsn > span:first-child { font-weight: 600; color: var(--ink-2); min-width: 5.5em; }
+#sj .lsx summary em { font-style: normal; font-size: 11px; color: var(--accent); margin-left: auto; }
+#sj .lsx .mute { font-size: 11px; }
+#sj .lsd { padding: 4px 0 2px; }
+#sj .lsd h6 { margin: 6px 0 2px; font-size: 11.5px; font-weight: 600; color: var(--ink-2); }
+#sj .lsd p { margin: 3px 0; }
+#sj .lsl { margin: 2px 0; padding-left: 18px; } #sj .lsl li { margin: 1px 0; }
+#sj .lsrc { font-size: 10.5px; color: var(--ink-3); }
+#sj .lsph { margin-top: 6px; } #sj .lsph summary { cursor: pointer; font-size: 11.5px; color: var(--ink-2); }

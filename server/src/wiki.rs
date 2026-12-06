@@ -15,6 +15,8 @@
 //! (+ 상황판단 묶음 `/api/ai/situation` · `watch` · `report` — `situation.rs`).
 
 // 상황판단(`situation`)이 부른다
+/// 산사태 단계별 해야 할 일(위키 글 읽기) — `/api/ai/landslide-guide` · 판정의 위기경보 비율
+pub(crate) mod guide;
 #[allow(dead_code)]
 pub(crate) mod lookup;
 pub(crate) mod rules;
@@ -308,6 +310,36 @@ fn index_get(root: &Path, name: &str) -> Lookup {
     }
 }
 
+/// 이름마다 위키 글 경로 — 폴더를 한 번만 훑는다(`index_get` 과 같은 거르기). 없음 · 확실하지 않음은 None
+pub(crate) fn page_paths(root: &Path, names: &[&str]) -> Vec<Option<PathBuf>> {
+    let Some(tree) = walk(root) else {
+        return vec![None; names.len()];
+    };
+    const SKIP: [&str; 3] = [".obsidian", "_install", "raw"];
+    if root_parts(root).iter().any(|p| SKIP.contains(&p.as_str())) {
+        return vec![None; names.len()];
+    }
+    names
+        .iter()
+        .map(|name| {
+            let mut hits = tree.md.iter().filter(|m| {
+                !m.rel.iter().any(|p| SKIP.contains(&p.as_str()))
+                    && m.rel
+                        .last()
+                        .and_then(|n| n.strip_suffix(".md"))
+                        .is_some_and(|stem| stem == *name)
+            });
+            match (hits.next(), hits.next()) {
+                (Some(m), None) => Some(m.rel.iter().fold(root.to_path_buf(), |p, c| p.join(c))),
+                (Some(m), Some(_)) if crate::nopy::on() => {
+                    Some(m.rel.iter().fold(root.to_path_buf(), |p, c| p.join(c)))
+                }
+                _ => None,
+            }
+        })
+        .collect()
+}
+
 /// 파이썬 `re.search(rf"^{k}:\s*(.+)$", fm, re.M)` → `group(1).strip()`, 없으면 "".
 pub(crate) fn fm_get(fm: &str, k: &str) -> String {
     let head = format!("{k}:");
@@ -378,6 +410,10 @@ pub fn routes(w: Arc<Wiki>) -> Router<AppState> {
         .route("/api/wiki/page", any(page).layer(gzip.clone()))
         .route("/api/wiki/src", any(src).layer(gzip.clone()))
         .route("/api/ai/wiki/reset", any(reset))
+        .route(
+            "/api/ai/landslide-guide",
+            any(landslide_guide).layer(gzip.clone()),
+        )
         .route(
             "/api/ai/situation",
             any(crate::situation::handle).layer(gzip.clone()),
@@ -454,6 +490,19 @@ pub async fn sigunstage(
         // 파이썬 판 datetime.now() — 이 컴퓨터 시계(GN_NOW 가 아니다)
         let now = chrono::Local::now().naive_local();
         Ok(stage::sigun_stages(con, &r, now)?.map(|v| ported::json(&v)))
+    })
+    .await
+}
+
+/// GET /api/ai/landslide-guide — 산사태 단계별 해야 할 일(위키 글에서만, 없으면 빈 목록 — 실패하지 않는다). 새 경로라 파이썬 판에 넘기지 않는다
+pub async fn landslide_guide(
+    State(app): State<AppState>,
+    Extension(w): Extension<Arc<Wiki>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    req: Request,
+) -> Response {
+    ported::read(app, peer, req, move |_, _| {
+        Ok(Some(ported::json(&guide::guide(&w.root))))
     })
     .await
 }

@@ -60,6 +60,7 @@ async function sjLoad(onlyData) {
       onlyData ? null : getJson(`/api/ai/report${one}`).catch(() => null)]);
     if (my !== SJ.seq) return;
     Object.assign(SJ, { d, log: lg.rows });
+    if (!onlyData || !SJ.lg) SJ.lg = await getJson("/api/ai/landslide-guide").catch(() => SJ.lg || null);   // 산사태 단계별 할 일(위키)
     SJ.geo = await getJson("/api/geocode").catch(() => null);
     if (ct) SJ.ct = ct.status === 401 ? { pin: true } : ct.status === 429 ? { err: "잠금 번호를 여러 번 틀렸다 — 5분 뒤" } : await ct.json();
     if (!SJ.ct?.pin && !SJ.ct?.err) await sjRpList();
@@ -216,6 +217,64 @@ function sjTerrain(r) {
       ${row("침수흔적", t.fl ? `${t.fl.in ? "지구 자리가 흔적 안" : "100m 안에 흔적"} — ${escH(String(t.fl.yr || ""))} ${escH(t.fl.nm || "")}` : "")}</div>
     <p class="mute">값마다 출처 · 계산 · 문턱 근거는 ⓘ — 지형 표 ${escH(SJ.d?.terrain_built || "")}</p></div>`;
 }
+/* 산사태 단계 — 판정 줄의 landslide(서버 situation/landslide.rs): 시군의 산림청 예측정보 · 발령(forest), 산사태 지구의 경남 통제 · 대피 단계(ladder),
+   도 위기경보 참고 추정(머리 SJ.d.landslide). '해야 할 일'은 /api/ai/landslide-guide — 위키 글에서만 옮긴 것(없으면 빈 목록 → '위키에 해당 단계 조치가 없다').
+   색은 특보 색(--lv-watch · --t80 · --lv-warn) — 파란 강수 눈금과 섞이지 않게 */
+const SJ_LSV = { 주의보: 1, 예비경보: 2, 경보: 3, 통제: 1, 사전대피: 2, 긴급대피: 3, 관심: "p", 주의: 1, 경계: 2, 심각: 3 };
+const sjLsLad = r => r.landslide?.ladder?.[SJ.basis] || r.landslide?.ladder?.grid;
+function sjLsChip(r) {
+  const ls = r.landslide;
+  if (!ls) return "";
+  const f = ls.forest?.stage, l = sjLsLad(r)?.stage;
+  const parts = [f && f !== "없음" ? `산림청 ${f}` : "", l && l !== "해당 없음" ? l : ""].filter(Boolean);
+  if (!parts.length) return "";
+  const v = Math.max(SJ_LSV[f] || 0, SJ_LSV[l] || 0);
+  return `<em class="lsc v${v}" title="산사태 단계 — 시군의 산림청 예측정보 · 발령 / 이 지구의 통제·대피 단계. 지구를 고르면 단계에서 해야 할 일">⛰ ${escH(parts.join(" · "))}</em>`;
+}
+const sjLsSrc = p => `<p class="lsrc">출처: 위키 <span class="wk">${escH(p)}</span></p>`;
+const sjLsList = xs => (xs?.length ? `<ul class="lsl">${xs.map(x => `<li>${escH(x)}</li>`).join("")}</ul>` : `<p class="mute">위키에 해당 단계 조치가 없다</p>`);
+const sjLsAt = x => (x?.at ? ` <span class="mute">${escH(String(x.at).replace("T", " ").slice(0, 16))}</span>` : "");
+const sjLsBox = (title, stage, sub, body) => `<details class="lsx v${SJ_LSV[stage] || 0}"><summary><span>${title}</span> <b class="lsb v${SJ_LSV[stage] || 0}">${escH(stage)}</b>${sub}`
+  + ` <em>${escH(stage)} 단계에서 해야 할 일</em></summary><div class="lsd">${body}</div></details>`;
+const sjLsLine = (title, txt) => `<div class="lsx"><div class="lsn"><span>${title}</span> ${txt}</div></div>`;
+function sjLandslide(r) {
+  const ls = r.landslide;
+  if (!ls) return "";
+  const G = SJ.lg, al = SJ.d?.landslide, fs = ls.forest || {}, lad = sjLsLad(r);
+  const nog = G ? "" : `<p class="mute">단계별 할 일을 받지 못했다(/api/ai/landslide-guide)</p>`;
+  const find = (sec, st) => (G?.[sec]?.stages || []).find(x => x.stage === st);
+  let out = "";
+  // (a) 산림청 — 시군 단위 예측정보 · 발령
+  const fsub = ` <span class="mute">${escH(r.sigun)} · 예측정보 ${escH(fs.pred?.stage ?? "모름")}${sjLsAt(fs.pred)} · 발령 ${escH(fs.issued?.stage ?? "모름")}${sjLsAt(fs.issued)}</span>`;
+  if (fs.stage == null) out += sjLsLine("산림청", `<span class="mute">예측정보 · 발령을 받지 못했다(호우 · 태풍 특보 때 받는다)</span>`);
+  else if (fs.stage === "없음") out += sjLsLine("산림청", `<b class="lsb v0">없음</b>${fsub}`);
+  else {
+    const mean = find("forest", fs.stage), res = find("resident", fs.stage), ph = G?.phrases?.sections || [];
+    out += sjLsBox("산림청", fs.stage, fsub, nog + (mean ? `<p>${escH(mean.meaning)}</p>${sjLsSrc(G.forest.page)}` : "")
+      + `<h6>주민 행동요령</h6>${sjLsList(res?.actions)}${G ? sjLsSrc(G.resident.page) : ""}`
+      + (ph.length ? `<details class="lsph"><summary>주민 안내 문안 — ${escH(G.phrases.page)}</summary>${ph.map(s => `<h6>${escH(s.heading)}</h6>${sjLsList(s.items)}`).join("")}${sjLsSrc(G.phrases.page)}</details>` : ""));
+  }
+  // (b) 경남 통제 · 대피 — 산사태 유형 지구만
+  if (!lad) out += sjLsLine("통제·대피", `<span class="mute">산사태 유형 지구가 아니다 — 이 지구 단계는 아래 판정</span>`);
+  else if (lad.stage === "해당 없음") out += sjLsLine("통제·대피", `<b class="lsb v0">해당 없음</b> <span class="mute">${lad.near ? `가장 가까운 단계 ${escH(lad.near.stage)} ${lad.near.pct}%` : "기준 미충족"}</span>`);
+  else {
+    const ev = find("evac", lad.stage);
+    out += sjLsBox("통제·대피", lad.stage, ` <span class="mute">${SJ_BN[SJ.basis]} · 충족: ${escH(lad.rule || "")}</span>`, nog
+      + `<h6>실행 절차</h6>${sjLsList(G?.evac?.procedure)}<h6>${escH(lad.stage)} 기준 (산사태 열)</h6>${sjLsList(ev?.criteria)}${G ? sjLsSrc(G.evac.page) : ""}`);
+  }
+  // (c) 도 위기경보 — 참고 추정
+  const cnt = al ? ` <span class="mute">주의보 이상 ${al.watch.length} · 경보 ${al.warn.length} / ${al.total}개 시군</span>` : "";
+  const ref = `<p class="mute">참고 추정 — 예측정보 비율(위키 ${escH(al?.page || "")})로 센 것이라 산림청이 발령한 위기경보와 다를 수 있다</p>`;
+  if (!al || !al.known) out += sjLsLine("위기경보(추정)", `<span class="mute">예측정보를 받지 못해 셀 수 없다</span>`);
+  else if (!al.wiki) out += sjLsLine("위기경보(추정)", `<span class="mute">위키 표에서 비율 기준을 읽지 못했다</span>${cnt}`);
+  else if (!al.level) out += sjLsLine("위기경보(추정)", `<b class="lsb v0">비율 기준 미달</b>${cnt}`);
+  else {
+    const a = find("alert", al.level);
+    out += sjLsBox("위기경보(추정)", al.level, ` <span class="mute">${escH(al.by || "")}</span>${cnt}`, nog + ref
+      + (a?.note ? `<p class="mute">${escH(a.note)}</p>` : "") + `<h6>조치기준</h6>${sjLsList(a?.actions)}${G ? sjLsSrc(G.alert.page) : ""}`);
+  }
+  return `<div class="dsec lsw"><h5>산사태 단계 <span class="mute">눌러 펼치면 그 단계에서 해야 할 일(위키)</span></h5>${out}</div>`;
+}
 function sjGroup(g) {
   const sel = g.rows.some(r => r.id === SJ.sel), all = SJ.sg === "all";
   const subs = g.rows.slice(0, sel ? 99 : 4).map(r => {
@@ -223,7 +282,7 @@ function sjGroup(g) {
     return `<button class="sb${r.id === SJ.sel ? " on" : ""}" data-r="${escH(r.id)}"><b>${escH(sjName(r))}</b><span>${escH(sjAddr(r).replace(`${r.emd} `, ""))}</span>`
       + `<em><i class="t${sjLv(b.top)}" title="${r.where === "지구" ? "이 지구 자리 비로 판정" : "읍면동 기준"}">${b.top}%${r.where === "지구" ? "" : "*"}</i> ${b.site != null ? `지구 기준 <i class="t${sjLv(b.site)}">${b.site_slide ? (b.site >= 100 ? "발령 중" : "발령 없음") : `${b.site}%`}</i>` : ""}</em>`
       + (r.soil ? `<em class="soil s-${r.soil.st}" title="지구 기준의 토양함수 ${r.soil.need}% — 산림청 예측정보(시군)로">토양 ${SJ_SOIL[r.soil.st]}</em>` : "")
-      + sjTfChips(r.terrain, 2)
+      + sjLsChip(r) + sjTfChips(r.terrain, 2)
       + (SJ.rp?.[r.id] ? `<em class="rpst${SJ.rp[r.id].round.warn ? " w" : ""}" title="현장 회신 — ${escH(SJ.rp[r.id].round.now)}">${escH(sjRpTag(SJ.rp[r.id].round))}</em>` : "")
       + `<small>${p0 ? escH((p0.who || "").replace(/담당부서\s*/g, "")) : ""}</small></button>`;
   }).join("") + (!sel && g.rows.length > 4 ? `<button class="sb mr" data-r="${escH(g.rows[4].id)}">외 ${g.rows.length - 4}곳</button>` : "");
@@ -264,6 +323,7 @@ function sjDetail() {
     <div class="dsec"><h5>위치</h5>${r.pos ? `<p>${r.pos[0].toFixed(5)}, ${r.pos[1].toFixed(5)} <span class="mute">— 지번 필지 중심</span></p>` : ""}
       <p class="mute">${r.where === "지구" ? "판정 비 = 이 지구 자리(둘레 1.5km 가장 많이 온 칸) · 예보는 읍면동"
         : `${r.pos ? "지구 자리 비를 아직 못 받아" : SJ.geo?.state === "받는 중" ? `지구 위치 받는 중(${SJ.geo.done}/${SJ.geo.total}) —` : "지구 위치가 없어"} 읍면동에서 가장 많이 온 칸으로 판정`}</p></div>
+    ${sjLandslide(r)}
     ${sjTerrain(r)}
     <div class="dsec"><h5>결정 — 판단 기록에 남는다</h5><div class="acs">${acts}</div></div>
     <div class="dsec"><h5>담당</h5>${who}${rpl}${sjRpBox(r)}</div>
@@ -411,7 +471,8 @@ function sjRender() {
   const RVN = ["정상", "관심", "주의보", "경보", "심각"];
   const hud = [["특보", all ? "" : (h?.alerts || []).join(" · ") || "없음"], ["넘은 묶음", `${n100}`],
     ...(h?.river ? [[h.river.name.replace(/^[가-힣]+[시군]\(|\)$/g, ""), `${(+h.river.v).toFixed(2)}m ${RVN[h.river.stage] || ""}`]] : []),
-    ...(h ? [["앞으로 6시간", `${h.fc6h}㎜`], ["오늘 · 내일 더", `${h.later.today} · ${h.later.tomorrow}㎜`]] : [])].filter(x => x[1])
+    ...(h ? [["앞으로 6시간", `${h.fc6h}㎜`], ["오늘 · 내일 더", `${h.later.today} · ${h.later.tomorrow}㎜`]] : []),
+    ...(d.landslide?.level ? [["산사태 위기경보(참고 추정)", d.landslide.level]] : [])].filter(x => x[1])
     .map(([k, v]) => `<div><em>${escH(k)}</em><b>${escH(String(v))}</b></div>`).join("");
   $("sj-top").innerHTML = `<h2><select id="sj-sg" aria-label="시군">${["all", ...ORDER_GN()].map(s => `<option value="${s}"${s === SJ.sg ? " selected" : ""}>${s === "all" ? "경남 전체" : s}</option>`).join("")}</select></h2>
     <div class="ttl">상황판단<br><span>${d.tm ? `${+d.tm.slice(4, 6)}.${+d.tm.slice(6, 8)}. ${d.tm.slice(8, 10)}:${d.tm.slice(10, 12)} 실황` : ""}${d.computed_at ? ` · <span title="서버가 판정을 센 시각 — 2분 남짓 같은 계산을 다시 준다">${Math.max(0, Math.round((Date.now() - new Date(d.computed_at)) / 60000))}분 전 계산</span> <button class="g" id="sj-re" title="캐시를 건너뛰고 지금 다시 센다(경남 전체는 수 초~수십 초)">다시 계산</button>` : ""}</span></div>

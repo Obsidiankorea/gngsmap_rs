@@ -23,7 +23,7 @@ use axum::{
 use serde_json::{Map, Value, json};
 
 use super::{
-    Ctx, Opts, Sit, ask, build_sit, compute, cond, ladder,
+    Ctx, Opts, Sit, ask, build_sit, compute, cond, ladder, landslide,
     num::{Num, sum_floats},
     prepare,
     text::{py_str, truthy},
@@ -1279,6 +1279,8 @@ struct Job<'a> {
     p: &'a Params,
     rows: Vec<crate::contacts::Row>,
     floods: Result<Vec<terrain::Flood>, ()>,
+    /// 도 단위 산사태 위기경보 참고 추정의 단계(`landslide::province` 의 level) — 지구 줄마다 곁들인다
+    ls_alert: Value,
 }
 
 /// judge.rows_of — 시군 하나의 지구 줄들과 격자 기준 상황판단
@@ -1358,6 +1360,7 @@ fn rows_with(j: &Job, sg: &str, g: Sit, a: &Sit) -> Result<(Vec<Obj>, Sit), ()> 
         }
     }
     let sl = slide_of(&j.cx.mem.safety, sg)?;
+    let ls_forest = landslide::forest(&j.cx.mem.safety, sg);
     let plv = g.plv;
     let wl = terrain::wl_rows(&j.cx.mem.river);
     let res = j.cx.mem.safety.get("res");
@@ -1496,6 +1499,13 @@ fn rows_with(j: &Job, sg: &str, g: Sit, a: &Sit) -> Result<(Vec<Obj>, Sit), ()> 
                 &live,
             )
             .ok_or(())?;
+            // 산사태 단계 — 시군의 산림청 단계 · (산사태 유형만) 통제 · 대피 단계 · 도 위기경보 참고 추정
+            let lad = if fam == "산사태" {
+                let one = |b: &Obj| landslide::ladder(&json!({"st": b.get("st")}));
+                json!({"grid": one(&bg), "aws": ba.as_ref().map_or(Value::Null, one)})
+            } else {
+                Value::Null
+            };
             let mut row = Obj::new();
             row.insert("sigun".into(), json!(sg));
             row.insert("emd".into(), json!(en));
@@ -1518,6 +1528,10 @@ fn rows_with(j: &Job, sg: &str, g: Sit, a: &Sit) -> Result<(Vec<Obj>, Sit), ()> 
                 },
             );
             row.insert("soil".into(), soil_site(rule, plv)?);
+            row.insert(
+                "landslide".into(),
+                json!({"forest": ls_forest, "ladder": lad, "alert": j.ls_alert}),
+            );
             row.insert("terrain".into(), ter);
             row.insert(
                 "where".into(),
@@ -1623,12 +1637,17 @@ pub(super) fn build(cx: &Ctx, m: &More, p: &Params) -> anyhow::Result<Option<Val
     let Some(rows) = reply::dict_csv_bytes(cx.raw.to_vec()) else {
         return Ok(None);
     };
+    // 도 단위 산사태 위기경보 참고 추정 — 비율 기준은 위키 글에서(없으면 단계를 정하지 않는다)
+    let alert_rows = crate::wiki::guide::alert_rows_at(cx.root);
+    let names: Vec<&str> = SIGUN_FULL.iter().map(|(s, _)| *s).collect();
+    let ls_prov = landslide::province(&cx.mem.safety, alert_rows.as_deref(), &names);
     let job = Job {
         cx,
         m,
         p,
         rows,
         floods: terrain::floods(cx.cache),
+        ls_alert: ls_prov["level"].clone(),
     };
     let sgs: Vec<&str> = if p.sigun == "all" {
         SIGUN_FULL.iter().map(|(s, _)| *s).collect()
@@ -1777,7 +1796,7 @@ pub(super) fn build(cx: &Ctx, m: &More, p: &Params) -> anyhow::Result<Option<Val
         Value::Null
     };
     Ok(Some(json!({
-        "slide": slide, "terrain_built": terrain::built(), "sigun": p.sigun, "k": p.k, "add_h": p.add_h, "add_24": p.add_24,
+        "slide": slide, "landslide": ls_prov, "terrain_built": terrain::built(), "sigun": p.sigun, "k": p.k, "add_h": p.add_h, "add_24": p.add_24,
         "tm": tm, "rows": rows, "chart": chart, "head": head, "min": p.min, "n_all": n_all, "regions": regions,
         "computed_at": chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string(),
     })))
