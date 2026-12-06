@@ -1,0 +1,38 @@
+# 검사 — main 에 push 하거나 PR 을 열 때 서식 · clippy · 시험을 돌린다. 배포는 하지 않는다(배포는 언레이드 1분 갱신이 한다).
+# 사용량 아끼기: 문서만 바뀌면 안 돌고, 같은 가지에 새 push 가 오면 앞 실행을 취소하고, 빌드 캐시를 쓴다.
+name: 검사
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", ".claude/**", "**/*.md"]
+  pull_request:
+    paths-ignore: ["docs/**", ".claude/**", "**/*.md"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: 서식
+        run: cargo fmt --check
+      - name: clippy(경고 0)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: 시험
+        run: cargo test --workspace --locked
+      - name: 화면 파일 문법(node --check)
+        run: |
+          for f in server/data/static/js/*.js; do node --check "$f"; done
