@@ -15,8 +15,8 @@
 #     떼기  : rm -f /mnt/user/appdata/gn-monitor-rs/wiki.ro && bash /mnt/user/appdata/gn-monitor-rs/repo/deploy/unraid/deploy.sh
 set -euo pipefail
 # ── 저장소 주소 — 이 한 곳만 고친다 ──────────────────────────────────
-# ⚠️ 채울 것: GitHub 에 새 저장소를 만든 뒤 CHANGE-ME 를 그 주인(조직 · 사람) 이름으로 바꾼다(docs/MIGRATE-REPO.md).
-REPO=${REPO:-https://github.com/CHANGE-ME/gn-monitor-rs.git}
+# 저장소 주소(이 한 곳에서만 정한다) — 처음 받을 때만 쓰고, 그 뒤 갱신은 받아 둔 폴더의 origin 을 따른다(updater.sh)
+REPO=${REPO:-https://github.com/Obsidiankorea/gngsmap_rs.git}
 D=/mnt/user/appdata/gn-monitor-rs
 PY=/mnt/user/appdata/gn-monitor
 CRED=${CRED:-/mnt/user/appdata/claude-dev/home/.git-credentials}

@@ -21,8 +21,8 @@ tags: [gn-monitor-rs, 배포, 언레이드, 갱신, 저장소]
 ## 0. 먼저(개발 PC — claude-dev)
 
 1. GitHub 에 **비공개** 저장소를 만든다. 이름은 `gn-monitor-rs` 를 권한다. 주소를 아래에서 `<새 주소>` 라 부른다
-   (예: `https://github.com/<주인>/gn-monitor-rs.git` — `<주인>` 은 조직 · 사람 이름).
-2. `deploy/unraid/deploy.sh` 맨 위의 **`REPO=` 한 줄**에서 `CHANGE-ME` 를 `<주인>` 으로 바꾼다. 저장소 주소는 이 한 곳에만 있다
+   (주소: `https://github.com/Obsidiankorea/gngsmap_rs.git` — 빈 저장소, 비공개).
+2. `deploy/unraid/deploy.sh` 맨 위의 **`REPO=` 한 줄**은 이미 위 주소로 채워져 있다(다른 곳에 만들었으면 여기만 고친다). 저장소 주소는 이 한 곳에만 있다
    (updater.sh 는 `$D/repo` 의 `origin` 을 쓴다). 커밋한다.
 3. 올린다:
    ```sh
