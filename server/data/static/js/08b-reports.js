@@ -49,6 +49,13 @@ async function openRep() {
   if (!$("rep").hidden) repDraw();
   repPoll();
 }
+/* 창 바깥(흐린 막)을 누르면 닫는다 — 안의 팝업(작성 창 등)이 떠 있으면 닫지 않는다. 막에서 시작해 막에서 끝난 누름만(끌다가 밖에서 놓은 것은 무시) */
+{
+  let down = false;
+  const rp = $("rep");
+  rp.addEventListener("pointerdown", ev => { down = ev.target === rp; });
+  rp.addEventListener("click", ev => { if (down && ev.target === rp && !REP.op && !REP.set && !REP.sp && !REP.bs && !REP.mt) closeRep(); down = false; });
+}
 function closeRep() {
   $("rep").hidden = true; REP.set = false; REP.op = null; REP.sp = null;
   if (REP.back?.isConnected) REP.back.focus();
