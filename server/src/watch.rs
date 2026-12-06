@@ -373,18 +373,12 @@ pub fn start(db: Option<&Db>, writes: bool) -> anyhow::Result<()> {
     if law.is_some() || rhwp.is_some() || sansatai_on {
         tg_init(&get)?;
     }
-    let sansatai_live = sansatai::start(&get, db, writes)?;
-    let live = law.as_ref().is_some_and(|l| l.live)
-        || rhwp.as_ref().is_some_and(|r| r.live)
-        || sansatai_live
-        || tg().is_some_and(|t| t.live);
-    if live && get("GN_PARITY_KICK").as_deref() == Some("1") {
-        bail!("GN_PARITY_KICK=1 은 시험용 — 진짜 주소(GN_*_LIVE)와 같이 켜지 않는다");
-    }
+    sansatai::start(&get, db, writes)?;
     match law {
         Some(l) => {
             tracing::warn!(
                 on = l.on(),
+                live = l.live,
                 "법령 감시 스위치 켜짐(GN_LAW=1) — /api/law 를 Rust 가 답하고 매일 09:10 법제처를 부른다, 파이썬 판 LAW_OC 는 빼야 한다"
             );
             let l = Arc::new(l);
@@ -396,6 +390,7 @@ pub fn start(db: Option<&Db>, writes: bool) -> anyhow::Result<()> {
     match rhwp {
         Some(r) => {
             tracing::warn!(
+                live = r.live,
                 "rhwp 감시 스위치 켜짐(GN_RHWP=1) — 매일 09:15 GitHub · 보고서 서버를 부른다, 파이썬 판 rhwpwatch 는 꺼야 한다"
             );
             let r = Arc::new(r);
@@ -469,29 +464,6 @@ pub async fn call(job: Job) -> Out {
         },
     };
     Out::Sec(json_res(&v))
-}
-
-/// 시험 문(`GN_PARITY_KICK=1`, live::kick) — 날마다 일을 한 번.
-pub async fn kick(name: &str) -> bool {
-    match name {
-        "law" => match LAW.get() {
-            Some(l) => {
-                l.run().await;
-                true
-            }
-            None => false,
-        },
-        "rhwp" => match RHWP.get() {
-            Some(r) => {
-                r.run().await;
-                true
-            }
-            None => false,
-        },
-        "sansatai" => sansatai::kick().await,
-        "aiwatch" => crate::aiwatch::kick().await,
-        _ => false,
-    }
 }
 
 /// `obj` 에 키를 넣거나(있으면 그 자리에서) 바꾼다 — 파이썬 dict `d[k] = v`

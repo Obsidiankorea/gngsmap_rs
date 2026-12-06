@@ -127,7 +127,6 @@ pub struct River {
     verify: bool,
     every: Option<u64>,
     pub cutover: bool,
-    pub live: bool,
     db: Db,
     /// 한 번에 하나 — 수집 사이 기억도 여기
     run: tokio::sync::Mutex<Mem>,
@@ -180,7 +179,6 @@ impl River {
             verify: c.verify,
             every: c.every,
             cutover: c.cutover,
-            live: c.live,
             db,
             run: tokio::sync::Mutex::new(Mem::default()),
             state: Mutex::new(Live {

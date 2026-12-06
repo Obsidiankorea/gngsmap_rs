@@ -79,7 +79,7 @@ const WARN_MIN: i64 = 10;
 pub(super) const MAX_PEOPLE: i64 = 2;
 const FMT: &str = "%Y-%m-%d %H:%M";
 
-/// app/web/static/r.html 사본 — 파이썬 판은 부를 때마다 그 파일을 읽는다(시험이 바이트로 견준다)
+/// 화면 폴더의 r.html(server/data/static) — 바이너리에 넣는다(파이썬 판은 부를 때마다 그 파일을 읽었다)
 const PAGE: &[u8] = include_bytes!("../data/static/r.html");
 
 // ── 칸 읽기 ─────────────────────────────────────────────────────────

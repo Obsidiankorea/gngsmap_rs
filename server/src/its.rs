@@ -107,7 +107,6 @@ pub struct Its {
     key: String,
     verify: bool,
     every: Option<u64>,
-    pub live: bool,
     db: Db,
     run: tokio::sync::Mutex<()>,
     state: Mutex<Live>,
@@ -138,7 +137,6 @@ impl Its {
             key,
             verify: c.verify,
             every: c.every,
-            live: c.live,
             db,
             run: tokio::sync::Mutex::new(()),
             state: Mutex::new(Live {

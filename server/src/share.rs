@@ -25,7 +25,7 @@ use crate::{
     write::{Out, internal, ok},
 };
 
-/// app/web/static/t.html 사본 — 파이썬 판은 부를 때마다 그 파일을 읽는다
+/// 화면 폴더의 t.html(server/data/static) — 바이너리에 넣는다(파이썬 판은 부를 때마다 그 파일을 읽었다)
 const PAGE: &[u8] = include_bytes!("../data/static/t.html");
 
 /// app/samples/typhoon_brief.json 사본(가상 4기관 자료)

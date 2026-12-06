@@ -46,7 +46,7 @@ use crate::{
 
 /// `server/data/reports.json` — 파이썬 판 `reports.REG` · `GROUPS` · `KINDS` 를 그대로 뽑은 것(비교기가 목록 전체를 견준다).
 const REG_JSON: &str = include_str!("../data/reports.json");
-/// 썸네일 `app/web/static/img/reports/<id>.png` 이 있는 보고서(시험이 폴더와 견준다).
+/// 썸네일 `server/data/static/img/reports/<id>.png` 이 있는 보고서(시험이 폴더와 견준다).
 const THUMBS: [&str; 17] = [
     "alert",
     "cold",

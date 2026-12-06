@@ -92,7 +92,6 @@ pub struct Safety {
     flood_elsewhere: bool,
     verify: bool,
     every: Option<u64>,
-    pub live: bool,
     db: Db,
     run: tokio::sync::Mutex<()>,
     state: Mutex<Live>,
@@ -145,7 +144,6 @@ impl Safety {
                 || crate::flood::wanted(get),
             verify: c.verify,
             every: c.every,
-            live: c.live,
             db,
             run: tokio::sync::Mutex::new(()),
             state: Mutex::new(Live {

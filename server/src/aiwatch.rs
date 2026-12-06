@@ -82,9 +82,6 @@ pub fn start(app: &AppState, writes: bool) -> anyhow::Result<()> {
         .context("GN_AIWATCH=1 은 GN_AI_WIKI=1(위키 붙이기)과 같이 켠다")?;
     let key = live::key(&get, "GN_API_KEY")?;
     let tg = watch::tg_init(&get)?;
-    if tg.is_some_and(|t| t.live) && get("GN_PARITY_KICK").as_deref() == Some("1") {
-        bail!("GN_PARITY_KICK=1 은 시험용 — 진짜 텔레그램(GN_TG_LIVE)과 같이 켜지 않는다");
-    }
     let every = match get("GN_AIWATCH_EVERY")
         .as_deref()
         .unwrap_or("300")
@@ -130,17 +127,6 @@ pub fn start(app: &AppState, writes: bool) -> anyhow::Result<()> {
         }
     });
     Ok(())
-}
-
-/// 시험 문(`GN_PARITY_KICK=1`, live::kick) — 한 번 돌고 끝날 때까지 기다린다.
-pub async fn kick() -> bool {
-    match SWITCH.get() {
-        Some(a) => {
-            a.run().await;
-            true
-        }
-        None => false,
-    }
 }
 
 fn now_ts() -> f64 {

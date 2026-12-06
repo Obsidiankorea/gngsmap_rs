@@ -412,7 +412,7 @@ async fn switches_off_forward_and_never_call_out() {
                 .is_none()
         );
         assert!(crate::river::SWITCH.get().is_none() && crate::its::SWITCH.get().is_none());
-        assert!(crate::safety::SWITCH.get().is_none() && super::KICK.get().is_none());
+        assert!(crate::safety::SWITCH.get().is_none());
         let w = Writes::new(write.then_some("1"), Some(&db)).unwrap();
         let before = files(&dir);
         let app = AppState {
@@ -428,7 +428,6 @@ async fn switches_off_forward_and_never_call_out() {
             ("GET", "/api/river"),
             ("GET", "/api/safety"),
             ("PUT", "/api/settings/slide"),
-            ("POST", "/api/_kick/river"),
             ("GET", "/api/river?x=1"),
         ];
         for (m, path) in paths {

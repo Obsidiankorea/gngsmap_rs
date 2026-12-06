@@ -10,15 +10,10 @@
 //! - 파이썬 판도 쓰는 DB 열쇠 · 파일을 쓰는 일은 따로 `GN_{X}_CUTOVER=1`(+ `GN_WRITE=1`) 뒤에 — 갈아타기 때만(PORTING.md).
 //! - 텔레그램(하천 `_notify`)은 따로 `GN_RIVER_ALERT=1` 뒤(river/alert.rs · watch.rs 의 텔레그램).
 
-use std::{
-    net::SocketAddr,
-    sync::{Arc, OnceLock},
-    time::Duration,
-};
+use std::{sync::Arc, time::Duration};
 
 use anyhow::{Context, bail};
 use axum::{
-    extract::{ConnectInfo, Path, Request},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -733,40 +728,6 @@ where
     });
 }
 
-/// 시험 문(`GN_PARITY_KICK=1`) — 비교기가 수집 한 번을 시키고 끝날 때까지 기다린다. 운영에서는 켜지 않는다:
-/// loopback 손님만, 진짜 주소(GN_*_LIVE)와 같이 켜면 뜨지 않는다(main).
-pub static KICK: OnceLock<bool> = OnceLock::new();
-
-pub async fn kick(
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    Path(name): Path<String>,
-    req: Request,
-) -> Response {
-    if !peer.ip().is_loopback() || req.headers().contains_key("x-forwarded-for") {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    match name.as_str() {
-        "river" => match crate::river::SWITCH.get() {
-            Some(r) => r.run().await,
-            None => return StatusCode::NOT_FOUND.into_response(),
-        },
-        "its" => match crate::its::SWITCH.get() {
-            Some(r) => r.run().await,
-            None => return StatusCode::NOT_FOUND.into_response(),
-        },
-        "safety" => match crate::safety::SWITCH.get() {
-            Some(r) => r.run().await,
-            None => return StatusCode::NOT_FOUND.into_response(),
-        },
-        other => {
-            if !crate::watch::kick(other).await {
-                return StatusCode::NOT_FOUND.into_response();
-            }
-        }
-    }
-    (StatusCode::OK, "ok").into_response()
-}
-
 /// 세 스위치를 읽어 켠다(main) — 켠 것은 각 `SWITCH` 에, 스케줄러도 띄운다.
 pub fn start(db: Option<&Db>, writes: bool) -> anyhow::Result<()> {
     let get = |k: &str| std::env::var(k).ok();
@@ -777,18 +738,6 @@ pub fn start(db: Option<&Db>, writes: bool) -> anyhow::Result<()> {
         bail!(
             "GN_ITS=1 은 GN_RIVER=1 과 같이 켠다 — ITS 상태(road)는 /api/river 에만 나간다(파이썬 판 키를 지웠으면 그 판 road 는 비어 있다)"
         );
-    }
-    let live = river.as_ref().is_some_and(|r| r.live)
-        || its.as_ref().is_some_and(|r| r.live)
-        || safety.as_ref().is_some_and(|r| r.live);
-    if get("GN_PARITY_KICK").as_deref() == Some("1") {
-        if live {
-            bail!("GN_PARITY_KICK=1 은 시험용 — 진짜 주소(GN_*_LIVE)와 같이 켜지 않는다");
-        }
-        tracing::warn!(
-            "시험 문 켜짐(GN_PARITY_KICK=1) — loopback 에서 POST /api/_kick/{{이름}} 으로 수집 한 번"
-        );
-        let _ = KICK.set(true);
     }
     match river {
         Some(r) => {

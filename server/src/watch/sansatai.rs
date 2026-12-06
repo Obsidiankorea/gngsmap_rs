@@ -1138,16 +1138,5 @@ pub fn start(
     Ok(live)
 }
 
-/// 시험 문(GN_PARITY_KICK=1)
-pub async fn kick() -> bool {
-    match SWITCH.get() {
-        Some(s) => {
-            s.run().await;
-            true
-        }
-        None => false,
-    }
-}
-
 #[cfg(test)]
 mod tests;

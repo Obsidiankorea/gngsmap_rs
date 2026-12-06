@@ -426,11 +426,6 @@ fn router(state: AppState, writes: Option<Arc<write::Writes>>) -> Router {
     } else {
         app
     };
-    let app = if live::KICK.get().is_some() {
-        app.route("/api/_kick/{name}", axum::routing::post(live::kick))
-    } else {
-        app
-    };
     let app = if geocode::SWITCH.get().is_some() {
         app.route("/api/geocode", any(geocode::status).layer(gzip.clone()))
             .route(
