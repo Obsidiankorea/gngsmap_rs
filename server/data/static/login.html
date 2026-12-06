@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>로그인 — 경남 기상지도</title>
+<style>
+  :root { --bg: #0b1017; --panel: #121a24; --line: #253244; --ink: #e8eef6; --ink-2: #a9b6c7; --accent: #6cb4ff; --bad: #ff8a80; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 "Pretendard", "Malgun Gothic", system-ui, sans-serif; padding: 16px; }
+  [hidden] { display: none !important; }
+  form { width: min(360px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 28px 24px; display: grid; gap: 14px; }
+  h1 { margin: 0 0 4px; font-size: 20px; } p { margin: 0; color: var(--ink-2); font-size: 13px; }
+  label { display: grid; gap: 6px; font-size: 13px; color: var(--ink-2); }
+  input { height: 44px; padding: 0 12px; font-family: inherit; font-size: 15px; font-weight: 500; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 8px; }
+  input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button { height: 46px; font-family: inherit; font-size: 15px; font-weight: 700; color: var(--on); background: var(--accent); border: 0; border-radius: 10px; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  #msg { min-height: 1.3em; color: var(--bad); font-size: 13px; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0 12px; }
+  select { height: 44px; padding: 0 10px; font-family: inherit; font-size: 15px; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 8px; }
+  button.sub { width: 100%; margin-top: 8px; color: var(--ink); background: var(--btn); border: 1px solid var(--line); }
+  .su { margin-top: 0; } body { align-content: center; gap: 14px; }
+  .warn { color: #ffcf8a; background: #2a1f0e; border: 1px solid #5a4318; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; }
+  #su-msg { min-height: 1.3em; font-size: 13px; color: var(--bad); } #su-msg.ok { color: #7ad19b; }
+  p.demo { text-align: center; } p.demo a { display: inline-block; padding: 10px 4px; color: var(--accent); }
+</style>
+<link rel="stylesheet" href="css/pages.css">
+<script>try { if (localStorage.getItem("gn-theme") === "light") document.documentElement.dataset.theme = "light"; } catch (e) {}</script>
+</head>
+<body>
+<form id="f" novalidate>
+  <div><h1>경남 기상지도</h1><p>도 · 시군 담당자 로그인</p></div>
+  <p id="setup-note" hidden><b>처음 설정</b> — 아직 계정이 없습니다. 지금 만드는 계정이 <b>도 관리자</b>가 되고, 다른 계정은 그 관리자가 만듭니다.</p>
+  <label>아이디 <input id="login" name="login" autocomplete="username" required autofocus></label>
+  <label id="name-l" hidden>이름 · 부서 <input id="name" maxlength="40" placeholder="자연재난과 상황실"></label>
+  <label>비밀번호 <input id="pw" name="password" type="password" autocomplete="current-password" required></label>
+  <label id="pw2-l" hidden>비밀번호 한 번 더 <input id="pw2" type="password" autocomplete="new-password"></label>
+  <div id="msg" role="alert"></div>
+  <button id="go" type="submit">로그인</button>
+  <p id="hint">계정이 없으면 아래에서 신청합니다 — 도 관리자가 승인하면 로그인됩니다.</p>
+  <p id="plain" class="warn" hidden><b>암호화되지 않은 주소(http)입니다.</b> 비밀번호가 그대로 인터넷을 지나갑니다 — 공용 와이파이에서는 넣지 말고, https 주소로 들어와 주세요.</p>
+  <button type="button" id="su-open" class="sub" hidden aria-expanded="false" aria-controls="su">계정 신청</button>
+  <p class="demo"><a id="demo" href="/">시연 화면 보기(가짜 자료 · 로그인 없음)</a></p>
+</form>
+<form id="cp" class="su" novalidate hidden>
+  <p><b>비밀번호 바꾸기</b> — 임시 비밀번호로 들어왔습니다. 새 비밀번호를 정해야 계속 쓸 수 있습니다.</p>
+  <label id="cp-old-l">지금(임시) 비밀번호 <input id="cp-old" type="password" autocomplete="current-password"></label>
+  <label>새 비밀번호(8자 이상) <input id="cp-new" type="password" autocomplete="new-password" required></label>
+  <label>새 비밀번호 한 번 더 <input id="cp-new2" type="password" autocomplete="new-password" required></label>
+  <div id="cp-msg" role="alert"></div>
+  <button type="submit" id="cp-go">바꾸고 시작</button>
+</form>
+<form id="su" class="su" novalidate hidden>
+  <div><h1>계정 신청</h1><p>관리자가 승인하면 이 아이디 · 비밀번호로 로그인합니다.</p></div>
+  <label>아이디 <input id="su-login" maxlength="40" autocomplete="username" required></label>
+  <label>이름 · 부서 <input id="su-name" maxlength="40" placeholder="창원시 안전총괄과 홍길동" required></label>
+  <label>소속 <select id="su-org"><option value="do">경남도</option></select></label>
+  <label>비밀번호(8자 이상) <input id="su-pw" type="password" autocomplete="new-password" required></label>
+  <label>비밀번호 한 번 더 <input id="su-pw2" type="password" autocomplete="new-password" required></label>
+  <div id="su-msg" role="alert"></div>
+  <button type="submit" id="su-go">신청하기</button>
+  <button type="button" id="su-back" class="sub">로그인으로</button>
+</form>
+<script>
+  const $ = id => document.getElementById(id);
+  const next = (() => { const n = new URLSearchParams(location.search).get("next") || "/map.html"; return n.startsWith("/") && !n.startsWith("//") ? n : "/map.html"; })();
+  { const h = location.hostname, tun = !location.port && /[a-z]/i.test(h) && h.includes(".");   // https 터널(gisang.day)이면 demo.gisang.day
+    $("demo").href = tun ? `${location.protocol}//${h.replace(/^(demo\.)?/, "demo.")}/map.html` : `${location.protocol}//${h}:8001/map.html`; }
+  let SETUP = false;                                   // 계정이 하나도 없는 서버 — 첫 관리자를 만든다
+  const cpShow = old => {                                // 임시 비밀번호 — 바꾸기 전에는 다른 화면이 열리지 않는다(서버가 막는다)
+    $("f").hidden = true; $("cp").hidden = false;
+    $("cp-old").value = old || ""; $("cp-old-l").hidden = !!old;
+    (old ? $("cp-new") : $("cp-old")).focus();
+  };
+  $("cp").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const m = $("cp-msg"), old = $("cp-old").value, nw = $("cp-new").value;
+    if (!old) { m.textContent = "지금 비밀번호를 넣어 주세요"; return $("cp-old").focus(); }
+    if (nw.length < 8) { m.textContent = "새 비밀번호는 8자 이상"; return $("cp-new").focus(); }
+    if (nw !== $("cp-new2").value) { m.textContent = "두 번 넣은 새 비밀번호가 다릅니다"; return $("cp-new2").focus(); }
+    $("cp-go").disabled = true;
+    try {
+      const r = await fetch("/api/auth/password", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ old, new: nw }) });
+      if (r.ok) return location.replace(next);
+      m.textContent = (await r.json().catch(() => ({}))).detail || "바꾸지 못했습니다";
+      if (/지금 비밀번호/.test(m.textContent)) { $("cp-old-l").hidden = false; $("cp-old").select(); }
+    } catch { m.textContent = "서버에 연결하지 못했습니다"; }
+    $("cp-go").disabled = false;
+  });
+  fetch("/api/auth/me").then(r => r.json()).then(j => {
+    if (j.user?.must_change) return cpShow("");
+    if (j.signup) {                                       // 계정 신청 — 관리자가 승인
+      $("su-org").insertAdjacentHTML("beforeend", (j.siguns || []).map(s => `<option value="${s}">${s}</option>`).join(""));
+      $("su-open").hidden = false;
+    }
+    if (!j.open) return;
+    SETUP = true;
+    for (const id of ["setup-note", "name-l", "pw2-l"]) $(id).hidden = false;
+    $("pw").autocomplete = "new-password"; $("go").textContent = "관리자 만들고 시작"; $("hint").hidden = true;
+  }).catch(() => {});
+  $("f").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const login = $("login").value.trim(), password = $("pw").value;
+    if (SETUP) {
+      if (!login) { $("msg").textContent = "아이디를 넣어 주세요"; return $("login").focus(); }
+      if (password.length < 8) { $("msg").textContent = "비밀번호는 8자 이상"; return $("pw").focus(); }
+      if (password !== $("pw2").value) { $("msg").textContent = "두 번 넣은 비밀번호가 다릅니다"; return $("pw2").focus(); }
+      $("go").disabled = true;
+      try {
+        const r = await fetch("/api/auth/setup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ login, password, name: $("name").value.trim() }) });
+        if (r.ok) return location.replace("/admin.html");
+        $("msg").textContent = (await r.json().catch(() => ({}))).detail || "만들지 못했습니다";
+      } catch { $("msg").textContent = "서버에 연결하지 못했습니다"; }
+      $("go").disabled = false;
+      return;
+    }
+    if (!login || !password) { $("msg").textContent = "아이디와 비밀번호를 넣어 주세요"; return (login ? $("pw") : $("login")).focus(); }
+    $("go").disabled = true; $("msg").textContent = "";
+    try {
+      const r = await fetch("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ login, password }) });
+      if (r.ok) {
+        const j = await r.json().catch(() => ({}));
+        return j.user?.must_change ? cpShow(password) : location.replace(next);
+      }
+      const j = await r.json().catch(() => ({}));
+      $("msg").textContent = j.detail || "로그인하지 못했습니다";
+      $("pw").select();
+    } catch { $("msg").textContent = "서버에 연결하지 못했습니다 — 잠시 뒤 다시"; }
+    $("go").disabled = false;
+  });
+  // http 로 바깥(공인 주소)에서 들어왔다 — 이 PC · 사내망 · Tailscale(100.x) 이 아니면 경고
+  { const h = location.hostname;
+    const inside = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h) || h.endsWith(".local") || h.endsWith(".ts.net");
+    $("plain").hidden = location.protocol === "https:" || inside; }
+  const suShow = on => { $("su").hidden = !on; $("f").hidden = on; $("su-open").setAttribute("aria-expanded", String(on)); (on ? $("su-login") : $("login")).focus(); };
+  $("su-open").addEventListener("click", () => suShow(true));
+  $("su-back").addEventListener("click", () => suShow(false));
+  $("su").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const m = $("su-msg"), login = $("su-login").value.trim(), name = $("su-name").value.trim(), pw = $("su-pw").value, org = $("su-org").value;
+    m.className = "";
+    if (!login) { m.textContent = "아이디를 넣어 주세요"; return $("su-login").focus(); }
+    if (!name) { m.textContent = "이름 · 부서를 넣어 주세요"; return $("su-name").focus(); }
+    if (pw.length < 8) { m.textContent = "비밀번호는 8자 이상"; return $("su-pw").focus(); }
+    if (pw !== $("su-pw2").value) { m.textContent = "두 번 넣은 비밀번호가 다릅니다"; return $("su-pw2").focus(); }
+    $("su-go").disabled = true;
+    try {
+      const body = { login, name, password: pw, role: org === "do" ? "do" : "sigun", sigun: org === "do" ? null : org };
+      const r = await fetch("/api/auth/signup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) { m.className = "ok"; m.textContent = `「${login}」 신청했습니다 — 관리자가 승인하면 로그인할 수 있습니다.`; $("su").reset(); }
+      else m.textContent = j.detail || "신청하지 못했습니다";
+    } catch { m.textContent = "서버에 연결하지 못했습니다"; }
+    $("su-go").disabled = false;
+  });
+  for (const id of ["su-login", "su-name", "su-pw", "su-pw2"]) $(id).addEventListener("input", () => { $("su-msg").textContent = ""; });
+  $("login").addEventListener("input", () => { $("msg").textContent = ""; });
+  $("pw").addEventListener("input", () => { $("msg").textContent = ""; });
+</script>
+</body>
+</html>

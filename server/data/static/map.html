@@ -1,0 +1,254 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>경남 강수 지도</title>
+<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iNyIgZmlsbD0iIzBFMTcyMyIvPjxwYXRoIGQ9Ik0xMCAxOC42YTQuNyA0LjcgMCAwIDEgLjUtOS4zNSA2LjQgNi40IDAgMCAxIDEyLjIgMS41IDQuNiA0LjYgMCAwIDEtLjIgOS4xSDEweiIgZmlsbD0iI0UzRUNGNiIvPjxnIHN0cm9rZT0iIzJGQTNEQyIgc3Ryb2tlLXdpZHRoPSIyLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCI+PHBhdGggZD0iTTEyLjQgMjIuNCA5LjIgMjcuNCIvPjxwYXRoIGQ9Ik0xNy42IDIyLjQgMTQuNCAyNy40Ii8+PHBhdGggZD0iTTIyLjggMjIuNCAxOS42IDI3LjQiLz48L2c+PC9zdmc+">
+<meta name="theme-color" content="#0E1723">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<!--
+  경남 강수 지도 — 경계는 SVG, 격자는 Canvas, 오른쪽에 강수 타임라인(사이드바).
+
+  ⚠️ 경계를 d3.geoConicConformal 로 투영하지 않는다. 그건 구면이라 500m 격자(타원체)와
+     경남 안에서 최대 800m 어긋난다(README '경남 지도' 실측). 경계는 서버가 미리 **500m 격자
+     칸 좌표**로 바꿔 두었고, 여기서는 칸 좌표 → 화면에 축척 하나만 곱한다(toX·toY).
+     격자 Canvas 도 같은 toX·toY 로 놓으므로 두 층이 어긋날 수 없다.
+  ⚠️ 칸 좌표는 칸 가운데가 정수다. 칸 (i, j) 는 [i-0.5, i+0.5] × [j-0.5, j+0.5] 를 덮는다.
+     행은 남→북이라 화면에 그릴 때만 뒤집는다.
+  ⚠️ 5km 층은 5km 칸 그대로 찍고 아핀 하나(grids.json dfs_to_hr)로 얹는다. 두 격자는 지구
+     모양이 달라 정확히 포개지지 않는다 — 경남 안 잔차 0.016칸(8m).
+
+  재생 — '1시간 강수량'의 흐름 하나: 지난 N시간 실측(60분, 설정한 간격) → 지금 → 초단기 +1~6h.
+  지도와 타임라인이 **같은 프레임 목록(/api/grid/flow)과 같은 재생 위치**를 쓴다. 타임라인을
+  끌면 지도가 따라오고, 지도가 넘어가면 타임라인의 세로선·점·값이 따라온다.
+  ⚠️ 예측은 1시간 간격뿐이다(초단기 격자에 10분 대상시각을 주면 가까운 정시가 온다 — 실측).
+-->
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="css/map.css?v={{V}}">
+<link rel="stylesheet" href="css/rep.css?v={{V}}">
+
+<main id="stage">
+  <div class="rng-pop" id="stn-pop" hidden role="menu"></div>
+  <div class="rng-pop" id="lg-pop" hidden role="menu"></div>
+  <div class="rng-pop" id="sw-ctx" hidden role="menu"></div>
+  <div id="mapwrap">
+    <div id="gl"></div>
+    <svg id="over"></svg>
+  </div>
+  <div id="camgrab" hidden title="끌어서 옮기기 · 휠로 키우기 · 줄이기"></div>
+  <div id="cambar" hidden><b>지도 위치</b><span>끌어서 옮기기 · 휠로 키우기 · 줄이기 — 이 화면에 기억</span>
+    <button type="button" id="cam-reset" title="경남 전체가 꼭 차게 (0)">처음대로</button><button type="button" id="cam-done" class="pri" title="Enter · Esc · C">다 됐다</button></div>
+  <div id="campop" class="campop" role="dialog" aria-label="보기 방식" hidden>
+    <b>보기 방식</b><p class="vsub"></p>
+    <h6>시점</h6><div class="vseg">
+      <button type="button" data-v="fit:tight" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5"/></svg>꽉 차게</button>
+      <button type="button" data-v="fit:around" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="8" height="8" rx="1.5"/><rect x="3" y="3" width="18" height="18" rx="2.5" stroke-dasharray="3 2"/></svg>주변 함께</button>
+      <button type="button" data-v="fit:all" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l5-2 6 2 5-2v12l-5 2-6-2-5 2z"/><path d="M9 5v12M15 7v12"/></svg>경남 전체</button></div>
+    <h6>시군 밖</h6><div class="vseg">
+      <button type="button" data-v="out:hide" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><path d="M4 20 20 4"/></svg>숨기기</button>
+      <button type="button" data-v="out:dim" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>흐리게</button>
+      <button type="button" data-v="out:show" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.6"/></svg>그대로</button></div>
+    <button type="button" class="vedit" data-v="edit">직접 조정 — 끌어서 옮기기 · 휠로 키우기 <kbd>C</kbd></button>
+  </div>
+  <div id="scrim"></div>
+  <div id="legend"></div>
+  <div id="ht-lg"></div>
+  <div id="play" hidden></div>
+  <svg id="links"></svg>
+  <div id="rail" aria-label="강수 모니터링">
+    <section class="card" id="c-acc">
+      <div class="ch"><span class="live"></span><h3 id="acc-h" title="눌러서 기준 바꾸기 — AWS 관측소 ↔ 격자(500m)"><span id="acc-t">강수 누적</span><span class="bs"><b data-b="aws" title="AWS 관측소 — 지점(좌표) 값"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.3"/><path d="M8 1.3v3M8 11.7v3M1.3 8h3M11.7 8h3"/><circle class="f" cx="8" cy="8" r="1.2"/></svg></b><b data-b="grid" title="격자 500m — 칸 값"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="2.2" width="11.6" height="11.6" rx="1.2"/><path d="M6.07 2.2v11.6M9.93 2.2v11.6M2.2 6.07h11.6M2.2 9.93h11.6"/></svg></b></span></h3>
+        <button id="acc-fc" class="fctg on" aria-pressed="true" title="예상(앞으로 6시간) 보이기 — 막대의 연한 부분(+값) · 선 그래프 점선 (F)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 12.5 7.5 8"/><path class="d" d="M8 8l5.5-5"/></svg></button>
+        <button id="acc-h1" class="fctg on" aria-pressed="true" title="최근 1시간 — 실측 막대 끝 빗금 + 줄 맨 오른쪽 1h 칩(시우량 색) (H)"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.6"/><path d="M8 5v3.2l2.2 1.4"/></svg></button>
+        <button id="acc-full" class="fctg" aria-pressed="false" title="이 카드를 패널 가득 — 지금 오는 비 · 예측 상위를 감춘다. 다시 누르면 돌아온다 (G)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
+        <button id="acc-qpf" class="fctg" aria-pressed="false" title="아래에 초단기예측 이미지 재생(기상청 초단기강수예측 그림 · B 융합, 종합 화면 오른쪽 위와 같은 것) — 지금 오는 비 · 예측 상위 대신. 지도를 재생하면 그림이 같은 시각으로 따라간다 (Q)"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="3" width="11.6" height="10" rx="1.6"/><path class="d" d="M4.5 10.5c1.5-2.6 3-1 4.2-3.2s2-1.6 2.8-2.3"/></svg></button>
+        <span class="selchip" id="acc-sel" hidden title="경남 전체로 (Esc)"></span><span class="sub" id="acc-sub" title="눌러서 누적 구간 고르기 — 지난 N시간 · 오늘 0시부터 · 어제 0시부터"></span>
+        <span class="sp"></span><span class="src" id="acc-src"></span><span class="bt" id="acc-bt">—</span>
+        <button id="acc-pin" class="fctg on" aria-pressed="true" title="머리 고정 — 끄면 제목 · 설명 · 단추가 마우스를 올렸을 때만 보이고 평소에는 시군 줄만"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5h4M7 2.5v4L4.5 9h7L9 6.5v-4M8 9v4.5"/></svg></button></div>
+      <div class="cb" id="acc-b"></div>
+      <div class="rng-pop" id="acc-rng" hidden role="menu"></div>
+      <div class="rng-pop" id="acc-ctx" hidden role="menu"></div>
+    </section>
+    <section class="card" id="c-now">
+      <div class="ch"><h3>지금 오는 비</h3><span class="sub" id="now-sub">기상청 매분자료</span><span class="sp"></span><span id="now-lg"></span><span class="bt" id="now-bt">—</span></div>
+      <div class="cb" id="now-b"></div>
+    </section>
+    <section class="card" id="c-fc">
+      <div class="ch"><h3 id="fc-h">예측 상위</h3><span class="sub" id="fc-sub">초단기 · 앞으로 6시간</span><span class="sp"></span><span id="fc-lg"></span><span class="bt" id="fc-bt">—</span></div>
+      <div class="cb" id="fc-b"></div>
+    </section>
+    <section class="card hc" id="c-ht">
+      <div class="ch"><h3>지금 기온</h3><span class="sub">시군 최고 지점 · AWS</span><span class="sp"></span>
+        <button id="ht-ex" class="ht-exb" aria-pressed="false" title="틀 미리 보기 — 한여름 예시 값으로 채운다(실제 값 아님)">예시</button><span class="bt" id="ht-bt">—</span></div>
+      <div class="cb" id="ht-b"></div>
+    </section>
+    <section class="card hc" id="c-hf">
+      <div class="ch"><h3>사흘 최고 체감</h3><span class="sub">시군 · ℃</span></div>
+      <div class="cb" id="ht-fb"></div>
+    </section>
+    <section class="card hc" id="c-ha">
+      <div class="ch"><h3>폭염특보</h3></div>
+      <div class="cb" id="ht-ab"></div>
+    </section>
+    <section class="card cc" id="c-cd">
+      <div class="ch"><h3>시군 겨울 상황</h3><span class="sub">기온 · 바람 · 건조 — 특보 기준까지</span><span class="sp"></span><span class="bt" id="cd-bt">—</span></div>
+      <div class="cd-ly" id="cd-ly" role="group" aria-label="지도에 칠할 값"></div>
+      <div class="cb" id="cd-b"></div>
+    </section>
+    <section class="card cc" id="c-ca">
+      <div class="ch"><h3>겨울 특보</h3><span class="sub">한파 · 강풍 · 건조 · 대설</span></div>
+      <div class="cb" id="cd-ab"></div>
+    </section>
+    <section class="card" id="c-qpf" aria-label="초단기예측 이미지 재생">
+      <div class="ch"><h3>초단기예측 이미지 재생</h3><span class="sub">기상청 초단기강수예측 그림(B 융합) · 10분 간격</span><span class="sp"></span>
+        <span class="src" id="qpf-sync"></span><span class="bt" id="qpf-bt">—</span></div>
+      <div class="qpf-box" id="qpf-box">
+        <div class="qpf-view" id="qpf-view" title="휠: 확대 · 축소(커서 자리 기준) · 끌기: 옮기기 · 두 번 누르기: 처음 크기"><div class="qpf-lay" style="opacity:1"></div><div class="qpf-lay" style="opacity:.004"></div></div>
+        <span class="qpf-clock"><b id="qpf-t">—</b><i id="qpf-ef"></i><i class="fc" id="qpf-fc"></i></span>
+        <div class="qpf-scale" id="qpf-scale" role="img" aria-label="강수강도 범례 mm/h"></div>
+        <div class="qpf-note" id="qpf-note"></div>
+        <div class="qpf-bar"><button id="qpf-play" aria-label="재생">▶</button><input id="qpf-seek" type="range" min="0" max="0" value="0" aria-label="예측 시각"></div>
+      </div>
+    </section>
+  </div>
+  <aside id="tl" aria-label="강수 타임라인">
+    <div class="hd">
+      <b>강수 타임라인</b><span id="tl-sub"></span><span class="sp"></span>
+      <button id="tl-stat" title="시군 값 — 최대/평균">최대</button>
+      <button id="tl-x" title="닫기 (L)">✕</button>
+    </div>
+    <div class="bd"><svg id="tl-svg"></svg></div>
+  </aside>
+  <div id="tip" hidden></div>
+  <div id="osm-attr" hidden></div>
+  <div id="empty" hidden></div>
+  <div id="testrib" hidden>테스트<small>합성 격자 · 합성 특보 · 합성 지점 — 실제가 아니다</small></div>
+  <div id="lefttop">
+    <div id="hud">
+      <button id="mode" type="button"></button>
+      <b id="ht-ttl">폭염 상황</b>
+      <div id="ht-sub"><span id="ht-time"></span><span id="ht-mark" hidden>예시 값 · 실제 아님</span></div>
+      <div class="ttl-wrap">
+        <button id="ttl" type="button" aria-haspopup="menu" aria-expanded="false" title="층 고르기 — 실측 · 예측 (숫자 1~6, 자료 B)">
+          <span id="lname">경남 강수 지도</span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg>
+        </button>
+        <div id="lmenu" role="menu" aria-label="층"></div>
+      </div>
+      <div class="hud-sub"><span id="ltime"></span><span id="badges"></span>
+        <button type="button" id="colwarn" hidden aria-expanded="false" aria-controls="colwarn-pop"></button><button type="button" id="acct-dot" hidden></button></div>
+      <div id="colwarn-pop" role="status" hidden></div>
+      <div id="lsrc"></div>
+    </div>
+    <div id="layers">
+      <button id="ly-btn" class="ly-ic" aria-haspopup="true" aria-expanded="false" aria-label="레이어" title="레이어 — 지도 위에 겹칠 것 (A: 기상특보 · S: 관측소)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="M2.5 12.5 12 17.5l9.5-5M2.5 16.5 12 21.5l9.5-5" opacity=".6"/></svg>
+      </button>
+      <button id="ly-fc" class="ly-ic" aria-haspopup="true" aria-expanded="false" aria-label="특보 · 단기예보" title="특보 · 단기예보 한눈에 — 지금 발효된 기상특보와 오늘 · 내일 단기예보 강수(시군별 상위). 눌러서 열기 · 다시 누르면 닫기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.2 15.5a3.9 3.9 0 1 1 .8-7.7 5.2 5.2 0 0 1 10 1.7 3 3 0 0 1-.4 6z"/><path d="M9 18.5l-.9 2M13 18.5l-.9 2M17 18.5l-.9 2"/></svg>
+      </button>
+      <button id="ly-risk-e" class="ly-ic risk ev" hidden aria-expanded="false" aria-label="주민대피 기준" title="주민대피 — 사전대피 · 긴급대피 기준에 70% 이상 가까워졌거나 넘은 곳. 눌러서 목록 · 다시 누르면 닫기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.6"/><circle cx="12" cy="17.2" r=".6"/></svg><span class="bd" id="ly-risk-n-e">0</span>
+      </button>
+      <button id="ly-risk-c" class="ly-ic risk ct" hidden aria-expanded="false" aria-label="긴급통제 기준" title="긴급통제 — 통제 기준을 넘은 곳(지하차도 · 하천 · 도로). 눌러서 목록 · 다시 누르면 닫기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M7.2 12h9.6"/></svg><span class="bd" id="ly-risk-n-c">0</span>
+      </button>
+      <div id="ly-act"></div>
+      <div class="ly-pop rpop fc" id="ly-fc-pop" hidden role="dialog" aria-label="특보 · 단기예보"></div>
+      <div class="ly-pop rpop ev" id="ly-risk-pop-e" hidden role="dialog" aria-label="주민대피 기준 목록"></div>
+      <div class="ly-pop rpop ct" id="ly-risk-pop-c" hidden role="dialog" aria-label="긴급통제 기준 목록"></div>
+      <div class="ly-pop" id="ly-menu" hidden></div>
+      <div class="ly-pop" id="ly-alerts" hidden></div>
+      <div class="ly-pop" id="ly-stn" hidden></div>
+      <div class="ly-pop" id="ly-river" hidden></div>
+      <div class="ly-pop" id="ly-slide" hidden></div>
+      <div class="ly-pop" id="ly-reservoir" hidden></div>
+      <div class="ly-pop" id="ly-flood" hidden></div>
+      <div class="ly-pop" id="ly-district" hidden></div>
+      <div class="ly-pop" id="ly-tide" hidden></div>
+      <div class="ly-pop" id="ly-roads" hidden></div>
+    </div>
+  </div>
+  <div id="showdots" hidden aria-label="화면 재생">
+    <div class="sd-ctl"><b id="sd-name"></b><span id="sd-lab"></span>
+      <button type="button" data-a="prev" title="앞 화면">‹</button><button type="button" data-a="pause" title="멈춤 · 다시">❙❙</button><button type="button" data-a="next" title="다음 화면">›</button>
+      <button type="button" data-a="edit" title="재생목록 고치기">✎</button><button type="button" data-a="stop" title="끝 (Esc · P)">✕</button></div>
+    <div class="sd-dots"></div>
+  </div>
+  <div id="sw" hidden aria-label="바다 위젯">
+    <div class="sw-h" title="끌어서 옮기기 — 마지막으로 놓은 자리가 이 화면의 기본 자리(두 번 누르면 다시 자동 — 땅을 덜 덮는 빈자리)"><span class="sw-tabs">
+      <button type="button" data-m="fc" title="초단기 예측 순위 — 앞으로 6시간">예측<i> 상위</i></button><button type="button" data-m="now" title="지금 오는 비 순위 — 60분 시우량">지금<i> 오는</i> 비</button><button type="button" data-m="avg" title="시군 평균 — 지금 지도 층(그 시각 · 그 구간)의 18개 시군 면 평균"><i>시군 </i>평균</button></span>
+      <span class="sp"></span><span class="bt" id="sw-bt">—</span><button type="button" class="sw-rot" title="돌리기 — 예측 상위 → 지금 오는 비 → 시군 평균을 차례로(화면 재생과 따로). 오른쪽 클릭으로 간격 · 시군당 곳 수">⟳</button><button type="button" class="sw-sh" title="꼴 바꾸기 — 세로로 길쭉하게 ↔ 넓게(이 자리에 기억)">⇔</button><button type="button" class="sw-x" title="닫기 — 다시: W · 설정 › 화면 › 바다 위젯">✕</button></div>
+    <i class="sw-prog" hidden></i>
+    <div class="sw-lg" id="sw-lg"></div>
+    <div class="sw-b" id="sw-b"></div>
+  </div>
+  <div id="tools">
+    <button id="b-rep" class="ib" aria-label="보고서" aria-haspopup="dialog" title="보고서 — 기상 · 일일 · 풍수해 · 긴급상황보고 한글 파일 받기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 11h6M9 14.5h6M9 18h4"/></svg></button>
+    <button id="b-show" class="ib" aria-label="화면 재생" title="화면 재생 — 여러 화면을 차례로(화면보호기처럼) · 재생목록 만들기 (P)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="m10.5 8.6 4 2.4-4 2.4z" class="f"/><circle cx="9" cy="20.2" r=".9" class="f"/><circle cx="12" cy="20.2" r=".9" class="f"/><circle cx="15" cy="20.2" r=".9" class="f"/></svg></button>
+    <button id="b-cam" class="ib" aria-label="지도 위치" title="보기 방식 — 시점(꽉 차게 · 주변 함께 · 경남 전체) · 시군 밖(숨기기 · 흐리게) · 직접 조정 (C)" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18"/><path d="m9 5.5 3-3 3 3M9 18.5l3 3 3-3M5.5 9l-3 3 3 3M18.5 9l3 3-3 3"/></svg></button>
+    <button id="b-tl" class="ib" aria-label="패널" title="오른쪽 패널 — 강수 누적 · 지금 오는 비 · 예측 상위 (L)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14.5 4v16M17 8.5h1.5M17 12h1.5M17 15.5h1.5"/></svg></button>
+    <button id="b-sj" class="ib" aria-label="상황판단 모드" title="상황판단 모드 — 고른 시군의 기준 도달 · 도달 시각 · 결정 기록 · 물어보기 (X)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 15l3-3 2.5 2.5L17 9"/><path d="M7 8h4" opacity=".6"/></svg></button>
+    <button id="b-ai" class="ib" aria-label="AI 상황판단" title="AI 상황판단 — 고른 시군의 산사태 대피기준까지 % · 특보 · 재난문자 기준 (I)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z"/><path d="M18 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg></button>
+    <button id="b-help" class="ib" aria-label="도움말" title="도움말 — 용어 · 자료 출처 (?)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.4a2.6 2.6 0 0 1 5 .9c0 1.8-2.5 2.3-2.5 3.9"/><circle cx="12" cy="17.3" r=".9" class="f"/></svg></button>
+    <button id="b-prefs" class="ib" aria-label="설정" title="설정 (Ctrl+,)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+  </div>
+  <div id="aiw" role="dialog" aria-label="AI 상황판단" aria-hidden="true">
+    <div class="hd"><b>AI 상황판단</b><span class="sc" id="aiw-sc">경남 전체</span><span class="tm" id="aiw-tm"></span>
+      <button id="aiw-all" type="button" hidden title="경남 전체 보고로">경남 전체로</button>
+      <button id="aiw-re" type="button" title="다시 만들기">↻</button><button class="x" id="aiw-x" type="button" aria-label="닫기 (Esc)">✕</button></div>
+    <div class="md" id="aiw-md" role="tablist" aria-label="보고 목적"></div>
+    <div class="bd" id="aiw-bd"></div>
+    <div class="chips" id="aiw-q"></div>
+    <form id="aiw-f" autocomplete="off"><input id="aiw-in" placeholder="더 물어보기 — 예: 동해면 대피장소까지 길은 안전한가?" maxlength="300"><button type="submit">묻기</button></form>
+    <div class="ft">수치는 대시보드, 기준 · 절차는 재난업무 LLM 위키. 판단 · 대피명령은 권한자(시장 · 군수) — 이 보고는 기준과의 대조다.</div>
+  </div>
+  <div id="dbg" hidden></div>
+  <div id="toast" hidden role="status"></div>
+</main>
+<div id="sj" hidden role="dialog" aria-label="상황판단 모드">
+  <header class="sj-top" id="sj-top"></header>
+  <section class="sj-l" id="sj-l"></section>
+  <section class="sj-c" id="sj-c"></section>
+  <aside class="sj-d" id="sj-d"></aside>
+</div>
+<div id="prefs" hidden></div>
+<div id="showdlg" hidden></div>
+<div id="help" hidden></div>
+<div id="rep" hidden></div>
+<div id="pop" hidden></div>
+<div id="sptip" hidden></div>
+
+<script src="/api/clock.js"></script>
+<script src="/api/prefs.js"></script>
+<script src="vendor/d3-array.min.js"></script>
+<script src="vendor/d3-geo.min.js"></script>
+<script src="vendor/topojson-client.min.js"></script>
+<script src="vendor/maplibre-gl.js"></script><!-- maplibre-gl 5.24.0 (6.x 는 ES 모듈 전용이라 이 구조에 안 맞는다) -->
+<script src="js/01-core.js?v={{V}}"></script>
+<script src="js/01b-gl.js?v={{V}}"></script>
+<script src="js/02-data.js?v={{V}}"></script>
+<script src="js/03-cards.js?v={{V}}"></script>
+<script src="js/04-case.js?v={{V}}"></script>
+<script src="js/05-layers.js?v={{V}}"></script>
+<script src="js/06-river.js?v={{V}}"></script>
+<script src="js/06b-tide.js?v={{V}}"></script>
+<script src="js/06c-heat.js?v={{V}}"></script>
+<script src="js/06d-safety.js?v={{V}}"></script>
+<script src="js/06e-district.js?v={{V}}"></script>
+<script src="js/06f-snow.js?v={{V}}"></script>
+<script src="js/06g-cold.js?v={{V}}"></script>
+<script src="js/07-select-ai.js?v={{V}}"></script>
+<script src="js/07b-judge.js?v={{V}}"></script>
+<script src="js/07c-judge-plot.js?v={{V}}"></script>
+<script src="js/07d-judge-board.js?v={{V}}"></script>
+<script src="js/07e-bivar.js?v={{V}}"></script>
+<script src="js/08-help.js?v={{V}}"></script>
+<script src="js/08b-reports.js?v={{V}}"></script>
+<script src="js/09-prefs.js?v={{V}}"></script>
+<script src="js/10-show.js?v={{V}}"></script>
+<script src="js/11-misc.js?v={{V}}"></script>
+<script src="js/12-auth.js?v={{V}}"></script>
+<script src="js/13-tour.js?v={{V}}"></script>
+<script src="js/14-notice.js?v={{V}}"></script>

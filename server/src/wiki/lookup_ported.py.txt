@@ -1,0 +1,44 @@
+"""Read-only, exact-area lookup of locally supplied plan records; no hazard scoring."""
+import argparse
+from collections import Counter
+import csv
+import json
+from pathlib import Path
+
+PUBLIC_FIELDS = ('지역ID', '유형', '원문구분', '시군', '지구명', '읍면동', '리', '인원', '대피기준', '대피장소')
+
+def lookup_sites(vault, sigun, emd=None, kind='all'):
+    if kind not in ('all', 'landslide'):
+        raise ValueError('Unsupported risk kind')
+    path = Path(vault) / 'data' / '인명피해 우려지역.csv'
+    with path.open(encoding='utf-8-sig', newline='') as handle:
+        reader = csv.DictReader(handle)
+        omitted = [name for name in reader.fieldnames if name not in PUBLIC_FIELDS]
+        rows = [row for row in reader if row['시군'] == sigun and (emd is None or row['읍면동'] == emd)]
+        if kind == 'landslide':
+            kinds = {'산사태', '산사태취약지구', '산지부 복개시설', '급경사지(붕괴위험)', '급경사지(위험사면)', '자연재해위험개선지구(붕괴)', '소규모시설(농로)', '태양광(경사지)', '태양광(산지)', '시특법시설(붕괴우려)'}
+            rows = [row for row in rows if row['유형'] in kinds]
+    return {
+        'source': 'data/인명피해 우려지역.csv',
+        'source_basis': '2026-05 supplied plan; current validity not independently verified',
+        'sigun': sigun, 'emd': emd, 'kind': kind, 'match_mode': 'exact_source_spelling',
+        'count': len(rows), 'types': dict(Counter(row['유형'] for row in rows)),
+        'assessment': 'not_evaluated',
+        'limitations': [
+            'A missing record is not proof of safety or absence of hazard.',
+            'No coordinates; station or grid rainfall is not proven site rainfall.',
+            'Threshold text is not parsed into automatic AND/OR rules.',
+            'Forecast, observed and antecedent rainfall must not be substituted.',
+            'Counts are source rows, not deduplicated facilities or current evacuees.',
+        ],
+        'omitted_fields': omitted,
+        'sites': [{key: row[key] for key in PUBLIC_FIELDS} for row in rows],
+    }
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--sigun', required=True)
+    parser.add_argument('--emd')
+    parser.add_argument('--kind', choices=('all', 'landslide'), default='all')
+    args = parser.parse_args()
+    print(json.dumps(lookup_sites(Path(__file__).resolve().parents[1], args.sigun, args.emd, args.kind), ensure_ascii=False, indent=2))

@@ -1,0 +1,628 @@
+//! `GET /api/kma/pass` — 보고서 서버가 부탁한 기상청(apihub-pub) 요청을 이 서버 키로 대신 묻기(파이썬 판 kma.passthrough).
+//!
+//! **기본은 꺼짐.** `GN_KMA_PASS=1`(정확히) 일 때만 경로 표에 붙는다 — 꺼져 있으면 이 파일의 어떤 코드도 돌지 않고
+//! 요청은 오늘처럼 파이썬 판으로 간다(바깥 요청 0).
+//!
+//! 켤 때 필요한 것(기본값 없음 — 키 파일은 읽지 않는다):
+//! - `GN_KMA_PASS_URL` — 기상청 주소. **loopback 만**(`http://127.0.0.1:포트`, 경로 · 쿼리 없이).
+//!   진짜 기상청은 `GN_KMA_PASS_LIVE=1` 이고 글자 그대로 `https://apihub-pub.kma.go.kr` 일 때만.
+//! - `GN_KMA_PASS_KEY` — 기상청 키(파이썬 판 ORG_API_KEY). 응답 · 로그 · 오류 글에 내지 않는다 — 날것 · URL 인코딩 꼴 모두 `***`.
+//!   URL(키가 든다)도 로그에 찍지 않는다 — 로그에는 경로만.
+//!
+//! 호출 수: 파이썬 판과 같은 규칙(같은 요청은 1분 기억 · 동시 3개 · 실패면 한 번 더)이지만 **기억은 프로세스마다**다.
+//! 스위치를 켜면 Rust 로 오는 요청은 Rust 가 묻고(파이썬 판 키 · 기억을 거치지 않는다), `:8000` 으로 바로 가는 요청은 파이썬 판이 묻는다 —
+//! 같은 요청이 1분 안에 두 판에 나뉘어 오면 기상청 호출이 두 번이 된다(PORTING.md 'kma/pass').
+//! 넘기는 것(파이썬 판이 묻는다): RAW_PATHS(받은 원문을 DB `kma_raw` 에 쓴다 — 쓰기는 한 판만), 이름이 ASCII 아닌 인자 ·
+//! 경로에 `[A-Za-z0-9/_.-]` 밖 글자(httpx 가 다시 인코딩할 수 있다), `path` 가 없거나 둘, 그리고 기상청 응답의 content-type 이
+//! 머리에 그대로 못 싣는 꼴일 때(그때는 파이썬 판이 **한 번 더** 묻는다 — 드문 꼴).
+
+use std::{
+    collections::HashMap,
+    net::SocketAddr,
+    sync::{Arc, Mutex, OnceLock},
+    time::{Duration, Instant},
+};
+
+use anyhow::{Context, bail};
+use axum::{
+    extract::{ConnectInfo, Request, State},
+    http::{Method, StatusCode, header},
+    response::{IntoResponse, Response},
+};
+use reqwest::Url;
+
+use super::{RAW_PATHS, admitted, detail, media, plain_ctype};
+use crate::{
+    AppState, ctext, live, ported, proxy,
+    pyjson::{head, strip},
+    tide::{quote_plus, status_text},
+};
+
+/// 파이썬 판 config.KMA_HOST — 진짜 주소는 이 글 그대로일 때만.
+pub const LIVE_URL: &str = "https://apihub-pub.kma.go.kr";
+/// 파이썬 판 kma.PASS_PREFIX
+const PREFIX: [&str; 3] = ["/api/typ01/", "/api/typ02/", "/api/typ03/"];
+/// 파이썬 판 kma.ERROR_MARKS — HTTP 200 인데 본문이 오류인 꼴
+const ERROR_MARKS: [&str; 5] = [
+    "활용신청이 필요한",
+    "인증키",
+    "SERVICE_KEY",
+    "등록되지 않은",
+    "ERROR CODE",
+];
+/// 같은 요청은 1분 안에는 다시 묻지 않는다(PASS_TTL)
+const TTL: Duration = Duration::from_secs(60);
+/// 파이썬 판 HTTP_TIMEOUT · HTTP_RETRY
+const TIMEOUT: u64 = 30;
+const TRIES: usize = 2;
+/// httpx 기본 max_redirects
+const MAX_REDIRECTS: usize = 20;
+
+pub static SWITCH: OnceLock<Arc<Pass>> = OnceLock::new();
+
+struct Hit {
+    at: Instant,
+    seq: u64,
+    ctype: String,
+    body: Vec<u8>,
+}
+
+#[derive(Default)]
+struct Cache {
+    seq: u64,
+    map: HashMap<String, Hit>,
+}
+
+pub struct Pass {
+    /// 끝 `/` 없는 주소(파이썬 판 f"{KMA_HOST}{path}")
+    base: String,
+    key: String,
+    pub live: bool,
+    cli: reqwest::Client,
+    /// 같은 키 동시 요청은 3개까지(파이썬 판 _pass_sem)
+    sem: tokio::sync::Semaphore,
+    cache: Mutex<Cache>,
+}
+
+impl Pass {
+    /// `GN_KMA_PASS=1` 이 아니면 Ok(None). 켰는데 이상하면 **뜨지 않는다**.
+    pub fn new(
+        get: impl Fn(&str) -> Option<String>,
+        demo: bool,
+        has_state: bool,
+    ) -> anyhow::Result<Option<Arc<Self>>> {
+        let Some(c) = live::conf(&get, "KMA_PASS", LIVE_URL, demo, has_state)? else {
+            return Ok(None);
+        };
+        let u = Url::parse(&c.url).context("GN_KMA_PASS_URL 을 못 읽었다")?;
+        if u.path() != "/" || u.password().is_some() {
+            bail!("GN_KMA_PASS_URL 은 http://127.0.0.1:포트 꼴(경로 없이)");
+        }
+        let key = live::key(&get, "GN_KMA_PASS_KEY")?
+            .context("GN_KMA_PASS=1 인데 GN_KMA_PASS_KEY 가 없다 — 키 파일은 읽지 않는다")?;
+        let base = c.url.trim_end_matches('/').to_owned();
+        let origin = u.origin();
+        // httpx(follow_redirects=True)처럼 따라가되, 같은 곳(스킴 · 이름 · 포트)으로만 — 다른 곳은 3xx 그대로(오류 글)
+        let policy = reqwest::redirect::Policy::custom(move |a| {
+            if a.previous().len() > MAX_REDIRECTS {
+                a.error("Exceeded maximum allowed redirects.")
+            } else if a.url().origin() == origin {
+                a.follow()
+            } else {
+                a.stop()
+            }
+        });
+        let cli = reqwest::Client::builder()
+            .redirect(policy)
+            .no_proxy()
+            .pool_max_idle_per_host(0) // 파이썬 판은 부를 때마다 새 AsyncClient
+            .connect_timeout(Duration::from_secs(TIMEOUT))
+            .read_timeout(Duration::from_secs(TIMEOUT))
+            .danger_accept_invalid_certs(!c.verify)
+            .build()
+            .context("HTTP 연결을 만들지 못했다")?;
+        Ok(Some(Arc::new(Self {
+            base,
+            key,
+            live: c.live,
+            cli,
+            sem: tokio::sync::Semaphore::new(3),
+            cache: Mutex::new(Cache::default()),
+        })))
+    }
+
+    /// 켜졌으면 `SWITCH` 에 — main 이 뜰 때 한 번.
+    pub fn start(has_state: bool) -> anyhow::Result<()> {
+        let Some(p) = Self::new(|k| std::env::var(k).ok(), live::demo(), has_state)? else {
+            tracing::info!("기상청 대신 받기 스위치 꺼짐 — /api/kma/pass 는 파이썬 판으로 넘긴다");
+            return Ok(());
+        };
+        tracing::warn!(
+            live = p.live,
+            "기상청 대신 받기 스위치 켜짐(GN_KMA_PASS=1) — /api/kma/pass 를 Rust 가 이 키로 묻는다"
+        );
+        let _ = SWITCH.set(p);
+        Ok(())
+    }
+
+    /// 키 — 날것과 URL 인코딩 꼴(quote · quote_plus) 모두. 파이썬 판은 날것만 가린다(인코딩 꼴이 다른 키면 그 판 오류 글에 남는다).
+    fn mask(&self, text: &str) -> String {
+        let mut vs = vec![
+            self.key.clone(),
+            quote_plus(&self.key),
+            quote_plus(&self.key).replace("%2F", "/"),
+        ];
+        vs.sort_by_key(|v| std::cmp::Reverse(v.len()));
+        vs.dedup();
+        vs.into_iter()
+            .fold(text.to_owned(), |t, v| t.replace(&v, "***"))
+    }
+
+    fn cached(&self, key: &str) -> Option<(String, Vec<u8>)> {
+        let c = self.cache.lock().ok()?;
+        c.map
+            .get(key)
+            .filter(|h| h.at.elapsed() < TTL)
+            .map(|h| (h.ctype.clone(), h.body.clone()))
+    }
+
+    /// 파이썬 판: 200 개를 넘으면 오래된 100 개를 비우고 둔다.
+    fn remember(&self, key: String, at: Instant, ctype: String, body: Vec<u8>) {
+        let Ok(mut c) = self.cache.lock() else {
+            return;
+        };
+        if c.map.len() > 200 {
+            let mut old: Vec<(Instant, u64, String)> = c
+                .map
+                .iter()
+                .map(|(k, h)| (h.at, h.seq, k.clone()))
+                .collect();
+            old.sort();
+            for (_, _, k) in old.into_iter().take(100) {
+                c.map.remove(&k);
+            }
+        }
+        // 파이썬 dict 는 있던 열쇠를 고쳐 넣으면 자리를 그대로 둔다
+        let seq = match c.map.get(&key) {
+            Some(h) => h.seq,
+            None => {
+                c.seq += 1;
+                c.seq
+            }
+        };
+        c.map.insert(
+            key,
+            Hit {
+                at,
+                seq,
+                ctype,
+                body,
+            },
+        );
+    }
+
+    /// 한 번 묻기 — (content-type, 본문). Err 는 파이썬 판 예외의 str(키는 아직 안 가림).
+    async fn once(&self, url: &str) -> Result<(String, Vec<u8>), String> {
+        let mut res = self.cli.get(url).send().await.map_err(|e| {
+            if e.is_timeout() {
+                String::new() // httpx.ReadTimeout · ConnectTimeout 의 str 은 빈 글
+            } else if e.is_redirect() {
+                "Exceeded maximum allowed redirects.".into()
+            } else if e.is_connect() {
+                "All connection attempts failed".into()
+            } else {
+                "Server disconnected without sending a response.".into()
+            }
+        })?;
+        let status = res.status().as_u16();
+        let at = res.url().to_string();
+        let location = res
+            .headers()
+            .get(header::LOCATION)
+            .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned());
+        // httpx Headers.get — 같은 이름이 여럿이면 ", " 로 잇는다
+        let ctype = res
+            .headers()
+            .get_all(header::CONTENT_TYPE)
+            .iter()
+            .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let expected = res.content_length();
+        let mut body = Vec::new();
+        loop {
+            match res.chunk().await {
+                Ok(Some(c)) => body.extend_from_slice(&c),
+                Ok(None) => break,
+                Err(e) if e.is_timeout() => return Err(String::new()),
+                Err(_) => {
+                    return Err(match expected {
+                        Some(n) => format!(
+                            "peer closed connection without sending complete message body (received {} bytes, expected {n})",
+                            body.len()
+                        ),
+                        None => "peer closed connection without sending complete message body (incomplete chunked read)".into(),
+                    });
+                }
+            }
+        }
+        if !(200..300).contains(&status) {
+            return Err(status_text(status, location.as_deref(), &at));
+        }
+        if !ctype.starts_with("image") {
+            let head400 = ctext::euc_kr(&body[..body.len().min(400)]);
+            if ERROR_MARKS.iter().any(|m| head400.contains(m)) {
+                return Err(format!(
+                    "응답 본문이 오류다: {}",
+                    head(strip(&head400), 120)
+                ));
+            }
+        }
+        if body.is_empty() {
+            return Err("빈 응답".into());
+        }
+        Ok((ctype, body))
+    }
+
+    /// 파이썬 판 fetch_resp — 실패면 0.8초 뒤 한 번 더, 둘 다 실패면 `{path} 실패: …`(키 가림).
+    async fn fetch(&self, path: &str, url: &str) -> Result<(String, Vec<u8>), String> {
+        let mut last = String::new();
+        for i in 0..TRIES {
+            match self.once(url).await {
+                Ok(x) => return Ok(x),
+                Err(e) => last = e,
+            }
+            if i + 1 < TRIES {
+                tokio::time::sleep(Duration::from_millis(800)).await;
+            }
+        }
+        Err(format!("{path} 실패: {}", self.mask(&last)))
+    }
+}
+
+/// 파이썬 판 kma.raw_key — 경로 + 인자(인증키 · disp=0 · help=0 빼고 이름순).
+fn raw_key(path: &str, q: &[(String, String)]) -> String {
+    let mut items: Vec<(&str, &str)> = q
+        .iter()
+        .filter(|(k, v)| {
+            !k.eq_ignore_ascii_case("authkey") && !((k == "disp" || k == "help") && v == "0")
+        })
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    items.sort();
+    let joined = items
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("&");
+    format!("{path}?{joined}")
+}
+
+/// `{**dict(params), "authKey": 키}` 를 httpx 가 쓰는 쿼리 글로(같은 이름은 처음 자리 · 마지막 값).
+fn query_of(q: &[(String, String)], key: &str) -> String {
+    let mut d: Vec<(&str, &str)> = Vec::new();
+    for (k, v) in q {
+        match d.iter_mut().find(|(dk, _)| *dk == k) {
+            Some(slot) => slot.1 = v,
+            None => d.push((k, v)),
+        }
+    }
+    d.push(("authKey", key));
+    d.iter()
+        .map(|(k, v)| format!("{}={}", quote_plus(k), quote_plus(v)))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+/// 요청에서 (경로, 기상청 인자) — 파이썬 판과 같게 읽을 수 있을 때만.
+fn asked(req: &Request) -> Option<(String, Vec<(String, String)>)> {
+    let raw = req.uri().query().unwrap_or("");
+    if !raw.is_ascii() {
+        return None;
+    }
+    let all: Vec<(String, String)> = form_urlencoded::parse(raw.as_bytes())
+        .into_owned()
+        .collect();
+    if all
+        .iter()
+        .any(|(k, v)| k.contains('\u{fffd}') || v.contains('\u{fffd}') || !k.is_ascii())
+    {
+        return None;
+    }
+    let mut paths = all.iter().filter(|(k, _)| k == "path");
+    let (Some((_, path)), None) = (paths.next(), paths.next()) else {
+        return None; // 없음(422) · 둘(마지막 값)
+    };
+    let q = all
+        .iter()
+        .filter(|(k, _)| k != "path" && !k.eq_ignore_ascii_case("authkey"))
+        .cloned()
+        .collect();
+    Some((path.clone(), q))
+}
+
+/// 파이썬 판이 400(ValueError)을 낼 경로.
+fn refused(path: &str) -> bool {
+    !PREFIX.iter().any(|p| path.starts_with(p)) || path.contains("..")
+}
+
+/// httpx 가 글자 그대로 보낼 경로.
+fn plain_path(path: &str) -> bool {
+    path.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"/_.-".contains(&b))
+}
+
+/// `GET /api/kma/pass?path=…&…` — 스위치가 켜졌을 때만 경로 표에 붙는다.
+pub async fn handle(
+    State(app): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    req: Request,
+) -> Response {
+    let Some(p) = SWITCH.get().cloned() else {
+        return proxy::send(&app.up, peer, req).await;
+    };
+    let Some((path, q)) = (req.method() == Method::GET).then(|| asked(&req)).flatten() else {
+        return proxy::send(&app.up, peer, req).await;
+    };
+    let sure = refused(&path) || (plain_path(&path) && !RAW_PATHS.contains(&path.as_str()));
+    if !sure || !admitted(&app, peer, req.headers()).await {
+        return proxy::send(&app.up, peer, req).await;
+    }
+    if refused(&path) {
+        return ported::stamp(detail(StatusCode::BAD_REQUEST, "받아 주지 않는 경로"));
+    }
+    let key = raw_key(&path, &q);
+    let got = match p.cached(&key) {
+        Some(hit) => Ok(hit),
+        None => {
+            let at = Instant::now();
+            let url = format!("{}{path}?{}", p.base, query_of(&q, &p.key));
+            let res = match p.sem.acquire().await {
+                Ok(_permit) => p.fetch(&path, &url).await,
+                Err(_) => return proxy::send(&app.up, peer, req).await,
+            };
+            match res {
+                Ok((ctype, body)) if plain_ctype(&ctype) => {
+                    p.remember(key, at, ctype.clone(), body.clone());
+                    Ok((ctype, body))
+                }
+                Ok(_) => {
+                    tracing::warn!(%path, "기상청 content-type 이 머리에 못 싣는 꼴 — 파이썬 판으로 넘긴다");
+                    return proxy::send(&app.up, peer, req).await;
+                }
+                Err(e) => Err(e),
+            }
+        }
+    };
+    let res = match got {
+        Ok((ctype, body)) => ([(header::CONTENT_TYPE, media(&ctype))], body).into_response(),
+        Err(e) => {
+            tracing::warn!(%path, "기상청 대신 받기 실패(502)");
+            (
+                StatusCode::BAD_GATEWAY,
+                [
+                    (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+                    (header::HeaderName::from_static("x-gn-kma-fail"), "1"),
+                ],
+                head(&e, 300).to_owned(),
+            )
+                .into_response()
+        }
+    };
+    ported::stamp(res)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Pass, asked, plain_path, query_of, raw_key, refused};
+
+    fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let m: std::collections::HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        move |k| m.get(k).cloned()
+    }
+
+    #[test]
+    fn switch() {
+        // 꺼짐(기본) — 아무것도 없다
+        assert!(Pass::new(env(&[]), false, true).unwrap().is_none());
+        assert!(
+            Pass::new(env(&[("GN_KMA_PASS", "true")]), false, true)
+                .unwrap()
+                .is_none()
+        );
+        let on = |extra: &[(&str, &str)]| {
+            let mut v = vec![("GN_KMA_PASS", "1")];
+            v.extend_from_slice(extra);
+            Pass::new(env(&v), false, true)
+        };
+        // 주소 · 키가 없거나 loopback 이 아니면 뜨지 않는다
+        assert!(on(&[("GN_KMA_PASS_KEY", "k")]).is_err());
+        assert!(on(&[("GN_KMA_PASS_URL", "http://127.0.0.1:9301")]).is_err());
+        assert!(
+            on(&[
+                ("GN_KMA_PASS_URL", "https://apihub-pub.kma.go.kr"),
+                ("GN_KMA_PASS_KEY", "k")
+            ])
+            .is_err()
+        );
+        assert!(
+            on(&[
+                ("GN_KMA_PASS_URL", "http://192.0.2.1:80"),
+                ("GN_KMA_PASS_KEY", "k")
+            ])
+            .is_err()
+        );
+        assert!(
+            on(&[
+                ("GN_KMA_PASS_URL", "http://127.0.0.1:9301/api"),
+                ("GN_KMA_PASS_KEY", "k")
+            ])
+            .is_err()
+        );
+        assert!(
+            on(&[
+                ("GN_KMA_PASS_URL", "http://127.0.0.1:9301?a=1"),
+                ("GN_KMA_PASS_KEY", "k")
+            ])
+            .is_err()
+        );
+        assert!(
+            on(&[
+                ("GN_KMA_PASS_URL", "http://127.0.0.1:9301"),
+                ("GN_KMA_PASS_KEY", "a b")
+            ])
+            .is_err()
+        );
+        // 진짜 주소는 LIVE=1 과 글자 그대로일 때만
+        assert!(
+            on(&[
+                ("GN_KMA_PASS_URL", "https://apihub-pub.kma.go.kr/"),
+                ("GN_KMA_PASS_LIVE", "1"),
+                ("GN_KMA_PASS_KEY", "k")
+            ])
+            .is_err()
+        );
+        assert!(
+            on(&[
+                ("GN_KMA_PASS_URL", "https://apihub.kma.go.kr"),
+                ("GN_KMA_PASS_LIVE", "1"),
+                ("GN_KMA_PASS_KEY", "k")
+            ])
+            .is_err()
+        );
+        let live = on(&[
+            ("GN_KMA_PASS_URL", "https://apihub-pub.kma.go.kr"),
+            ("GN_KMA_PASS_LIVE", "1"),
+            ("GN_KMA_PASS_KEY", "k"),
+        ])
+        .unwrap()
+        .unwrap();
+        assert!(live.live);
+        let p = on(&[
+            ("GN_KMA_PASS_URL", "http://127.0.0.1:9301/"),
+            ("GN_KMA_PASS_KEY", "k"),
+        ])
+        .unwrap()
+        .unwrap();
+        assert!(!p.live);
+        assert_eq!(p.base, "http://127.0.0.1:9301");
+        // 시연판 · state 없음은 뜨지 않는다
+        assert!(
+            Pass::new(
+                env(&[
+                    ("GN_KMA_PASS", "1"),
+                    ("GN_KMA_PASS_URL", "http://127.0.0.1:9301"),
+                    ("GN_KMA_PASS_KEY", "k")
+                ]),
+                true,
+                true
+            )
+            .is_err()
+        );
+        assert!(
+            Pass::new(
+                env(&[
+                    ("GN_KMA_PASS", "1"),
+                    ("GN_KMA_PASS_URL", "http://127.0.0.1:9301"),
+                    ("GN_KMA_PASS_KEY", "k")
+                ]),
+                false,
+                false
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn mask_raw_and_encoded() {
+        let p = Pass::new(
+            env(&[
+                ("GN_KMA_PASS", "1"),
+                ("GN_KMA_PASS_URL", "http://127.0.0.1:9301"),
+                ("GN_KMA_PASS_KEY", "k+/=Ab~"),
+            ]),
+            false,
+            true,
+        )
+        .unwrap()
+        .unwrap();
+        let t = "url 'http://h/x?a=1&authKey=k%2B%2F%3DAb~' raw k+/=Ab~ end";
+        let m = p.mask(t);
+        assert!(
+            !m.contains("k%2B%2F%3DAb~") && !m.contains("k+/=Ab~"),
+            "{m}"
+        );
+        assert_eq!(m, "url 'http://h/x?a=1&authKey=***' raw *** end");
+    }
+
+    #[test]
+    fn query_like_httpx() {
+        let q = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect()
+        };
+        // httpx.URL(params={"a b": "가/+&=~*", "tm": "1", "authKey": "k+/="}) 로 잰 글
+        assert_eq!(
+            query_of(&q(&[("a b", "가/+&=~*"), ("tm", "1")]), "k+/="),
+            "a+b=%EA%B0%80%2F%2B%26%3D~%2A&tm=1&authKey=k%2B%2F%3D"
+        );
+        // dict(params) — 같은 이름은 처음 자리 · 마지막 값
+        assert_eq!(
+            query_of(&q(&[("tm", "1"), ("stn", "0"), ("tm", "2")]), "K"),
+            "tm=2&stn=0&authKey=K"
+        );
+        assert_eq!(
+            raw_key(
+                "/api/typ01/x",
+                &q(&[
+                    ("tm", "2"),
+                    ("disp", "0"),
+                    ("help", "1"),
+                    ("stn", "0"),
+                    ("tm", "1")
+                ])
+            ),
+            "/api/typ01/x?help=1&stn=0&tm=1&tm=2"
+        );
+        assert_eq!(raw_key("/api/typ01/x", &[]), "/api/typ01/x?");
+    }
+
+    #[test]
+    fn ask_and_paths() {
+        let req = |q: &str| {
+            axum::http::Request::builder()
+                .uri(format!("/api/kma/pass?{q}"))
+                .body(axum::body::Body::empty())
+                .unwrap()
+        };
+        let (p, q) = asked(&req(
+            "path=%2Fapi%2Ftyp01%2Fx&tm=1&AUTHKEY=z&authkey=y&a+b=c&&e",
+        ))
+        .unwrap();
+        assert_eq!(p, "/api/typ01/x");
+        assert_eq!(
+            q,
+            vec![
+                ("tm".into(), "1".into()),
+                ("a b".into(), "c".into()),
+                ("e".into(), String::new())
+            ]
+        );
+        assert!(asked(&req("tm=1")).is_none());
+        assert!(asked(&req("path=a&path=b")).is_none());
+        assert!(asked(&req("path=a&x=%FF")).is_none());
+        assert!(asked(&req("path=a&%E2%84%AAey=1")).is_none());
+        assert!(refused("/api/typ04/x") && refused("/api/typ01/../x") && refused("api/typ01/x"));
+        assert!(!refused("/api/typ01/url/kma_sfctm2.php"));
+        assert!(
+            plain_path("/api/typ01/url/kma_sfctm2.php")
+                && !plain_path("/api/typ01/a b")
+                && !plain_path("/api/typ01/x?y=1")
+        );
+    }
+}

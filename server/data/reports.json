@@ -1,0 +1,1069 @@
+{
+ "groups": [
+  "풍수해",
+  "기후재난",
+  "재난상황과",
+  "움짤"
+ ],
+ "kinds": [
+  "호우",
+  "태풍",
+  "강풍",
+  "풍랑",
+  "대설",
+  "한파",
+  "폭염"
+ ],
+ "reg": [
+  {
+   "id": "weather",
+   "name": "기상상황보고",
+   "group": "재난상황과",
+   "job": "weather",
+   "desc": "단기 · 중기 예보, 기온, 통보문, 특보",
+   "opts": [
+    {
+     "key": "tm",
+     "label": "기준 일시",
+     "kind": "datetime",
+     "default": "",
+     "sec": "기준",
+     "hint": "비우면 지금 — 그 시각 자료로 만든다"
+    },
+    {
+     "key": "wicon",
+     "label": "날씨 칸",
+     "kind": "choice",
+     "default": "icon",
+     "sec": "날씨 칸",
+     "hint": "시군이 가장 많은 날씨 하나를 그림으로 · 또는 집계 글자 전부",
+     "values": [
+      [
+       "icon",
+       "아이콘 하나"
+      ],
+      [
+       "text",
+       "글자로 전부(맑음10,구름많음8)"
+      ]
+     ]
+    },
+    {
+     "key": "wicon_mm",
+     "label": "아이콘 높이(mm)",
+     "kind": "int",
+     "default": 8,
+     "sec": "날씨 칸",
+     "hint": "",
+     "min": 3,
+     "max": 30
+    },
+    {
+     "key": "alert_compact",
+     "label": "특보 지역 축약",
+     "kind": "bool",
+     "default": false,
+     "sec": "특보",
+     "hint": "빠진 곳이 몇 개 이하면 '전 시군(제외: …)'"
+    },
+    {
+     "key": "alert_compact_n",
+     "label": "축약 — 제외 몇 개 이하",
+     "kind": "int",
+     "default": 5,
+     "sec": "특보",
+     "hint": "",
+     "min": 1,
+     "max": 25
+    }
+   ],
+   "ready": true,
+   "wait": true
+  },
+  {
+   "id": "daily",
+   "name": "일일상황보고",
+   "group": "재난상황과",
+   "job": "daily",
+   "desc": "기온 · 강수량 · 다우지점 · 예보 · 특보",
+   "opts": [
+    {
+     "key": "tm",
+     "label": "기준 일시",
+     "kind": "datetime",
+     "default": "",
+     "sec": "기준",
+     "hint": "비우면 지금 — 그 시각 자료로 만든다"
+    },
+    {
+     "key": "wicon",
+     "label": "날씨 칸",
+     "kind": "choice",
+     "default": "icon",
+     "sec": "날씨 칸",
+     "hint": "시군이 가장 많은 날씨 하나를 그림으로 · 또는 집계 글자 전부",
+     "values": [
+      [
+       "icon",
+       "아이콘 하나"
+      ],
+      [
+       "text",
+       "글자로 전부(맑음10,구름많음8)"
+      ]
+     ]
+    },
+    {
+     "key": "wicon_mm",
+     "label": "아이콘 높이(mm)",
+     "kind": "int",
+     "default": 8,
+     "sec": "날씨 칸",
+     "hint": "",
+     "min": 3,
+     "max": 30
+    },
+    {
+     "key": "alert_compact",
+     "label": "특보 지역 축약",
+     "kind": "bool",
+     "default": false,
+     "sec": "특보",
+     "hint": "빠진 곳이 몇 개 이하면 '전 시군(제외: …)'"
+    },
+    {
+     "key": "alert_compact_n",
+     "label": "축약 — 제외 몇 개 이하",
+     "kind": "int",
+     "default": 5,
+     "sec": "특보",
+     "hint": "",
+     "min": 1,
+     "max": 25
+    },
+    {
+     "key": "daw_per",
+     "label": "시군당",
+     "kind": "int",
+     "default": 2,
+     "sec": "다우지점",
+     "hint": "강수량 큰 곳부터 — 시군마다 최대 몇 곳",
+     "min": 1,
+     "max": 5
+    },
+    {
+     "key": "daw_total",
+     "label": "모두",
+     "kind": "int",
+     "default": 10,
+     "sec": "다우지점",
+     "hint": "모두 합쳐 몇 곳까지",
+     "min": 1,
+     "max": 30
+    }
+   ],
+   "ready": true,
+   "wait": false
+  },
+  {
+   "id": "nature",
+   "name": "호우 대처상황 보고",
+   "group": "풍수해",
+   "job": "nature",
+   "desc": "특보 이력 · 기상전망 · 강우 현황 · 그림",
+   "opts": [
+    {
+     "key": "start",
+     "label": "기간 시작",
+     "kind": "datetime",
+     "default": "",
+     "sec": "기간",
+     "hint": "비우면 전일 00시"
+    },
+    {
+     "key": "end",
+     "label": "기간 끝",
+     "kind": "datetime",
+     "default": "",
+     "sec": "기간",
+     "hint": "비우면 지금"
+    },
+    {
+     "key": "kind",
+     "label": "재난 이름",
+     "kind": "text",
+     "default": "호우",
+     "sec": "제목",
+     "hint": "제목의 '호우 대처상황보고' 앞말",
+     "max": 10
+    },
+    {
+     "key": "tail",
+     "label": "제목 꼬리",
+     "kind": "choice",
+     "default": "",
+     "sec": "제목",
+     "hint": "",
+     "values": [
+      [
+       "",
+       "없음"
+      ],
+      [
+       "(1보)",
+       "(1보)"
+      ],
+      [
+       "(2보)",
+       "(2보)"
+      ],
+      [
+       "(3보)",
+       "(3보)"
+      ],
+      [
+       "(4보)",
+       "(4보)"
+      ],
+      [
+       "(최종)",
+       "(최종)"
+      ]
+     ]
+    },
+    {
+     "key": "wrn",
+     "label": "특보 이력에 넣을 종류",
+     "kind": "multi",
+     "default": [
+      "호우"
+     ],
+     "sec": "특보 이력",
+     "hint": "",
+     "values": [
+      [
+       "호우",
+       "호우"
+      ],
+      [
+       "태풍",
+       "태풍"
+      ],
+      [
+       "강풍",
+       "강풍"
+      ],
+      [
+       "풍랑",
+       "풍랑"
+      ],
+      [
+       "대설",
+       "대설"
+      ]
+     ]
+    },
+    {
+     "key": "stage",
+     "label": "비상단계 칸",
+     "kind": "text",
+     "default": "",
+     "sec": "특보 이력",
+     "hint": "예) 상시대비단계 (10.19. 02:00~) — 비우면 빈칸",
+     "max": 60
+    },
+    {
+     "key": "step",
+     "label": "특보 훑기 간격(분)",
+     "kind": "int",
+     "default": 10,
+     "sec": "특보 이력",
+     "hint": "해제 시각은 분 단위로 다시 좁힌다",
+     "min": 1,
+     "max": 60
+    },
+    {
+     "key": "dist_days",
+     "label": "분포도 날 수",
+     "kind": "int",
+     "default": 3,
+     "sec": "3시간 예상강우",
+     "hint": "오늘부터 며칠(한 날 8칸)",
+     "min": 1,
+     "max": 3
+    },
+    {
+     "key": "daw_mode",
+     "label": "다우지점 칸",
+     "kind": "choice",
+     "default": "point",
+     "sec": "다우지점",
+     "hint": "서버는 스방(내부망)이 없어 강수 표 · 강우 현황 값(기상청)으로",
+     "values": [
+      [
+       "point",
+       "다우지점 셋"
+      ],
+      [
+       "sigun",
+       "다우시군 셋"
+      ]
+     ]
+    }
+   ],
+   "ready": true
+  },
+  {
+   "id": "report",
+   "name": "긴급상황보고",
+   "group": "재난상황과",
+   "job": "report",
+   "desc": "강수량 · 다우지점 표(시제품)",
+   "opts": [
+    {
+     "key": "tm",
+     "label": "기준 일시",
+     "kind": "datetime",
+     "default": "",
+     "sec": "기준",
+     "hint": "비우면 지금 — 그 시각 자료로 만든다"
+    },
+    {
+     "key": "codes",
+     "label": "강조할 특보",
+     "kind": "multi",
+     "default": [
+      "R"
+     ],
+     "sec": "특보",
+     "hint": "표로 넣을 특보 — 나머지는 아래 요약 줄",
+     "values": [
+      [
+       "W",
+       "강풍"
+      ],
+      [
+       "R",
+       "호우"
+      ],
+      [
+       "C",
+       "한파"
+      ],
+      [
+       "D",
+       "건조"
+      ],
+      [
+       "O",
+       "해일"
+      ],
+      [
+       "N",
+       "지진해일"
+      ],
+      [
+       "V",
+       "풍랑"
+      ],
+      [
+       "T",
+       "태풍"
+      ],
+      [
+       "S",
+       "대설"
+      ],
+      [
+       "Y",
+       "황사"
+      ],
+      [
+       "H",
+       "폭염"
+      ],
+      [
+       "F",
+       "안개"
+      ],
+      [
+       "K",
+       "열대야"
+      ]
+     ]
+    },
+    {
+     "key": "rain_mode",
+     "label": "강수 기간",
+     "kind": "choice",
+     "default": "days",
+     "sec": "강수량",
+     "hint": "",
+     "values": [
+      [
+       "days",
+       "며칠(누적)"
+      ],
+      [
+       "hours",
+       "최근 몇 시간"
+      ]
+     ]
+    },
+    {
+     "key": "rain_days",
+     "label": "며칠",
+     "kind": "int",
+     "default": 2,
+     "sec": "강수량",
+     "hint": "",
+     "min": 1,
+     "max": 7
+    },
+    {
+     "key": "rain_hours",
+     "label": "몇 시간",
+     "kind": "int",
+     "default": 3,
+     "sec": "강수량",
+     "hint": "",
+     "min": 1,
+     "max": 72
+    },
+    {
+     "key": "per_sigun",
+     "label": "시군당 다우지점",
+     "kind": "int",
+     "default": 3,
+     "sec": "다우지점",
+     "hint": "",
+     "min": 1,
+     "max": 10
+    },
+    {
+     "key": "daw_max",
+     "label": "다우지점 모두",
+     "kind": "int",
+     "default": 20,
+     "sec": "다우지점",
+     "hint": "",
+     "min": 1,
+     "max": 100
+    },
+    {
+     "key": "forecast",
+     "label": "향후 강수 예측(읍면동) 표",
+     "kind": "bool",
+     "default": true,
+     "sec": "초단기예측",
+     "hint": ""
+    },
+    {
+     "key": "interval",
+     "label": "간격",
+     "kind": "choice",
+     "default": "10",
+     "sec": "초단기예측",
+     "hint": "",
+     "values": [
+      [
+       "10",
+       "10분"
+      ],
+      [
+       "20",
+       "20분"
+      ],
+      [
+       "30",
+       "30분"
+      ],
+      [
+       "60",
+       "60분"
+      ]
+     ]
+    },
+    {
+     "key": "fc_hours",
+     "label": "예측 시간",
+     "kind": "choice",
+     "default": "1",
+     "sec": "초단기예측",
+     "hint": "",
+     "values": [
+      [
+       "1",
+       "1시간"
+      ],
+      [
+       "2",
+       "2시간"
+      ],
+      [
+       "3",
+       "3시간"
+      ],
+      [
+       "6",
+       "6시간"
+      ]
+     ]
+    },
+    {
+     "key": "fc_per",
+     "label": "시군당 읍면동",
+     "kind": "int",
+     "default": 5,
+     "sec": "초단기예측",
+     "hint": "",
+     "min": 1,
+     "max": 20
+    },
+    {
+     "key": "fc_max",
+     "label": "최대 줄",
+     "kind": "int",
+     "default": 50,
+     "sec": "초단기예측",
+     "hint": "",
+     "min": 1,
+     "max": 200
+    }
+   ],
+   "ready": true
+  },
+  {
+   "id": "meeting",
+   "name": "상황판단회의",
+   "group": "풍수해",
+   "job": "meeting",
+   "desc": "기상전망 · 예상강우 · 특보 + 고른 중점 유의사항 · 조치계획",
+   "opts": [
+    {
+     "key": "kinds",
+     "label": "재난 종류",
+     "kind": "multi",
+     "default": [
+      "호우"
+     ],
+     "sec": "회의",
+     "hint": "",
+     "values": [
+      [
+       "호우",
+       "호우"
+      ],
+      [
+       "태풍",
+       "태풍"
+      ],
+      [
+       "강풍",
+       "강풍"
+      ],
+      [
+       "풍랑",
+       "풍랑"
+      ],
+      [
+       "대설",
+       "대설"
+      ],
+      [
+       "한파",
+       "한파"
+      ],
+      [
+       "폭염",
+       "폭염"
+      ]
+     ]
+    },
+    {
+     "key": "title",
+     "label": "회의 제목",
+     "kind": "text",
+     "default": "",
+     "sec": "회의",
+     "hint": "비우면 「기간 종류 대비」",
+     "max": 60
+    },
+    {
+     "key": "start",
+     "label": "기간 시작",
+     "kind": "datetime",
+     "default": "",
+     "sec": "기간",
+     "hint": "비우면 전일 00시"
+    },
+    {
+     "key": "end",
+     "label": "기간 끝",
+     "kind": "datetime",
+     "default": "",
+     "sec": "기간",
+     "hint": "비우면 지금"
+    }
+   ],
+   "ready": true,
+   "compose": "meeting",
+   "river": [
+    "성하리",
+    "적포교",
+    "남포동",
+    "삼랑진교",
+    "소랑교",
+    "덕오리",
+    "대사교",
+    "황강교",
+    "일중리",
+    "읍내리"
+   ]
+  },
+  {
+   "id": "outlook",
+   "name": "기상전망보고",
+   "group": "풍수해",
+   "job": "outlook",
+   "desc": "통보문 · 예상 강수량 · 3시간 강수량 분포도(사흘)",
+   "opts": [
+    {
+     "key": "tm",
+     "label": "기준 일시",
+     "kind": "datetime",
+     "default": "",
+     "sec": "기준",
+     "hint": "비우면 지금 — 그 시각 자료로 만든다"
+    },
+    {
+     "key": "title",
+     "label": "제목",
+     "kind": "text",
+     "default": "",
+     "sec": "제목",
+     "hint": "비우면 날짜로 — 예) 12. 25~26. 한파 대처상황 보고",
+     "max": 60
+    }
+   ],
+   "ready": true
+  },
+  {
+   "id": "rainfc",
+   "name": "기상상황 및 강우예상 보고",
+   "group": "풍수해",
+   "job": "rainfc",
+   "desc": "기상전망 · 강우량 현황(시군 18곳 · 순위 · 다우 시군) · 그림 셋 · 시간대 강우량 표 · 3시간 강수형태 분포도",
+   "opts": [
+    {
+     "key": "tm",
+     "label": "기준 일시",
+     "kind": "datetime",
+     "default": "",
+     "sec": "기준",
+     "hint": "비우면 지금 — 그 시각 자료로 만든다"
+    },
+    {
+     "key": "title",
+     "label": "제목",
+     "kind": "text",
+     "default": "",
+     "sec": "제목",
+     "hint": "비우면 날짜로 — 예) 12. 25~26. 한파 대처상황 보고",
+     "max": 60
+    },
+    {
+     "key": "start",
+     "label": "기간 시작",
+     "kind": "datetime",
+     "default": "",
+     "sec": "기간",
+     "hint": "비우면 오늘 00시"
+    },
+    {
+     "key": "end",
+     "label": "기간 끝",
+     "kind": "datetime",
+     "default": "",
+     "sec": "기간",
+     "hint": "비우면 지금"
+    }
+   ],
+   "ready": true
+  },
+  {
+   "id": "typhoon",
+   "name": "태풍 예상경로보고",
+   "group": "풍수해",
+   "job": "typhoon",
+   "desc": "태풍 표 · 진로도(감시 · 경계 · 비상구역 선) · 이름 뜻 · 예상진로 비교(기상청)",
+   "opts": [
+    {
+     "key": "tm",
+     "label": "기준 일시",
+     "kind": "datetime",
+     "default": "",
+     "sec": "기준",
+     "hint": "비우면 지금 — 그 시각 자료로 만든다"
+    },
+    {
+     "key": "title",
+     "label": "제목",
+     "kind": "text",
+     "default": "",
+     "sec": "제목",
+     "hint": "비우면 날짜로 — 예) 12. 25~26. 한파 대처상황 보고",
+     "max": 60
+    },
+    {
+     "key": "typ",
+     "label": "태풍 번호",
+     "kind": "int",
+     "default": "",
+     "sec": "태풍",
+     "hint": "비우면 진행 중인 태풍(없으면 올해 마지막)",
+     "min": 1,
+     "max": 60
+    }
+   ],
+   "ready": true
+  },
+  {
+   "id": "typhoon_meeting",
+   "name": "태풍 대비 상황판단회의",
+   "group": "풍수해",
+   "job": "typhoon_meeting",
+   "desc": "기상상황 · 태풍 표 · 진로도 · 우리 도 영향범위(구역 진입 시각) · 현재/향후",
+   "opts": [
+    {
+     "key": "tm",
+     "label": "기준 일시",
+     "kind": "datetime",
+     "default": "",
+     "sec": "기준",
+     "hint": "비우면 지금 — 그 시각 자료로 만든다"
+    },
+    {
+     "key": "title",
+     "label": "제목",
+     "kind": "text",
+     "default": "",
+     "sec": "제목",
+     "hint": "비우면 날짜로 — 예) 12. 25~26. 한파 대처상황 보고",
+     "max": 60
+    },
+    {
+     "key": "typ",
+     "label": "태풍 번호",
+     "kind": "int",
+     "default": "",
+     "sec": "태풍",
+     "hint": "비우면 진행 중인 태풍(없으면 올해 마지막)",
+     "min": 1,
+     "max": 60
+    }
+   ],
+   "ready": false,
+   "broken": "지금은 안 된다 — 고치는 중"
+  },
+  {
+   "id": "winter",
+   "name": "기상 전망 보고",
+   "group": "기후재난",
+   "job": "winter",
+   "desc": "통보문 종합 · 특보 · 그림 셋 · 현재기온 + 이틀 최저/최고",
+   "opts": [
+    {
+     "key": "tm",
+     "label": "기준 일시",
+     "kind": "datetime",
+     "default": "",
+     "sec": "기준",
+     "hint": "비우면 지금 — 그 시각 자료로 만든다"
+    },
+    {
+     "key": "title",
+     "label": "제목",
+     "kind": "text",
+     "default": "",
+     "sec": "제목",
+     "hint": "비우면 날짜로 — 예) 12. 25~26. 한파 대처상황 보고",
+     "max": 60
+    }
+   ],
+   "ready": true
+  },
+  {
+   "id": "winter5",
+   "name": "상세 기상 전망 보고",
+   "group": "기후재난",
+   "job": "winter5",
+   "desc": "통보문 종합 · 특보 · 기온 분포도 · 닷새 최저/최고(단기 · 중기예보)",
+   "opts": [
+    {
+     "key": "tm",
+     "label": "기준 일시",
+     "kind": "datetime",
+     "default": "",
+     "sec": "기준",
+     "hint": "비우면 지금 — 그 시각 자료로 만든다"
+    },
+    {
+     "key": "title",
+     "label": "제목",
+     "kind": "text",
+     "default": "",
+     "sec": "제목",
+     "hint": "비우면 날짜로 — 예) 12. 25~26. 한파 대처상황 보고",
+     "max": 60
+    }
+   ],
+   "ready": true
+  },
+  {
+   "id": "cold",
+   "name": "한파 대처상황 보고",
+   "group": "기후재난",
+   "job": "cold",
+   "desc": "한파특보 표 · 예보 기온 범위 · 현재기온 + 내일 · 모레 최저 · 그림 셋",
+   "opts": [
+    {
+     "key": "tm",
+     "label": "기준 일시",
+     "kind": "datetime",
+     "default": "",
+     "sec": "기준",
+     "hint": "비우면 지금 — 그 시각 자료로 만든다"
+    },
+    {
+     "key": "title",
+     "label": "제목",
+     "kind": "text",
+     "default": "",
+     "sec": "제목",
+     "hint": "비우면 날짜로 — 예) 12. 25~26. 한파 대처상황 보고",
+     "max": 60
+    },
+    {
+     "key": "stage",
+     "label": "위기경보 칸",
+     "kind": "text",
+     "default": "",
+     "sec": "특보",
+     "hint": "예) 경계(초기대응단계) — 비우면 빈칸",
+     "max": 40
+    }
+   ],
+   "ready": true
+  },
+  {
+   "id": "snow",
+   "name": "대설 대처 상황 보고",
+   "group": "기후재난",
+   "job": "snow",
+   "desc": "특보 · 현재기온 + 24시간 신적설 · 그림 셋 · 붙임 강수형태 분포도",
+   "opts": [
+    {
+     "key": "tm",
+     "label": "기준 일시",
+     "kind": "datetime",
+     "default": "",
+     "sec": "기준",
+     "hint": "비우면 지금 — 그 시각 자료로 만든다"
+    },
+    {
+     "key": "title",
+     "label": "제목",
+     "kind": "text",
+     "default": "",
+     "sec": "제목",
+     "hint": "비우면 날짜로 — 예) 12. 25~26. 한파 대처상황 보고",
+     "max": 60
+    }
+   ],
+   "ready": true
+  },
+  {
+   "id": "typhoon_brief",
+   "name": "태풍 4기관 브리핑",
+   "group": "기후재난",
+   "job": "",
+   "desc": "휴대폰으로 보는 4기관 예상진로 · 반경 · 경남 영향 시간(공개 링크) — 지금은 샘플받기만(가상 자료), 태풍이 오면 4기관 자료로",
+   "opts": [],
+   "ready": true,
+   "brief": "sample"
+  },
+  {
+   "id": "heat",
+   "name": "폭염 상황보고",
+   "group": "기후재난",
+   "job": "",
+   "desc": "준비 중 — 재난상황보고서 서버에 아직 없다",
+   "opts": [],
+   "ready": false
+  },
+  {
+   "id": "temp",
+   "name": "3일 기온표",
+   "group": "움짤",
+   "job": "temp",
+   "desc": "시군별 일 최고기온(11~3월은 최저) 3일 + 내일 예상 · 대표지점 외 AWS (그림) — 런처 특보이미지의 기온표",
+   "opts": [
+    {
+     "key": "tm",
+     "label": "기준 일시",
+     "kind": "datetime",
+     "default": "",
+     "sec": "기준",
+     "hint": "비우면 지금 — 그 시각 자료로 만든다"
+    },
+    {
+     "key": "extra_n",
+     "label": "대표지점 외 AWS",
+     "kind": "int",
+     "default": 6,
+     "sec": "목록",
+     "hint": "표 아래 몇 곳",
+     "min": 0,
+     "max": 20
+    }
+   ],
+   "ready": true
+  },
+  {
+   "id": "gif",
+   "name": "강수 예측 움짤",
+   "group": "움짤",
+   "job": "gif",
+   "desc": "앞으로 N시간 분포도 + 예측 표 (GIF) — 범위 · 시간은 런처 긴급보고서 설정",
+   "opts": [],
+   "ready": true
+  },
+  {
+   "id": "combo",
+   "name": "강수현황 종합",
+   "group": "움짤",
+   "job": "combo",
+   "desc": "지금까지 · 최근 1시간 · 앞으로 · 특보 — 휴대폰 화면 1~2장 (그림)",
+   "opts": [
+    {
+     "key": "pages",
+     "label": "장 수",
+     "kind": "choice",
+     "default": "",
+     "sec": "종합",
+     "hint": "",
+     "values": [
+      [
+       "",
+       "런처 설정대로"
+      ],
+      [
+       "1",
+       "1장"
+      ],
+      [
+       "2",
+       "2장"
+      ]
+     ]
+    },
+    {
+     "key": "theme",
+     "label": "바탕",
+     "kind": "choice",
+     "default": "",
+     "sec": "종합",
+     "hint": "",
+     "values": [
+      [
+       "",
+       "런처 설정대로"
+      ],
+      [
+       "light",
+       "밝게"
+      ],
+      [
+       "dark",
+       "어둡게"
+      ]
+     ]
+    }
+   ],
+   "ready": true
+  },
+  {
+   "id": "alert",
+   "name": "특보이미지",
+   "group": "움짤",
+   "job": "alert",
+   "desc": "특보 지도 모자이크 + 지역 목록 (그림) — 표기는 런처 특보이미지 설정",
+   "opts": [
+    {
+     "key": "wrn",
+     "label": "넣을 특보",
+     "kind": "multi",
+     "default": [],
+     "sec": "특보",
+     "hint": "비우면 런처 설정대로",
+     "values": [
+      [
+       "W",
+       "강풍"
+      ],
+      [
+       "R",
+       "호우"
+      ],
+      [
+       "C",
+       "한파"
+      ],
+      [
+       "D",
+       "건조"
+      ],
+      [
+       "O",
+       "해일"
+      ],
+      [
+       "N",
+       "지진해일"
+      ],
+      [
+       "V",
+       "풍랑"
+      ],
+      [
+       "T",
+       "태풍"
+      ],
+      [
+       "S",
+       "대설"
+      ],
+      [
+       "Y",
+       "황사"
+      ],
+      [
+       "H",
+       "폭염"
+      ],
+      [
+       "F",
+       "안개"
+      ],
+      [
+       "K",
+       "열대야"
+      ]
+     ]
+    }
+   ],
+   "ready": true
+  }
+ ]
+}

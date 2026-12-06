@@ -1,0 +1,36 @@
+[package]
+name = "gn-server"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls"] }
+futures-util = "0.3"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+anyhow = "1"
+base64 = "0.22"
+# 특보 원자료 euc-kr 쓰기 · 기상청 오류 표지 읽기(raw/euc.rs · 수집기 text.rs — 수집기와 같은 상자 · 판, 새 상자 없음)
+encoding_rs = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+flate2 = "1"
+form_urlencoded = "1"
+getrandom = "0.2"
+# 운영 수집 고리(runner.rs, GN_COLLECT_ALL=1 — 꺼짐이 기본) — 수집기는 gn-collect 라이브러리 그대로
+gn-collect = { path = "../collect" }
+# 현장 사진 올리기(reply/photo.rs) — JPEG 풀기(zune-jpeg, 엄격 모드) · 줄이기와 다시 쓰기(image). 사진 스위치(GN_REPLY_PHOTO=1) 뒤
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+zune-core = "0.5"
+zune-jpeg = "0.5"
+# 산사태위험도 그림 풀기 · 칸 그림 쓰기(수집기 gn-collect 와 같은 상자 · 판)
+png = "0.18"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = "1"
+serde_json = "1"
+# 상황판단 대피기준 읽기(파이썬 정규식 — 이미 tracing-subscriber 가 쓰는 상자, 새 상자 없음)
+regex-automata = "0.4"
+sha2 = "0.10"
+tower-http = { version = "0.6", features = ["compression-gzip"] }

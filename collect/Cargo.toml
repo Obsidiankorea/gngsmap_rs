@@ -1,0 +1,26 @@
+[package]
+name = "gn-collect"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "경남 기상 대시보드 — 수집기(라이브러리는 서버 수집 고리가 쓴다, 바이너리는 손으로 한 번 돌리는 CLI)"
+publish = false
+
+[lib]
+name = "gn_collect"
+path = "src/lib.rs"
+
+[[bin]]
+name = "gn-collect"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+encoding_rs = "0.8"
+flate2 = "1"
+png = "0.18"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+rusqlite = { version = "0.37", features = ["bundled", "backup"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "macros", "time", "sync", "signal"] }

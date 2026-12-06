@@ -1,0 +1,192 @@
+"use strict";
+/* ── 눈 · 적설 — 기상청 적설관측(경남 55곳 남짓, /api/snow · 10분마다 수집) ──
+   레이어 '눈 · 적설': 강수량 파랑 면 위에 얹는다 — 지금 눈이 오는 읍면동(동네예보 실황 강수형태)은 초록 면 · 비/눈은 자홍 면(색은 범례 오른쪽 클릭으로 바꾼다, 이 브라우저에 기억) ·
+   눈 쌓인 지점은 점 + "❄ 9.7cm" 배지(산지는 ▲) · 지도 위쪽 가로 목록(쌓인 눈 많은 순, 시군 / 지점 / cm / 3시간 증가) · 목록이나 머리를 누르면 가운데 전체 표.
+   눈이 관측되거나 대설특보가 나면 저절로 켠다(끄면 이 창에서는 그대로 끔).
+   하위 '적설'(7 키): 비 색을 거의 지우고 시군을 쌓인 눈 깊이로 칠한다. 지점은 0cm 까지 다 — 서부경남은 눈만 오는 날이 있어 시군을 확대해 볼 때.
+   SNOW = { tm, active, alert: [시군], falling: [시군], pty: {시군: {snow, mix, rain: [읍면동]}}, stations: [{stn, name, sigun, lon, lat, ht, mt, sd, d3, d24, day}], siguns: {시군: {sd, d3, d24, stn}} }
+   ?snow=sample · 테스트(T)는 샘플(실제 관측 아님) */
+const SNOW_SAMPLE = {
+  tm: "샘플", sample: true, active: true, alert: ["거창"], falling: ["거창", "함양", "산청"],
+  pty: { 거창: { snow: ["북상면", "위천면", "고제면", "주상면", "웅양면", "가북면", "거창읍", "마리면"], mix: ["남상면", "남하면", "신원면", "가조면"], rain: [] },
+         함양: { snow: ["서상면", "서하면", "안의면"], mix: ["함양읍", "수동면"], rain: [] }, 산청: { snow: [], mix: ["시천면", "삼장면"], rain: ["단성면"] } },
+  siguns: { 거창: { sd: 4.2, d3: 3.1, d24: 5.5, stn: "거창" }, 함양: { sd: 2.5, d3: 2.0, d24: 3.0, stn: "함양군" },
+            산청: { sd: 1.0, d3: 0, d24: 1.0, stn: "산청" }, 합천: { sd: 0.5, d3: 0.5, d24: 0.5, stn: "합천" } },
+  stations: [
+    { stn: "946", name: "북상", sigun: "거창", lon: 127.8183, lat: 35.7798, ht: 325, sd: 7.5, d3: 4.0, d24: 8.0 },
+    { stn: "284", name: "거창", sigun: "거창", lon: 127.9099, lat: 35.6674, ht: 228, sd: 4.2, d3: 3.1, d24: 5.5 },
+    { stn: "264", name: "함양군", sigun: "함양", lon: 127.7454, lat: 35.5114, ht: 152, sd: 2.5, d3: 2.0, d24: 3.0 },
+    { stn: "289", name: "산청", sigun: "산청", lon: 127.8791, lat: 35.4130, ht: 138, sd: 1.0, d3: 0, d24: 1.0 },
+    { stn: "285", name: "합천", sigun: "합천", lon: 128.1699, lat: 35.5650, ht: 33, sd: 0.5, d3: 0.5, d24: 0.5 },
+    { stn: "872", name: "지리산", sigun: "산청", lon: 127.7563, lat: 35.3191, ht: 865, mt: true, sd: 12.0, d3: 3.0, d24: 9.0 },
+    { stn: "192", name: "진주", sigun: "진주", lon: 128.0400, lat: 35.1638, ht: 30, sd: 0, d3: 0, d24: 0 },
+  ],
+};
+let SNOW = Q.get("snow") === "sample" || test ? SNOW_SAMPLE : null, SNOW_OFF = false;
+const snowOn = () => !!(SNOW && OV.has("snow") && !CASE);
+const snowOnly = () => snowOn() && OV.has("snowonly");
+/* 눈 색 — 파랑 강수 면과 안 헷갈리게 눈은 초록, 비/눈은 자홍이 기본. 범례 항목을 오른쪽 클릭해 바꾼다(이 브라우저에 기억) */
+const SNOW_DEF = { snow: "#3DDC84", mix: "#D56BFF" };
+let SNOW_C = { ...SNOW_DEF };
+try { Object.assign(SNOW_C, JSON.parse(localStorage.getItem("gn-snow-col") || "{}")); } catch {}
+const snowCss = () => { const r = document.documentElement.style; r.setProperty("--sn-snow", SNOW_C.snow); r.setProperty("--sn-mix", SNOW_C.mix); };
+snowCss();
+const snowTxt = v => (v >= 10 ? v.toFixed(0) : v.toFixed(1)).replace(/\.0$/, "");
+const SNOW_ST = [0.5, 1, 3, 5, 10, 20, 30];                       // 눈만 보기 시군 색 — cm(대설 기준 5 · 20 · 산지 30 을 끊는다)
+const SNOW_COL = ["#DCE9F8", "#B9D3F1", "#8DB6E6", "#5E93D6", "#3A6FC0", "#2A4FA0", "#5B3A9E"];
+const snowCol = v => { let c = null; SNOW_ST.forEach((t, i) => { if (v >= t) c = SNOW_COL[i]; }); return c; };
+
+async function loadSnow() {
+  if (SNOW?.sample || CASE || window.GN_SNAP) return;
+  try { SNOW = await getJson("/api/snow"); } catch { return; }
+  if (SNOW.active && !SNOW_OFF && !OV.has("snow")) OV.add("snow");   // 눈 · 대설특보 — 저절로 켠다(설정에는 남기지 않는다)
+  renderLayers(); drawSnow(); buildLegend(); glLate(); modeIcon();
+  if (CARDS && !CARDS.err) renderCards();
+}
+setInterval(loadSnow, 300e3);
+
+function drawSnow() {
+  const g = $("wsnow");
+  if (!g) return;
+  if (!snowOn() || !V || !V.s) { g.innerHTML = ""; return; }
+  const only = snowOnly(), sc = V.u / 3.3, gap = Math.max(6, 7 * sc), dim = sg => selOn() && !isSel(sg) ? " dim" : "";
+  const defs = "";
+  // 지금 눈이 오는 곳 — 읍면동 경계가 있으면 읍면동마다, 받는 동안은 시군째(눈이 하나라도 있으면 촘촘히)
+  const pty = SNOW.pty || {};
+  if (Object.keys(pty).length && !ETOPO && !drawSnow.w) drawSnow.w = ensureEmd().then(drawSnow);   // 한 번만 — 못 받으면 시군째로 남는다
+  const fallArea = Object.entries(pty).map(([sg, v]) => {
+    const kinds = [["snow", "snow"], ["mix", "mix"]].filter(([k]) => v[k]?.length);
+    if (!kinds.length) return "";
+    if (!ETOPO) { const ft = FEAT.find(f => f.properties.sigun === sg); return ft ? `<path class="sna ${kinds[0][1]}${dim(sg)}" d="${PATH(ft)}"/>` : ""; }
+    return kinds.map(([k, pat]) => ETOPO.objects.emd.geometries.filter(g => g.properties.sigun === sg && v[k].includes(g.properties.name))
+      .map(g => `<path class="sna ${pat}${dim(sg)}" d="${PATH(topojson.feature(ETOPO, g))}"/>`).join("")).join("");
+  }).join("");
+  const areas = Object.entries(SNOW.siguns || {}).map(([sg, s]) => {
+    const ft = FEAT.find(f => f.properties.sigun === sg);
+    if (!ft) return "";
+    const c = only && snowCol(s.sd || 0);
+    return c ? `<path class="snf${dim(sg)}" d="${PATH(ft)}" style="fill:${c}"/>` : "";
+  }).join("");
+  const r = Math.max(10, Math.min(16, V.u * 1.3)), fs = Math.max(12, Math.min(17, V.u * 2.0));
+  // 눈만 보기 · 시군을 골랐으면 0cm 지점도(어디서 재는지) — 아니면 쌓인 곳만
+  const pick = s => (s.sd > 0) || (only && s.sd === 0 && (!selOn() || isSel(s.sigun)));
+  const marks = (SNOW.stations || []).filter(pick).sort((a, b) => (a.sd || 0) - (b.sd || 0)).map(s => {
+    const [cx, cy] = LCCF(s.lon, s.lat), x = V.toX(cx), y = V.toY(cy), zero = !(s.sd > 0), rr = zero ? r * 0.4 : r * 0.42;
+    const lab = zero ? (selOn() && isSel(s.sigun) ? `${s.name} 0` : "") : `${s.mt ? "▲" : "❄"} ${snowTxt(s.sd)}cm`;
+    const w = lab.length * fs * 0.6 + 10, by = y - rr - fs * 1.55;
+    return `<g class="snp${zero ? " z" : ""}${s.mt ? " mt" : ""}${dim(s.sigun)}" data-s="${escH(s.stn)}">
+      <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${rr.toFixed(1)}"/>
+      ${lab ? `<rect x="${(x - w / 2).toFixed(1)}" y="${by.toFixed(1)}" width="${w.toFixed(1)}" height="${(fs * 1.35).toFixed(1)}" rx="${(fs * 0.4).toFixed(1)}"/>
+      <text x="${x.toFixed(1)}" y="${(by + fs * 1.0).toFixed(1)}" text-anchor="middle" style="font-size:${fs.toFixed(1)}px">${escH(lab)}</text>` : ""}
+      <title>${escH(`${s.name}(${s.sigun}${s.mt ? ` · 산지 ${Math.round(s.ht)}m` : ""}) 적설 ${s.sd == null ? "결측" : snowTxt(s.sd) + "cm"}`
+        + (s.d3 > 0 ? ` · 3시간 동안 ${snowTxt(s.d3)}cm 쌓임` : "") + (s.d24 > 0 ? ` · 24시간 신적설 ${snowTxt(s.d24)}cm` : ""))}</title></g>`;
+  }).join("");
+  g.innerHTML = defs + areas + fallArea + marks;
+  snowList(); snowHl(SNOW_HL);
+}
+/* 범례 옆 — 빗금 뜻(눈만 보기면 깊이 색) · 적설 표(많이 쌓인 곳부터, 산지는 ▲) · 관측 시각 */
+function snowLegend() {
+  if (!snowOn()) return "";
+  return `<div class="snlg">
+    ${snowOnly() ? `<div class="snsc">${SNOW_ST.map((t, i) => `<span><b style="background:${SNOW_COL[i]}"></b>${t}</span>`).join("")}<span>cm 쌓인 눈</span></div>` : ""}
+    <div class="sw" data-sk="snow" title="오른쪽 클릭 — 색 바꾸기"><b class="snk"></b>눈</div>
+    <div class="sw" data-sk="mix" title="오른쪽 클릭 — 색 바꾸기"><b class="snk m"></b>눈/비</div></div>`;
+}
+/* 왼쪽 위 화면 단추(#mode) — 지금 오는 것(동네예보 실황 강수형태)을 한눈에.
+   비만 · 아무것도 없음 🌧️ · 눈만 🌨️ · 비와 눈이 함께(또는 비/눈) 🌧️ 에 ❄ 배지. 폭염 화면은 ☀️ */
+function snowNow() {
+  const p = (!CASE && SNOW?.pty) || {}, sg = k => Object.keys(p).filter(s => p[s][k]?.length);
+  const snow = [...new Set([...sg("snow"), ...sg("mix")])], rain = [...new Set([...sg("rain"), ...sg("mix")])];
+  return { snow, rain, kind: snow.length && rain.length ? "both" : snow.length ? "snow" : "rain" };
+}
+function modeIcon() {
+  const m = $("mode");
+  if (!m) return;
+  const n = HEAT ? null : snowNow(), k = n?.kind || "rain";
+  m.className = m.className.replace(/\bw-\w+/g, "").trim() + ` w-${HEAT ? (COLD ? "cold" : "heat") : k}`;
+  m.innerHTML = HEAT ? (COLD ? "❄️" : "☀️") : k === "snow" ? "🌨️" : k === "both" ? `🌧️<b class="mb" aria-hidden="true">❄</b>` : "🌧️";
+  const what = !n || k === "rain" ? "" : k === "snow" ? ` · 지금 눈(${n.snow.join(" · ")})` : ` · 지금 비와 눈(눈 ${n.snow.join(" · ")})`;
+  const cur = !HEAT ? "호우" : COLD ? "겨울" : "폭염", nxt = !HEAT ? "폭염" : COLD ? "호우" : "겨울";
+  m.title = `${cur} 화면${what} — 눌러서 ${nxt} 화면으로 (M)`;
+  m.setAttribute("aria-label", m.title);
+}
+/* 강수 누적 줄의 적설 칩 — 그 시군에 쌓인 눈(cm, 산지 뺀 최대). 비만 오는 시군은 없다 */
+function snowChip(sig) {
+  const s = snowOn() && SNOW.siguns?.[sig];
+  return s && s.sd > 0 ? `<em class="snc" title="${escH(`${sig} 적설 ${snowTxt(s.sd)}cm(${s.stn})${s.d3 > 0 ? ` · 3시간 동안 ${snowTxt(s.d3)}cm 쌓임` : ""}${s.d24 > 0 ? ` · 24시간 ${snowTxt(s.d24)}cm` : ""}`)}">❄${snowTxt(s.sd)}</em>` : "";
+}
+
+/* ── 쌓인 눈 목록(지도 위쪽 가로 줄) · 눌러서 가운데 전체 표 · 범례 색 고르기 ──
+   목록 칸 = 시군 / 지점 / 적설(cm) / 3시간 증가 — 세로 3줄이라 한 줄에 많이 들어간다. 쌓인 눈 많은 순. 스크롤 막대는 숨기고 휠 · 끌기로 민다. */
+let SNOW_HL = null;
+/* 목록 · 표 위의 마우스는 뒤의 지도로 새지 않게(눌러서 시군이 골라지거나 지도가 끌리는 것을 막는다) */
+const snowShield = el => { for (const t of ["pointerdown", "mousedown", "click", "dblclick", "wheel", "contextmenu", "touchstart"]) el.addEventListener(t, e => e.stopPropagation(), { passive: t !== "wheel" }); };
+function snowHl(stn) {
+  SNOW_HL = stn;
+  const g = $("wsnow");
+  if (g) g.querySelectorAll(".snp.hl").forEach(e => e.classList.remove("hl"));
+  if (stn && g) g.querySelector(`.snp[data-s="${CSS.escape(stn)}"]`)?.classList.add("hl");
+  document.querySelectorAll("#snowlist .sl.on").forEach(e => e.classList.remove("on"));
+  if (stn) document.querySelector(`#snowlist .sl[data-s="${CSS.escape(stn)}"]`)?.classList.add("on");
+}
+function snowList() {
+  let box = $("snowlist");
+  const st = snowOn() ? (SNOW.stations || []).filter(s => s.sd > 0).sort((a, b) => b.sd - a.sd || (b.d3 || 0) - (a.d3 || 0)) : [];
+  if (!st.length) { if (box) box.hidden = true; return; }
+  if (!box) {
+    box = document.createElement("div"); box.id = "snowlist"; $("stage").appendChild(box); snowShield(box);
+    box.addEventListener("wheel", ev => { const r = box.querySelector(".lr"); if (r && Math.abs(ev.deltaY) > Math.abs(ev.deltaX)) { r.scrollLeft += ev.deltaY; ev.preventDefault(); } }, { passive: false });
+    let dn = null;
+    box.addEventListener("pointerdown", ev => { const r = ev.target.closest(".lr"); if (r) dn = { x: ev.clientX, l: r.scrollLeft, r, m: false }; });
+    addEventListener("pointermove", ev => { if (dn) { const d = ev.clientX - dn.x; if (Math.abs(d) > 4) dn.m = true; dn.r.scrollLeft = dn.l - d; } });
+    addEventListener("pointerup", () => { if (dn?.m) { const k = dn; box.dataset.drag = "1"; setTimeout(() => { delete box.dataset.drag; }, 0); dn = null; } else dn = null; });
+    box.addEventListener("click", ev => { const b = ev.target.closest(".sl"); if (b && !box.dataset.drag) snowTable(b.dataset.s); else if (ev.target.closest(".lh")) snowTable(); });
+    box.addEventListener("mouseover", ev => { const b = ev.target.closest(".sl"); if (b) snowHl(b.dataset.s); });
+    box.addEventListener("mouseleave", () => snowHl(null));
+  }
+  const keep = box.querySelector(".lr")?.scrollLeft || 0;
+  box.hidden = false;
+  box.innerHTML = `<div class="lh" title="눌러서 전체 표 보기">❄ 쌓인 눈 <b>${st.length}</b>곳<small>${SNOW.sample ? "샘플" : /^\d{12}$/.test(SNOW.tm || "") ? `${SNOW.tm.slice(8, 10)}:${SNOW.tm.slice(10)} 관측` : ""} · 눌러서 전체 표</small></div>
+    <div class="lr">${st.map(s => `<button type="button" class="sl${(s.d24 || 0) >= 5 ? " big" : ""}" data-s="${escH(s.stn)}"><small>${escH(s.sigun)}</small><b>${escH(s.name)}</b><i>${snowTxt(s.sd)}<u>cm</u></i><em>${s.d3 > 0 ? "+" + snowTxt(s.d3) : "&nbsp;"}</em></button>`).join("")}</div>`;
+  box.querySelector(".lr").scrollLeft = keep;
+}
+/* 가운데 전체 표 — 모든 지점(쌓인 눈 많은 순, 0cm 는 뒤에). 바깥 · Esc 로 닫는다 */
+function snowTable(pick) {
+  let w = $("sntbl");
+  if (!SNOW) return;
+  if (!w) {
+    w = document.createElement("div"); w.id = "sntbl"; w.hidden = true; $("stage").appendChild(w); snowShield(w);
+    w.addEventListener("click", ev => { if (ev.target === w || ev.target.closest(".x")) snowTable(false); });
+    addEventListener("keydown", ev => { if (ev.key === "Escape" && !w.hidden) { snowTable(false); ev.stopPropagation(); } }, true);
+  }
+  if (pick === false) { w.hidden = true; return; }
+  const all = [...(SNOW.stations || [])].sort((a, b) => (b.sd || 0) - (a.sd || 0) || (b.d24 || 0) - (a.d24 || 0) || a.sigun.localeCompare(b.sigun, "ko") || a.name.localeCompare(b.name, "ko"));
+  const tm = /^\d{12}$/.test(SNOW.tm || "") ? `${SNOW.tm.slice(4, 6)}.${SNOW.tm.slice(6, 8)} ${SNOW.tm.slice(8, 10)}:${SNOW.tm.slice(10)} 관측` : "";
+  const cell = (v, plus) => v > 0 ? (plus ? "+" : "") + snowTxt(v) : "—";
+  w.innerHTML = `<div class="pn" role="dialog" aria-label="적설 전체 표"><div class="hd"><b>적설 전체 표</b><span>${SNOW.sample ? "샘플 — 실제 관측이 아님" : escH(tm)} · 단위 cm</span>
+      ${SNOW.alert?.length ? `<em>대설특보 ${escH(SNOW.alert.join(" · "))}</em>` : ""}<button type="button" class="x" aria-label="닫기">✕</button></div>
+    <div class="tb"><table><thead><tr><th>시군</th><th>지점</th><th>해발</th><th>지금 쌓인</th><th>3시간</th><th>24시간</th><th>오늘</th></tr></thead><tbody>
+    ${all.map(s => `<tr data-s="${escH(s.stn)}" class="${s.sd > 0 ? "" : "z"}${(s.d24 || 0) >= 5 ? " ov" : ""}${pick === s.stn ? " sel" : ""}"><td>${escH(s.sigun)}</td><td>${s.mt ? "▲ " : ""}${escH(s.name)}</td><td>${s.ht != null ? Math.round(s.ht) + "m" : "—"}</td><td>${s.sd == null ? "결측" : s.sd > 0 ? snowTxt(s.sd) : "0"}</td><td>${cell(s.d3, 1)}</td><td>${cell(s.d24)}</td><td>${cell(s.day)}</td></tr>`).join("")}
+    </tbody></table></div><div class="ft">▲ 산지(해발 ${MT_NOTE}m 이상) · 굵게 = 24시간 5cm 이상(대설주의보 기준) · 3시간·24시간·오늘은 새로 쌓인 양</div></div>`;
+  w.hidden = false;
+  w.querySelectorAll("tbody tr").forEach(tr => { tr.onmouseenter = () => snowHl(tr.dataset.s); });
+  w.querySelector(".tb")?.querySelector("tr.sel")?.scrollIntoView({ block: "center" });
+}
+const MT_NOTE = 500;
+/* 범례 항목 오른쪽 클릭 — 눈 · 비/눈 색 고르기(이 브라우저에 기억) */
+function snowColPop(ev) {
+  const k = ev.target.closest("[data-sk]")?.dataset.sk, pop = $("lg-pop");
+  if (!k) return;
+  const PRE = k === "snow" ? ["#3DDC84", "#E6E84A", "#FF9F43", "#FFFFFF", "#22D3EE"] : ["#D56BFF", "#FF7AB6", "#FFB84D", "#FFFFFF", "#A78BFA"];
+  pop.innerHTML = `<div class="g">${k === "snow" ? "눈" : "비와 눈"} 색</div><div class="snpal">${PRE.map(c => `<button type="button" class="${SNOW_C[k].toUpperCase() === c ? "on" : ""}" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join("")}
+    <input type="color" value="${SNOW_C[k]}" aria-label="직접 고르기"></div><button type="button" class="rs" data-c="${SNOW_DEF[k]}">기본값으로</button>`;
+  const rc = $("stage").getBoundingClientRect(), kk = V?.k || 1;
+  pop.hidden = false;
+  const pw = pop.offsetWidth * kk, ph = pop.offsetHeight * kk;
+  pop.style.left = Math.max(4, Math.min(ev.clientX - rc.left + 8, rc.width - pw - 8)) / kk + "px";
+  pop.style.top = Math.max(4, Math.min(ev.clientY - rc.top - ph / 2, rc.height - ph - 8)) / kk + "px";
+  void pop.offsetWidth; pop.classList.add("open");
+  const set = c => { SNOW_C[k] = c; try { localStorage.setItem("gn-snow-col", JSON.stringify(SNOW_C)); } catch {} snowCss(); };
+  pop.querySelectorAll("button[data-c]").forEach(b => b.onclick = e => { e.stopPropagation(); set(b.dataset.c); lgPop(null); });
+  pop.querySelector("input[type=color]").oninput = e => set(e.target.value);
+}

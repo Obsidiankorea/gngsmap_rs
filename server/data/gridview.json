@@ -1,0 +1,130 @@
+{
+ "_comment": "app/gridview.py 의 LAYERS · SETTING_DEFAULT 사본 — 시험(gridcalc.rs)이 원본 글자와 견준다",
+ "layers": [
+  {
+   "id": "obs15",
+   "label": "15분 강수량",
+   "short": "15분",
+   "group": "실측",
+   "grid": "hr",
+   "src": "기상청 고해상도 격자(500m)",
+   "stale_min": 30,
+   "x4": true
+  },
+  {
+   "id": "obs60",
+   "label": "60분 강수량",
+   "short": "60분",
+   "group": "실측",
+   "grid": "hr",
+   "src": "기상청 고해상도 격자(500m)",
+   "stale_min": 30
+  },
+  {
+   "id": "obsday",
+   "label": "오늘 누적",
+   "short": "오늘",
+   "group": "실측",
+   "grid": "hr",
+   "src": "기상청 고해상도 격자(500m)",
+   "stale_min": 30
+  },
+  {
+   "id": "acc",
+   "label": "강수 누적",
+   "short": "누적",
+   "group": "실측",
+   "grid": "hr",
+   "src": "기상청 고해상도 격자(500m) · 매시 60분 합",
+   "stale_min": 90
+  },
+  {
+   "id": "aws",
+   "label": "AWS 누적",
+   "short": "AWS",
+   "group": "실측",
+   "grid": "hr",
+   "src": "AWS 관측소 값만으로 메운 면(IDW, 가까운 8곳) · 정시 강수량 합",
+   "stale_min": 90
+  },
+  {
+   "id": "aws60",
+   "label": "AWS 1시간 강수량",
+   "short": "AWS 1시간",
+   "group": "실측",
+   "grid": "hr",
+   "src": "AWS 관측소 값만으로 메운 면(IDW, 가까운 8곳) · 정시 1시간 강수량",
+   "stale_min": 90
+  },
+  {
+   "id": "odam",
+   "label": "실황 1시간(5km)",
+   "short": "실황 5km",
+   "group": "실측",
+   "grid": "dfs",
+   "src": "기상청 동네예보 실황 RN1(5km)",
+   "stale_min": 30
+  },
+  {
+   "id": "vsrt",
+   "label": "초단기 예측",
+   "short": "초단기",
+   "group": "예측",
+   "grid": "dfs",
+   "src": "기상청 초단기예보 RN1(5km)",
+   "stale_min": 30
+  },
+  {
+   "id": "shrt_today",
+   "label": "오늘 더 올 비",
+   "short": "오늘 더 올 비",
+   "group": "예측",
+   "grid": "dfs",
+   "src": "기상청 단기예보 PCP(5km)"
+  },
+  {
+   "id": "shrt_tomorrow",
+   "label": "내일 올 비",
+   "short": "내일 올 비",
+   "group": "예측",
+   "grid": "dfs",
+   "src": "기상청 단기예보 PCP(5km)"
+  }
+ ],
+ "setting_default": {
+  "layer": "obs60",
+  "x4": false,
+  "vsrt_n": 1,
+  "flow_step": 10,
+  "flow_hours": 6,
+  "play_ms": 1200,
+  "tl_on": false,
+  "panel": "cards",
+  "tl_stat": "max",
+  "acc_hours": 12,
+  "acc_from": "hours",
+  "acc_date": "",
+  "acc_basis": "aws",
+  "sel_zoom": true,
+  "acc_fc": true,
+  "acc_h1": true,
+  "pal": "blue",
+  "acc_per": 1,
+  "acc_full": false,
+  "aws_live": false,
+  "acc_qpf": false,
+  "qpf_ms": 600,
+  "acc_hdr_pin": true,
+  "acc_tone": false,
+  "sea_grid": "dim",
+  "al_pre": true,
+  "aws_off": [],
+  "gn_off": false,
+  "acc_scale": 0,
+  "sea_rot": 0,
+  "sea_per": 1,
+  "sea_w": "fc",
+  "shows": [],
+  "overlays": []
+ }
+}

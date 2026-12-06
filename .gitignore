@@ -1,0 +1,8 @@
+# 빌드
+/target
+
+# 비밀 — 절대 커밋하지 않는다(키는 언레이드의 $D/secret/final.env 에만)
+.env
+*.env
+api_keys.txt
+.claude/settings.local.json
