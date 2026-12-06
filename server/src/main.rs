@@ -465,11 +465,32 @@ fn router(state: AppState, writes: Option<Arc<write::Writes>>) -> Router {
         None => app,
     };
     // 파이썬 판 없이(GN_NO_PYTHON=1) — 모든 요청의 로그인 문을 가장 바깥에(nopy.rs)
-    if nopy::on() {
+    let app = if nopy::on() {
         app.layer(middleware::from_fn(nopy::gate))
     } else {
         app
+    };
+    // 모든 응답에 돌고 있는 판(`x-gn-version`) — 배포됐는지 바깥에서 볼 수 있게(로그인 없이 /login.html 머리만 봐도 된다)
+    app.layer(middleware::from_fn(version_header))
+}
+
+/// 응답 머리 `x-gn-version` — 이미지에 박힌 APP_VERSION(커밋 해시). 없으면 달지 않는다.
+async fn version_header(
+    req: axum::extract::Request,
+    next: middleware::Next,
+) -> axum::response::Response {
+    static VERSION: std::sync::OnceLock<Option<axum::http::HeaderValue>> =
+        std::sync::OnceLock::new();
+    let mut res = next.run(req).await;
+    let v = VERSION.get_or_init(|| {
+        std::env::var("APP_VERSION")
+            .ok()
+            .and_then(|v| axum::http::HeaderValue::from_str(v.trim()).ok())
+    });
+    if let Some(v) = v {
+        res.headers_mut().insert("x-gn-version", v.clone());
     }
+    res
 }
 
 #[cfg(test)]
