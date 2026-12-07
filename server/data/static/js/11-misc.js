@@ -114,12 +114,17 @@ async function loadQcfg() { try { QCFG_AHEAD = (await getJson("/api/settings")).
    설정은 서버에 둔다(벽면 화면 · 1분 수집기가 같이 본다). 켜면 매분을 곧바로 한 번 받아 기다리지 않게 한다 */
 async function setLive(on) {
   if (CASE || test) return;
+  const was = SET.aws_live;
   SET.aws_live = !!on;
   try {
-    await fetch("/api/settings/map", { method: "PUT", headers: { "Content-Type": "application/json" },
-                                       body: JSON.stringify({ aws_live: SET.aws_live }) });
-    if (on) await fetch("/api/refresh/minute", { method: "POST" });
-  } catch {}
+    const r = await fetch("/api/settings/map", { method: "PUT", headers: { "Content-Type": "application/json" },
+                                                 body: JSON.stringify({ aws_live: SET.aws_live }) });
+    if (!r.ok) {                       // 저장이 안 됐다 — 켠 것처럼 보이지 않게 되돌리고 까닭을 보인다
+      const j = await r.json().catch(() => ({}));
+      SET.aws_live = was;
+      toast(`실시간 설정을 저장하지 못했다 — ${r.status === 401 ? "로그인이 필요하다" : j.detail || r.status}`);
+    } else if (on) await fetch("/api/refresh/minute", { method: "POST" });
+  } catch (e) { SET.aws_live = was; toast(`실시간 설정을 저장하지 못했다 — ${e.message}`); }
   buildMenu(); paintHead();
   await refreshMeta();
   loadCards();
