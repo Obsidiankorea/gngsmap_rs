@@ -80,6 +80,7 @@ run_final() {
     -e GN_UPSTREAM=http://127.0.0.1:9 \
     -e GN_NO_PYTHON=1 -e GN_WRITE=1 -e GN_AI_WIKI=1 \
     -e GN_COLLECT_ALL=1 -e GN_COLLECT_LIVE=1 -e GN_COLLECT_KMA_BASE=https://apihub-pub.kma.go.kr \
+    -e GN_COLLECT_NURI_BASE=https://www.weather.go.kr \
     -e GN_KMA_PASS=1 -e GN_KMA_PASS_LIVE=1 -e GN_KMA_PASS_URL=https://apihub-pub.kma.go.kr \
     -e GN_TIDE=1 -e GN_TIDE_LIVE=1 -e GN_TIDE_URL=https://apis.data.go.kr/1192136/surveyTideLevel/GetSurveyTideLevelApiService \
     -e GN_RIVER=1 -e GN_RIVER_LIVE=1 -e GN_RIVER_URL=https://api.hrfco.go.kr -e GN_RIVER_CUTOVER=1 \
