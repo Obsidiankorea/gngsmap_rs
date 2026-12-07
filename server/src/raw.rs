@@ -74,7 +74,7 @@ pub(crate) async fn admitted(app: &AppState, headers: &HeaderMap) -> bool {
 }
 
 /// `admitted` 의 몸 — `mine` = Rust 의 기계 열쇠(시험이 넣는다).
-async fn admit(app: &AppState, headers: &HeaderMap, mine: Option<&str>) -> bool {
+pub(crate) async fn admit(app: &AppState, headers: &HeaderMap, mine: Option<&str>) -> bool {
     let Some(db) = app.db.clone() else {
         return false;
     };

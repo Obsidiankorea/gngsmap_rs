@@ -560,6 +560,11 @@ struct Live {
 
 /// 예측 곡선 — (ymdhm, 예측)
 type Curve = Vec<(String, Option<Num>)>;
+/// 예측 곡선 사본 — (받은 날, 지점마다 곡선)
+type View = (NaiveDate, Vec<(&'static str, Curve)>);
+/// 시험이 넣는 곡선 — (지점, (ymdhm, cm))
+#[cfg(test)]
+pub(crate) type SeedCurves = Vec<(&'static str, Vec<(String, Option<f64>)>)>;
 
 /// 파이썬 판 `_PRED` — 하루 한 번
 #[derive(Default)]
@@ -582,7 +587,12 @@ pub struct Tide {
     /// 한 번에 하나(파이썬 판 `_locks["tide"]`) — 예측 기억도 여기
     run: tokio::sync::Mutex<Pred>,
     live: Mutex<Live>,
+    /// 앞날 예측 곡선의 사본(예측 기억 `run` 은 수집 동안 잠겨 있다) — 보고서 서버용 `/api/report-data/tide`
+    view: Mutex<Option<View>>,
 }
+
+/// 보고서 서버용 예측 곡선 — 지점 이름 · 받은 날 · (YYYYMMDDHHMM, cm)
+pub type CurveView = (&'static str, NaiveDate, Vec<(String, Option<f64>)>);
 
 fn bad_secret(v: &str) -> bool {
     v.chars().any(|c| c.is_control() || c.is_whitespace())
@@ -658,7 +668,41 @@ impl Tide {
                 rows: Vec::new(),
                 spring: Val::Null,
             }),
+            view: Mutex::new(None),
         })))
+    }
+
+    /// 예측 곡선 사본을 바꾼다(수집)
+    fn set_view(&self, day: NaiveDate, pts: Vec<(&'static str, Curve)>) {
+        *self.view.lock().unwrap_or_else(PoisonError::into_inner) = Some((day, pts));
+    }
+
+    /// 시험 — 가짜 예측 곡선
+    #[cfg(test)]
+    pub(crate) fn seed_view(&self, day: NaiveDate, pts: SeedCurves) {
+        let pts = pts
+            .into_iter()
+            .map(|(c, v)| (c, v.into_iter().map(|(t, n)| (t, n.map(Num::F))).collect()))
+            .collect();
+        self.set_view(day, pts);
+    }
+
+    /// 지점 코드의 앞날 예측(어제 ~ 8일 뒤, 10분) — 아직 못 받았거나 모르는 지점이면 None
+    pub fn curve(&self, code: &str) -> Option<CurveView> {
+        let st = STATIONS.iter().find(|s| s.code == code)?;
+        let v = self.view.lock().unwrap_or_else(PoisonError::into_inner);
+        let (day, pts) = v.as_ref()?;
+        let (_, c) = pts.iter().find(|(c, _)| *c == code)?;
+        Some((
+            st.name,
+            *day,
+            c.iter().map(|(t, n)| (t.clone(), n.map(Num::f))).collect(),
+        ))
+    }
+
+    /// 지점 코드들(내는 차례)
+    pub fn codes() -> impl Iterator<Item = (&'static str, &'static str)> {
+        STATIONS.iter().map(|s| (s.code, s.name))
     }
 
     /// 수집 한 번의 연결 — 파이썬 판은 `async with httpx.AsyncClient(...)` 를 수집마다 새로 연다(연결을 다음 수집에 다시 쓰지 않는다).
@@ -741,7 +785,10 @@ impl Tide {
         };
         if pred.day != Some(today) {
             match self.daily(&cli, today).await {
-                Ok(p) => *pred = p,
+                Ok(p) => {
+                    self.set_view(today, p.pts.clone());
+                    *pred = p;
+                }
                 Err(e) => errs.push(format!("예측: {}", head(&self.mask(&e), 100))),
             }
         }

@@ -56,6 +56,7 @@ mod rain;
 mod raw;
 mod regions;
 mod reply;
+mod reportdata;
 mod reports;
 mod river;
 mod runner;
@@ -383,6 +384,20 @@ fn router(state: AppState, writes: Option<Arc<write::Writes>>) -> Router {
         // 보고서 서버가 기상청 대신 읽는 원자료 — raw.rs(기계 열쇠는 파이썬 판에 물어 증명될 때만)
         .route("/api/alerts/raw", any(raw::alerts_raw).layer(gzip.clone()))
         .route("/api/kma/raw", any(raw::kma_raw).layer(gzip.clone()))
+        // 보고서 서버용 읽기(파이썬 판에 없던 새 경로 — reportdata.rs, docs/REPORT-DATA.md)
+        .route(
+            "/api/report-data/aws-hourly",
+            any(reportdata::aws_hourly).layer(gzip.clone()),
+        )
+        .route(
+            "/api/report-data/tide",
+            any(reportdata::tide).layer(gzip.clone()),
+        )
+        .route(
+            "/api/report-data/nuri",
+            any(reportdata::nuri).layer(gzip.clone()),
+        )
+        .route("/api/report-data/nuri/img", any(reportdata::nuri_img))
         .route("/", any(pages::root))
         .route("/index.html", any(pages::root))
         // 화면 파일 — 유효한 접속 · OPEN 일 때만 Rust, 나머지는 fallback 처럼 파이썬 판(screens.rs)
