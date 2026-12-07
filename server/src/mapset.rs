@@ -439,6 +439,9 @@ pub fn put(con: &Connection, body: &Dict, now: NaiveDateTime) -> rusqlite::Resul
             Some(PyVal::Dict(d)) => d,
             _ => return Ok(None),
         },
+        // 저장된 줄이 아직 없다(처음 쓰는 DB) — 파이썬 판 없이는 기본값(VIEW.0)에서 시작해 그 줄을 만든다.
+        // 못 넘기는 요청이 '이 요청은 Rust 판이 답하지 못했다'(실시간 · 층 고르기 단추가 안 눌림)로 끝나던 것
+        Some(Stored::Missing) if crate::nopy::on() => Dict::new(),
         _ => return Ok(None),
     };
     if VIEW.0.is_empty() || VIEW.1.is_empty() {

@@ -121,3 +121,15 @@ fn tables_have_expected_size() {
     assert!(!CHOICES.is_empty() && !SHOW_T.is_empty() && !OVERLAYS.is_empty());
     let _ = tuple_texts(&SHOW_T);
 }
+
+#[test]
+fn missing_row_starts_from_defaults_without_python() {
+    // 파이썬 판 없이(GN_NO_PYTHON) — 저장된 map 줄이 없어도 넘기지 않고 기본값에서 시작한다
+    let con = Connection::open_in_memory().unwrap();
+    con.execute_batch("CREATE TABLE setting(key TEXT PRIMARY KEY, value TEXT)")
+        .unwrap();
+    let now = NaiveDateTime::parse_from_str("2026-12-07 20:00:00", "%Y-%m-%d %H:%M:%S").unwrap();
+    let body = vec![("aws_live".to_owned(), PyVal::Bool(true))];
+    // nopy 가 꺼져 있으면(시험 기본) 예전처럼 넘긴다
+    assert!(put(&con, &body, now).unwrap().is_none());
+}
