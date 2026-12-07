@@ -100,6 +100,20 @@ CREATE INDEX IF NOT EXISTS idx_kma_raw_at ON kma_raw(at);
 -- 특보 원자료 채워 넣기(collectors/alerts.backfill_raw) — 1분마다 두기 전 시각을 10분 간격으로. 그 시각에만 답한다(사이 분은 기상청)
 CREATE TABLE IF NOT EXISTS alert_raw_bf (at TEXT PRIMARY KEY, body TEXT NOT NULL);
 
+-- 날씨누리(www.weather.go.kr) 그림(collect/src/nuri.rs) — 특보 · 예비특보 지도와 날씨해설(단기 전망) 그림.
+-- 날씨누리는 지금 것만 주므로 바뀔 때마다 한 장씩 쌓아 지난 시각도 낸다(/api/report-data/nuri). 7일 · 300장까지만 둔다.
+CREATE TABLE IF NOT EXISTS nuri_img (
+  name   TEXT PRIMARY KEY,              -- 파일 이름(KTKO50_…png · fax_wcmt_…png) — 날씨누리에서 바뀌지 않는다
+  kind   TEXT NOT NULL,                 -- 'warn'(특보) · 'pre'(예비특보) · 'cmt'(날씨해설 단기 전망)
+  path   TEXT NOT NULL,                 -- 날씨누리 /w/repositary/image/ 아래 경로
+  alt    TEXT NOT NULL DEFAULT '',
+  issued TEXT NOT NULL DEFAULT '',      -- 파일 이름의 발표 시각 'YYYYMMDDHHMM'(못 읽으면 빈 글)
+  at     TEXT NOT NULL,                 -- 처음 받은 때 'YYYYMMDDHHMM'
+  ctype  TEXT NOT NULL,
+  body   BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_nuri_kind_at ON nuri_img(kind, at);
+
 -- 공지 · 요청 게시판(app/posts.py) — kind notice 공지(관리자) · request 요청(누구나). 지우지 않고 gone 으로 숨긴다
 CREATE TABLE IF NOT EXISTS post (
   id INTEGER PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',

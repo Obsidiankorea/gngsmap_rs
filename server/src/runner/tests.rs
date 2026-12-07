@@ -141,6 +141,28 @@ fn switch_off_by_default_and_strict_when_on() {
     std::fs::remove_dir_all(&d).ok();
 }
 
+/// 날씨누리 그림 수집기 — GN_COLLECT_NURI_BASE 가 없으면 꺼짐, 진짜 날씨누리는 GN_COLLECT_LIVE=1 과 글자 그대로일 때만
+#[test]
+fn nuri_collector_is_opt_in() {
+    let d = tmp("nuri");
+    let st = Some(d.as_path());
+    let c = conf(&env(&OK), no_file, st, true).unwrap().expect("켜짐");
+    assert!(c.nuri.is_none());
+    let mut v = OK.to_vec();
+    v.push(("GN_COLLECT_NURI_BASE", "http://127.0.0.1:8861"));
+    v.push(("GN_COLLECT_SKIP", "nuri"));
+    let c = conf(&env(&v), no_file, st, true).unwrap().expect("켜짐");
+    assert_eq!(c.nuri.as_ref().map(|n| n.live), Some(false));
+    assert_eq!(c.skip, ["nuri"]);
+    let mut v = OK.to_vec();
+    v.push(("GN_COLLECT_NURI_BASE", "https://www.weather.go.kr"));
+    assert!(
+        conf(&env(&v), no_file, st, true).is_err(),
+        "LIVE 없이 진짜 주소"
+    );
+    std::fs::remove_dir_all(&d).ok();
+}
+
 #[test]
 fn sees_python_scheduler_in_runtime_json() {
     let d = tmp("py");

@@ -20,6 +20,9 @@
 //! **파이썬 판 스케줄러가 돌지 않음**(`state/runtime.json` 이 90초 안이고 `collecting` 이 거짓이 아니면 거절, 최근 3분 안에 남의 수집 기록이 있으면 거절) ·
 //! 다른 gn-server 가 같은 state 를 잡고 있지 않음(`state/.gn-collect-all.lock` 잠금). 도는 동안 파이썬 판이 다시 나타나면 그동안 수집을 쉰다.
 //! 상태 파일 `state/gn-collect-all.json`(30초마다 · 실행마다 — 키는 쓰지 않는다).
+//!
+//! 보고서 서버용(파이썬 판에 없던 것, docs/REPORT-DATA.md): `GN_COLLECT_NURI_BASE` 가 있으면 날씨누리 그림 수집기 `nuri`
+//! (gn-collect `nuri` — 10분, 설정 `intervals` 밖)도 같은 고리 · 같은 쉬기 규칙으로 돈다. 없으면 돌지 않는다.
 
 use std::{
     cell::RefCell,
@@ -36,7 +39,9 @@ use std::{
 
 use anyhow::{Context, bail};
 use chrono::{Local, NaiveDateTime};
-use gn_collect::{Ctx, dispatch, guard, kma::Kma, maint, maintdaily, record_failure, store::Store};
+use gn_collect::{
+    Ctx, dispatch, guard, kma::Kma, maint, maintdaily, nuri, record_failure, store::Store,
+};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 use tokio::{
@@ -85,6 +90,8 @@ pub struct Conf {
     pub kma: guard::Config,
     /// 고리에서 뺄 것(수집기 이름 · `maint`) — 파이썬 판 SKIP_COLLECT 처럼(수동 조회 · rain 채우기는 끈 것도 돈다)
     pub skip: Vec<&'static str>,
+    /// 날씨누리 그림(`GN_COLLECT_NURI_BASE`) — 없으면 그 수집기는 돌지 않는다
+    pub nuri: Option<nuri::Conf>,
 }
 
 /// `GN_COLLECT_ALL=1` 이 아니면 Ok(None). 켰는데 조건이 모자라면 Err(뜨지 않는다). 키 파일은 `GN_COLLECT_KMA_KEY_FILE` 하나만 읽는다.
@@ -127,12 +134,12 @@ pub fn conf(
     {
         let Some(k) = KINDS
             .iter()
-            .chain(["maint"].iter())
+            .chain(["maint", nuri::KIND].iter())
             .find(|k| **k == n)
             .copied()
         else {
             bail!(
-                "GN_COLLECT_SKIP 에 모르는 이름: {n} — {} · maint",
+                "GN_COLLECT_SKIP 에 모르는 이름: {n} — {} · maint · nuri",
                 KINDS.join(",")
             );
         };
@@ -140,7 +147,8 @@ pub fn conf(
             skip.push(k);
         }
     }
-    Ok(Some(Conf { kma, skip }))
+    let nuri = nuri::config(get).map_err(|why| anyhow::anyhow!("GN_COLLECT_ALL=1 거절: {why}"))?;
+    Ok(Some(Conf { kma, skip, nuri }))
 }
 
 fn now_secs() -> f64 {
@@ -427,6 +435,7 @@ struct Core {
     db: Db,
     st: Store,
     kma: Kma,
+    nuri: Option<nuri::Nuri>,
     conf: Conf,
     locks: [Mutex<()>; KINDS.len()],
     busy: Arc<[AtomicBool; KINDS.len()]>,
@@ -462,6 +471,20 @@ impl Core {
             now: Local::now().naive_local(),
         };
         let res = dispatch(kind, &cx).await;
+        self.note(kind, res)
+    }
+
+    /// 날씨누리 그림 한 번(켜졌을 때만) — run_one 과 같은 기록
+    async fn run_nuri(&self) -> Result<(), String> {
+        let Some(n) = &self.nuri else {
+            return Ok(());
+        };
+        let res = nuri::collect(n, &self.st, Local::now().naive_local()).await;
+        self.note(nuri::KIND, res)
+    }
+
+    /// 실패를 collect_log 에(이 컴퓨터 시계) · 상태 파일 수를 올린다
+    fn note(&self, kind: &'static str, res: Result<(), gn_collect::Fail>) -> Result<(), String> {
         let out = match &res {
             Ok(()) => Ok(()),
             Err(e) => {
@@ -612,6 +635,20 @@ async fn kind_loop(core: Rc<Core>, kind: &'static str, mut rx: watch::Receiver<I
     }
 }
 
+/// 날씨누리 그림 — 켤 때 한 번(받는 곳 local 일 때) · 그다음 10분마다. 설정 주기 밖이라 다시 걸기가 없다.
+async fn nuri_loop(core: Rc<Core>) {
+    let every = Duration::from_secs(nuri::EVERY_SECS);
+    core.stats.borrow_mut().entry(nuri::KIND).or_default().every = nuri::EVERY_SECS;
+    let mut next = Instant::now();
+    loop {
+        tokio::time::sleep_until(next).await;
+        if core.may_run(false) {
+            let _ = core.run_nuri().await;
+        }
+        next = next_tick(next, every, Instant::now());
+    }
+}
+
 async fn maint_loop(core: Rc<Core>) {
     let mut after = Local::now().naive_local();
     loop {
@@ -666,6 +703,10 @@ impl Runner {
     ) -> anyhow::Result<Arc<Self>> {
         let st = Store::open(&db.state).context("운영 DB 를 수집기로 못 연다")?;
         let kma = Kma::new(&conf.kma).context("기상청 HTTP 클라이언트")?;
+        let nuri = match &conf.nuri {
+            Some(c) => Some(nuri::Nuri::new(c).context("날씨누리 HTTP 클라이언트")?),
+            None => None,
+        };
         let busy: Arc<[AtomicBool; KINDS.len()]> =
             Arc::new(std::array::from_fn(|_| AtomicBool::new(false)));
         let (tx, rx) = mpsc::unbounded_channel();
@@ -673,6 +714,7 @@ impl Runner {
             db,
             st,
             kma,
+            nuri,
             conf,
             locks: std::array::from_fn(|_| Mutex::new(())),
             busy: busy.clone(),
@@ -738,6 +780,9 @@ async fn drive(core: Rc<Core>, mut rx: mpsc::UnboundedReceiver<Cmd>) {
         }
     }
     tokio::task::spawn_local(maint_loop(core.clone()));
+    if core.nuri.is_some() && !core.conf.skip.contains(&nuri::KIND) {
+        tokio::task::spawn_local(nuri_loop(core.clone()));
+    }
     core.write_status();
     let mut applied = iv;
     let mut tick = tokio::time::interval_at(Instant::now() + EVERY, EVERY);

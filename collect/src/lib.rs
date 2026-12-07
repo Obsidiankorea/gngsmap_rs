@@ -12,6 +12,7 @@ pub mod kma;
 pub mod maint;
 pub mod maintdaily;
 pub mod nc;
+pub mod nuri;
 pub mod prefetch;
 pub mod py;
 pub mod pyjson;
