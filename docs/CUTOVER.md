@@ -72,6 +72,7 @@ docker run -d --name gn-monitor-rs --restart always --memory 1g -p 8002:8002 \
   -e GN_ITS=1 -e GN_ITS_LIVE=1 -e GN_ITS_URL=https://openapi.its.go.kr:9443/disasterInfo -e GN_ITS_CUTOVER=1 \
   -e GN_SAFETY=1 -e GN_SAFETY_LIVE=1 -e GN_SAFETY_URL=https://www.safetydata.go.kr/V2/api/ -e GN_SAFETY_CUTOVER=1 \
   -e GN_GEOCODE=1 -e GN_GEOCODE_LIVE=1 -e GN_GEOCODE_URL=https://api.vworld.kr/req/address \
+  -e GN_VWORLD_TILE_LIVE=1 -e GN_VWORLD_TILE_URL=https://api.vworld.kr/req/wmts/1.0.0 \
   -e GN_REPORTS=1 -e GN_REPORTS_TICK=1 -e GN_REPORT_LIVE=1 -e GN_PUBLIC_URL=https://gisang.day \
   -e GN_TG_LIVE=1 -e GN_TG_API=https://api.telegram.org \
   -e GN_AIWATCH=1 \

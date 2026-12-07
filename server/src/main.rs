@@ -206,6 +206,17 @@ async fn serve() -> anyhow::Result<()> {
             "지구 좌표 스위치 꺼짐 — /api/geocode · /api/districts 는 파이썬 판으로 넘긴다"
         ),
     }
+    // 보고서 서버용 브이월드 타일(GN_VWORLD_TILE_URL) — 요청 때만 바깥을 부른다, 없으면(기본) 503
+    match reportdata::vworld::Vworld::new(&|k: &str| std::env::var(k).ok())? {
+        Some(v) => {
+            tracing::warn!(
+                live = v.live,
+                "브이월드 타일 길 켜짐(GN_VWORLD_TILE_URL) — /api/report-data/vworld-tile 이 요청 때 대시보드 키로 받는다"
+            );
+            let _ = reportdata::vworld::SWITCH.set(std::sync::Arc::new(v));
+        }
+        None => tracing::info!("브이월드 타일 길 꺼짐 — /api/report-data/vworld-tile 은 503"),
+    }
     // 하천 · ITS · 산사태 · 저수지(GN_RIVER · GN_ITS · GN_SAFETY) — 꺼져 있으면(기본) 아무것도 하지 않는다(live.rs)
     live::start(state.db.as_ref(), writes.is_some())?;
     // 침수흔적도(GN_SAFETY_FLOOD_KEY — 산사태 스위치와 같이) — 없으면(기본) 아무것도 하지 않는다(flood.rs)
@@ -398,6 +409,8 @@ fn router(state: AppState, writes: Option<Arc<write::Writes>>) -> Router {
             any(reportdata::nuri).layer(gzip.clone()),
         )
         .route("/api/report-data/nuri/img", any(reportdata::nuri_img))
+        .route("/api/report-data/slide-img", any(reportdata::slide_img))
+        .route("/api/report-data/vworld-tile", any(reportdata::vworld_tile))
         .route("/", any(pages::root))
         .route("/index.html", any(pages::root))
         // 화면 파일 — 유효한 접속 · OPEN 일 때만 Rust, 나머지는 fallback 처럼 파이썬 판(screens.rs)

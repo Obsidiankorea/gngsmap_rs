@@ -370,6 +370,11 @@ mod tests {
         gn_collect::guard::kma_config(&get, |p| std::fs::read_to_string(p), dir.clone())
             .expect("기상청 설정");
         // 보고서 서버용 날씨누리 그림 수집기(docs/REPORT-DATA.md) — 진짜 날씨누리로 켜진다
+        // 보고서 서버용 브이월드 타일(요청 때만, 키는 GN_GEOCODE_KEY) — 진짜 주소로 켜진다
+        let vw = crate::reportdata::vworld::Vworld::new(&get)
+            .expect("브이월드 타일 설정")
+            .expect("vworld-tile 켜짐");
+        assert!(vw.live);
         let nuri = gn_collect::nuri::config(&get)
             .expect("날씨누리 설정")
             .expect("nuri 켜짐");

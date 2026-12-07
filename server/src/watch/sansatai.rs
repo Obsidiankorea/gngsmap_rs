@@ -177,7 +177,7 @@ impl Sansatai {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn store(&self) -> PathBuf {
+    pub(crate) fn store(&self) -> PathBuf {
         self.db.state.join("cache").join("sansatai")
     }
 
@@ -655,7 +655,7 @@ impl Sansatai {
     }
 
     /// 가장 최근 분석 시각 — `anal or _LIVE risk.anal or _newest_grid()`
-    fn pick_anal(&self, anal: Option<String>) -> Option<String> {
+    pub(crate) fn pick_anal(&self, anal: Option<String>) -> Option<String> {
         anal.or_else(|| {
             self.st()
                 .risk

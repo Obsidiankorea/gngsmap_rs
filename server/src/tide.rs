@@ -700,6 +700,26 @@ impl Tide {
         ))
     }
 
+    /// 보고서 서버용 — 메모리 밖 날의 하루(10분) 실측 · 예측을 **요청 때 한 번** 받는다(저장하지 않는다).
+    /// (YYYYMMDDHHMM, 실측, 예측). Err 글은 키를 가린 것.
+    pub async fn fetch_day(
+        &self,
+        code: &str,
+        d: NaiveDate,
+    ) -> Result<Vec<(String, Option<f64>, Option<f64>)>, String> {
+        let cli = self
+            .client()
+            .map_err(|_| "HTTP 연결을 만들지 못했다".to_owned())?;
+        let got = self
+            .get(&cli, code, d, 10)
+            .await
+            .map_err(|e| head(&self.mask(&e), 200).to_owned())?;
+        Ok(got
+            .into_iter()
+            .map(|(t, o, p)| (t, o.map(Num::f), p.map(Num::f)))
+            .collect())
+    }
+
     /// 지점 코드들(내는 차례)
     pub fn codes() -> impl Iterator<Item = (&'static str, &'static str)> {
         STATIONS.iter().map(|s| (s.code, s.name))
