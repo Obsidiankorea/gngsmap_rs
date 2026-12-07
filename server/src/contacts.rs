@@ -260,7 +260,40 @@ pub(crate) fn csv_rows(file: &Path) -> Option<Vec<(String, Row)>> {
     Some(out)
 }
 
-/// 파이썬 판 reply.current_by_sigun — 지역ID → [{who, tel}](링크 페이지에서 등록한 지금 담당). 글 아닌 칸이면 None.
+/// `csv_rows` 의 까닭 있는 판 — 못 읽으면 한국어 까닭. `lenient`(파이썬 판 없이)면 `csv_rows` 가 넘기던 꼴(따옴표 든 칸 ·
+/// 빈 첫 줄)도 csv 규칙(따옴표 · 줄바꿈 든 칸)대로 다시 읽는다 — 같은 지역ID 는 처음 자리 · 마지막 줄.
+pub(crate) fn csv_rows_why(file: &Path, lenient: bool) -> Result<Vec<(String, Row)>, String> {
+    if let Some(rows) = csv_rows(file) {
+        return Ok(rows);
+    }
+    const NAME: &str = "연락처 파일(state/contacts.csv)";
+    match std::fs::metadata(file) {
+        Ok(m) if !m.is_file() => return Err(format!("{NAME}이 파일이 아니다")),
+        Err(e) => return Err(format!("{NAME}을 읽지 못했다 — {e}")),
+        Ok(_) => {}
+    }
+    let bytes = std::fs::read(file).map_err(|e| format!("{NAME}을 읽지 못했다 — {e}"))?;
+    if !lenient {
+        return Err(format!(
+            "{NAME}을 파이썬 판과 같게 읽는다고 장담할 수 없는 꼴이다"
+        ));
+    }
+    let rows = crate::reply::dict_csv_bytes(bytes)
+        .ok_or_else(|| format!("{NAME}이 UTF-8 csv 가 아니다(또는 NUL · 아주 긴 칸)"))?;
+    let mut out: Vec<(String, Row)> = Vec::new();
+    for row in rows {
+        let Some(rid) = truthy(&row, "지역ID").map(str::to_owned) else {
+            continue;
+        };
+        match out.iter_mut().find(|(r, _)| *r == rid) {
+            Some(slot) => slot.1 = row,
+            None => out.push((rid, row)),
+        }
+    }
+    Ok(out)
+}
+
+/// 파이썬 판 reply.current_by_sigun —지역ID → [{who, tel}](링크 페이지에서 등록한 지금 담당). 글 아닌 칸이면 None.
 fn live(con: &Connection, sigun_full: Option<&str>) -> anyhow::Result<Option<People>> {
     let mut st = con.prepare(
         "SELECT p.rid, p.rank, p.name, p.tel FROM duty_person p JOIN duty_link l ON l.rid = p.rid \

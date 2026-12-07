@@ -797,7 +797,7 @@ pub(crate) fn dict_csv_bytes(bytes: Vec<u8>) -> Option<Vec<Row>> {
     Some(out)
 }
 
-/// 파이썬 판 reply._districts() 중 시군 · 카드 — 위키 스위치가 꺼졌거나 다른 폴더면 None(넘김)
+/// 파이썬 판 reply._districts() 중 시군 · 카드 — 위키 스위치가 꺼졌거나 다른 폴더 · 못 읽는 표면 None(넘김)
 pub(super) fn districts(con: &Connection, state: &Path) -> rusqlite::Result<Option<Districts>> {
     let Some(w) = wiki::SWITCH.get() else {
         return Ok(None);
@@ -805,11 +805,28 @@ pub(super) fn districts(con: &Connection, state: &Path) -> rusqlite::Result<Opti
     if !Wiki::same_folder(con)? {
         return Ok(None);
     }
-    let Some(people) = contacts::csv_rows(&state.join("contacts.csv")) else {
-        return Ok(None);
-    };
-    let Some(src) = dict_csv(&w.root().join("data").join("인명피해 우려지역.csv")) else {
-        return Ok(None);
+    Ok(districts_from(state, w.root(), crate::nopy::on()).ok())
+}
+
+/// 위키 지구 표(위키 뿌리 아래 `data/` 에)
+pub(super) const WIKI_TABLE: &str = "인명피해 우려지역.csv";
+
+/// `districts` 의 파일 읽기 — 연락처 파일(state/contacts.csv) + 위키 지구 표(뒤가 이긴다). 못 읽으면 한국어 까닭.
+/// `lenient`(파이썬 판 없이)면 따옴표 든 연락처 파일도 csv 규칙대로 읽는다(`contacts::csv_rows_why`).
+pub(super) fn districts_from(
+    state: &Path,
+    wiki: &Path,
+    lenient: bool,
+) -> Result<Districts, String> {
+    let people = contacts::csv_rows_why(&state.join("contacts.csv"), lenient)?;
+    let table = wiki.join("data").join(WIKI_TABLE);
+    let Some(src) = dict_csv(&table) else {
+        return Err(match std::fs::read(&table) {
+            Err(e) => format!("위키 지구 표(data/{WIKI_TABLE})를 읽지 못했다 — {e}"),
+            Ok(_) => format!(
+                "위키 지구 표(data/{WIKI_TABLE})가 UTF-8 csv 가 아니다(또는 NUL · 아주 긴 칸)"
+            ),
+        });
     };
     let mut out = Districts::new();
     // 뒤(위키)가 이긴다
@@ -846,7 +863,7 @@ pub(super) fn districts(con: &Connection, state: &Path) -> rusqlite::Result<Opti
             },
         );
     }
-    Ok(Some(out))
+    Ok(out)
 }
 
 /// 지역ID → 시군(줄임) — 파이썬 판 `{rid: short.get(v[0], v[0])}`

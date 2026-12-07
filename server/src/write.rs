@@ -509,7 +509,8 @@ pub enum Args {
     Slide(Option<String>),
     /// 현장 링크 페이지 — reply._json 으로 읽은 본문
     Reply(crate::reply::post::Args),
-    ReplyAsk(crate::reply::ask::Args),
+    /// 못 읽었으면 그 까닭(파이썬 판이 있으면 반복 제한 전에 넘기고, 없으면 그 까닭으로 답한다)
+    ReplyAsk(crate::reply::ask::Req),
     /// `bool(body.get("on"))`
     AiAlert(bool),
 }
@@ -596,7 +597,11 @@ impl Args {
                     pw,
                 }
             }
-            Route::ReplyAsk => Self::ReplyAsk(crate::reply::ask::parse(&d, &parts.headers)?),
+            Route::ReplyAsk => Self::ReplyAsk(crate::reply::ask::parse(
+                &d,
+                &parts.headers,
+                crate::reply::ask::Env::now(),
+            )),
             // new 의 strip · isdigit 은 유니코드 — ASCII 밖이면 파이썬 판
             Route::ContactsPin => Self::ContactsPin {
                 old: s(&d, "old")?,
@@ -1143,12 +1148,18 @@ impl Writes {
         if matches!(args, Args::ContactsPin { .. }) && !crate::contacts::put_clear(&con)? {
             return Ok(None);
         }
-        // 회신 요청 — 넘길 것은 반복 제한을 세기 전에(넘긴 요청은 파이썬 판이 센다)
-        if let Args::ReplyAsk(a) = &args
-            && !crate::reply::ask::ready(a, &con, &self.db.state)?
-        {
-            return Ok(None);
-        }
+        // 회신 요청 — 넘길 것은 반복 제한을 세기 전에(넘긴 요청은 파이썬 판이 센다). 파이썬 판 없이는 까닭을 들고 간다
+        let ask_env = crate::reply::ask::Env::now();
+        let args = match args {
+            Args::ReplyAsk(r) => {
+                let r = crate::reply::ask::check(r, &con, &self.db.state, ask_env);
+                if r.is_err() && !ask_env.nopy {
+                    return Ok(None);
+                }
+                Args::ReplyAsk(r)
+            }
+            a => a,
+        };
         let ip = peer.ip().to_string();
         // need_login
         let who = match decide(
@@ -1175,8 +1186,14 @@ impl Writes {
         if let Args::Reply(a) = args {
             return Ok(crate::reply::post::run(a, &mut con, &self.db.state)?.map(Step::Done));
         }
-        if let Args::ReplyAsk(a) = args {
-            return Ok(crate::reply::ask::run(a, &mut con, &self.db.state, &who)?.map(Step::Done));
+        if let Args::ReplyAsk(r) = args {
+            let out =
+                r.and_then(|a| crate::reply::ask::run(a, &mut con, &self.db.state, &who, ask_env));
+            return Ok(match out {
+                Ok(o) => Some(Step::Done(o)),
+                Err(w) if ask_env.nopy => Some(Step::Done(w.out())),
+                Err(_) => None,
+            });
         }
         if route == Route::TideRefresh {
             return Ok(Some(Step::Tide));
