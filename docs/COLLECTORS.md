@@ -1,6 +1,6 @@
 ---
 title: 수집기 — 무엇을 · 얼마나 자주 · 기상청을 몇 번
-updated: 2026-12-06
+updated: 2026-12-07
 tags: [gn-monitor-rs, rust, 수집기, 기상청]
 ---
 
@@ -59,6 +59,7 @@ tags: [gn-monitor-rs, rust, 수집기, 기상청]
 | `prefetch` | 600초 | `typ01/url/sfc_aws_day.php` obs=ws_ins_max disp=0 help=0 | 2 | 288 | `kma_raw` · `collect_log` | 보고서 서버가 `/api/kma/raw` 로 가져간다 |
 | `bangjae` | 600초 | 기상청 아님(스방, 내부망) | — | — | `bangjae_rain` · `bangjae_hourly` · `collect_log` | 경남 AWS 꺼 두면 건너뛴다 |
 | `tide` | 600초 | 기상청 아님(공공데이터포털 `apis.data.go.kr/1192136/surveyTideLevel/GetSurveyTideLevelApiService`) | 오늘 6곳 × 1 + 그날 첫 실행에 앞날 예측 6곳 × 10일 + 대조기 30(시간 간격) | 864 + 90 = **954**(시간 초과면 그 요청만 한 번 더) | 메모리 `_LIVE` · `_PRED` 만(파일 · DB 안 씀 — 예외를 내지 않아 run_one 의 collect_log 도 안 생긴다) | 12-04 Rust 서버에 옮김 — 스위치 `GN_TIDE=1`, 아래 '조위' |
+| `nuri` | 600초(설정 `intervals` 밖) | 기상청 아님(날씨누리 `www.weather.go.kr` — `warning.do` · `special-report/list.do?stn=159&kind=cmt` · `repositary/image/…`) | 목록 2 + 바뀐 그림만(0~3) | ~290 + 수십 | `nuri_img`(7일 · 300장) · `collect_log` | 12-07 보고서 서버용 — `GN_COLLECT_NURI_BASE` 가 있을 때만, 읽기는 `/api/report-data/nuri` · [[REPORT-DATA]] |
 
 평시 기상청 하루 호출(파이썬 판 한 대): 특보 1,440 + 강수 ~200 + 매분 0~1,440 + 초단기 ~1,000 + qpf ~7,000 + 단기 ~480 + 격자 ~1,000 + 실황 ~300 + 적설 150~1,000 + prefetch 288 ≈ **1.2만~1.4만 회/일**, qpf 그림(장당 수백 KB)과 NetCDF 가 용량 대부분.
 
@@ -103,6 +104,7 @@ tags: [gn-monitor-rs, rust, 수집기, 기상청]
 | `forecast` | `forecast.rs` · `gridstore.rs` | 끝까지(격자 파일은 풀어서 같음) |
 | `short` | `shortfc.rs` | 끝까지 |
 | `prefetch` | `prefetch.rs` | 끝까지 |
+| `nuri`(파이썬 판에 없음 — 보고서 서버용) | `nuri.rs` | 새로 — 보고서 서버 `nuri_images.py` · `climate.py 해설그림` 과 같은 판단, [[REPORT-DATA]] |
 | `odam` | `gridrain.rs` | 끝까지(실황 RN1 5km + 같은 시각 관측소 매분 `stations_at`, 격자 파일은 풀어서 같음) |
 | `snow` | `snow.rs` | 끝까지 — 스냅숏 · 설정 `snow_stn` 글을 바이트로(dict 차례 · float repr · Infinity). 설정 `snow_stn` · 특보 스냅숏이 파이썬 판이 쓰는 모양이 아니거나(손으로 고친 것) 적설 글에 유니코드 숫자류가 있으면 `Unsupported` 로 멈춘다 |
 | `grid`(500m NetCDF) | `gridrain.rs` · `nc.rs` · `gridstore.rs` | 끝까지(격자 파일은 풀어서 같음, 정각 메움 · 누적 구간 설정 · 관측소 매분 · 3일/9일 지우기). NetCDF 는 좁은 HDF5 리더가 읽고, 모르는 꼴은 `Unsupported` — 아래 'grid — NetCDF 리더' |

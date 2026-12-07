@@ -16,6 +16,6 @@
   처방에 스위치를 더하면 `cutover::tests::final_recipe_switches_parse` 가 그 설정 읽기를 본다.
 - 시연(스냅숏) 서버는 없앴다(`/api/snaps` · `/snap/*` 는 410). 재현 사례(`?case=` · `/api/demo`)는 실황 기능이라 남는다(`server/data/cases`).
 - 문서: `docs/` — 옵시디언 스타일(앞머리 · `[[링크]]` · 콜아웃). 이관 기록은 [docs/PORTING.md](docs/PORTING.md) · [docs/PORTING-DONE.md](docs/PORTING-DONE.md),
-  수집기는 [docs/COLLECTORS.md](docs/COLLECTORS.md) · [docs/COLLECT-ALL.md](docs/COLLECT-ALL.md).
+  수집기는 [docs/COLLECTORS.md](docs/COLLECTORS.md) · [docs/COLLECT-ALL.md](docs/COLLECT-ALL.md), 보고서 서버에 내는 자료(계약)는 [docs/REPORT-DATA.md](docs/REPORT-DATA.md).
 - 코드 모양: `.claude/skills` — `idiomatic-rust` · `rust-errors` · `async-rust` · `rust-testing`(출처 rewrite-rs/skills, BSD-3 — `.claude/skills/LICENSE-rewrite-rs`).
 - 키 · 토큰은 커밋하지 않고 로그에 찍지 않는다(운영 키는 언레이드 `$D/secret/final.env` 에만). 키 파일을 읽지 않는다. 시험은 바깥 서비스를 부르지 않는다(loopback · 가짜 값).
