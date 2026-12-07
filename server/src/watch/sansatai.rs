@@ -1000,9 +1000,10 @@ pub async fn handle(
 }
 
 /// risk.png 쿼리 — FastAPI 가 같은 값으로 읽을 것이 분명한 꼴만(아니면 None → 파이썬 판이 422 등을 낸다)
+/// 그릴 등급은 `g=1,2,3`(낱낱이 고른 것) 또는 옛 `max=3`(1~3) — 둘 다 주면 애매해 받지 않는다.
 struct PngQ {
     anal: Option<String>,
-    max: u8,
+    keep: risk::GradeSet,
     scale: usize,
     res: usize,
     raw: bool,
@@ -1032,9 +1033,14 @@ fn png_query(q: Option<&str>) -> Option<PngQ> {
     if res != 100 && res != 500 {
         return None;
     }
+    let keep = match (query_one(q, "g")?, query_one(q, "max")?) {
+        (Some(_), Some(_)) => return None,
+        (Some(g), None) => risk::GradeSet::parse(&g)?,
+        (None, _) => risk::GradeSet::upto(small("max", 1, 5, 5)? as u8),
+    };
     Some(PngQ {
         anal,
-        max: small("max", 1, 5, 5)? as u8,
+        keep,
         scale: small("scale", 1, 8, 1)?,
         res,
         raw,
@@ -1105,7 +1111,7 @@ pub async fn risk_png(
         if !ok {
             return Ok(Some(live::respond(&Val::Float(f64::NAN))));
         }
-        let png = risk::cells_png(&cells, w, h, q.max, q.scale).map_err(anyhow::Error::msg)?;
+        let png = risk::cells_png(&cells, w, h, q.keep, q.scale).map_err(anyhow::Error::msg)?;
         let mut res = (cache, [(header::CONTENT_TYPE, "image/png")], png).into_response();
         if let Ok(v) = header::HeaderValue::from_str(&anal) {
             res.headers_mut().insert("x-anal", v);

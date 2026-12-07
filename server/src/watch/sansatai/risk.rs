@@ -246,16 +246,51 @@ pub fn sigun_area(sub: &[u8]) -> Vec<(String, [f64; 5])> {
     out
 }
 
+/// 그릴 등급(1~5) 모음 — 비트 g 가 켜지면 g 등급. 화면이 등급을 낱낱이 고른다(`g=1,3`), 옛 `max=3` 은 1~3.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GradeSet(u8);
+
+impl GradeSet {
+    #[cfg(test)]
+    pub const ALL: Self = Self(0b11_1110);
+
+    /// 1 ~ max 등급(옛 `max`)
+    pub fn upto(max: u8) -> Self {
+        Self((1..=max.min(5)).fold(0, |m, g| m | 1 << g))
+    }
+
+    pub fn has(self, g: u8) -> bool {
+        (1..=5).contains(&g) && self.0 & (1 << g) != 0
+    }
+
+    /// `g=1,2,3` — 쉼표로 가른 1~5 등급, 하나 이상 · 겹침 없음(빈 칸 · 공백 · 다른 글자 없이). 아니면 None.
+    pub fn parse(s: &str) -> Option<Self> {
+        let mut m = 0u8;
+        for part in s.split(',') {
+            let g = match part.as_bytes() {
+                [d @ b'1'..=b'5'] => d - b'0',
+                _ => return None,
+            };
+            if m & (1 << g) != 0 {
+                return None;
+            }
+            m |= 1 << g;
+        }
+        Some(Self(m))
+    }
+}
+
 /// 파이썬 판 cells_png — 칸 등급 → 투명 RGBA PNG(산림청 색), scale 배(nearest). 줄씩 눌러 쓴다(큰 scale 도 메모리를 다 잡지 않게).
+/// 고르지 않은 등급(`keep` 밖)은 투명.
 pub fn cells_png(
     cells: &[u8],
     w: usize,
     h: usize,
-    max_grade: u8,
+    keep: GradeSet,
     scale: usize,
 ) -> Result<Vec<u8>, String> {
     let rgba = |g: u8| -> [u8; 4] {
-        if g == 0 || g > max_grade {
+        if !keep.has(g) {
             return [0; 4];
         }
         RGB_GRADE

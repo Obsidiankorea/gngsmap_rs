@@ -87,7 +87,7 @@ fn build_risk_like_python() {
 #[test]
 fn cells_png_decodes_to_same_pixels() {
     let cells: Vec<u8> = (0..12).map(|i| (i % 6) as u8).collect();
-    let png = risk::cells_png(&cells, 4, 3, 3, 2).unwrap();
+    let png = risk::cells_png(&cells, 4, 3, risk::GradeSet::upto(3), 2).unwrap();
     let mut dec = png::Decoder::new(std::io::Cursor::new(&png))
         .read_info()
         .unwrap();
@@ -131,4 +131,53 @@ fn anal_and_indent_like_python() {
         t("2026-12-07 00:00:00")
     ));
     assert!(zones_due(None, t("2026-12-07 00:00:00")));
+}
+
+#[test]
+fn grade_filter_keeps_only_chosen() {
+    // 지어낸 칸 — 0 · 1 · 2 · 3 · 4 · 5 등급 한 줄
+    let cells: Vec<u8> = (0..6).collect();
+    let png = risk::cells_png(&cells, 6, 1, risk::GradeSet::parse("2,5").unwrap(), 1).unwrap();
+    let mut dec = png::Decoder::new(std::io::Cursor::new(&png))
+        .read_info()
+        .unwrap();
+    let mut buf = vec![0; dec.output_buffer_size().unwrap()];
+    dec.next_frame(&mut buf).unwrap();
+    let alpha: Vec<u8> = buf.chunks(4).map(|p| p[3]).collect();
+    assert_eq!(alpha, [0, 0, 255, 0, 0, 255]);
+    assert_eq!(&buf[8..12], [255, 201, 0, 255]);
+    assert_eq!(&buf[20..24], [0, 0, 255, 255]);
+}
+
+#[test]
+fn png_query_grades() {
+    let keep = |q: &str| png_query(Some(q)).map(|p| p.keep);
+    let g = |s: &str| risk::GradeSet::parse(s).unwrap();
+    // 없으면 전체(옛 기본 max=5), 옛 max 는 1~max
+    assert_eq!(png_query(None).map(|p| p.keep), Some(risk::GradeSet::ALL));
+    assert_eq!(keep("max=3"), Some(g("1,2,3")));
+    assert_eq!(keep("max=5&res=100"), Some(risk::GradeSet::ALL));
+    // g — 차례는 상관없다
+    assert_eq!(keep("g=3,1"), Some(g("1,3")));
+    assert_eq!(keep("anal=2026120718&g=4&res=100"), Some(g("4")));
+    assert_eq!(keep("g=1,2,3,4,5"), Some(risk::GradeSet::ALL));
+    assert!(g("1,3").has(3) && !g("1,3").has(2) && !g("1,3").has(0));
+    // 엄격히 — 빈 · 범위 밖 · 겹침 · 공백 · 다른 글자 · 끝 쉼표 · 둘 다 · 두 번
+    for bad in [
+        "g=",
+        "g=0",
+        "g=6",
+        "g=1,1",
+        "g=1,,2",
+        "g=1,",
+        "g=%201",
+        "g=a",
+        "g=12",
+        "g=1&max=3",
+        "g=1&g=2",
+        "max=0",
+        "max=6",
+    ] {
+        assert!(png_query(Some(bad)).is_none(), "{bad}");
+    }
 }
