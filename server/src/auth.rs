@@ -128,6 +128,28 @@ fn session(con: &Connection, tok: &str) -> rusqlite::Result<Option<User>> {
     }))
 }
 
+/// 기계 열쇠 — Rust 의 `GN_API_KEY`(환경변수, 앞뒤 빈칸 뗌). 비었거나 없으면 None(기계 열쇠로는 아무도 통과하지 않는다).
+/// 값은 로그 · 오류 글에 내지 않는다.
+pub(crate) fn machine_key() -> Option<String> {
+    std::env::var("GN_API_KEY")
+        .ok()
+        .map(|k| k.trim().to_owned())
+        .filter(|k| !k.is_empty())
+}
+
+/// 손님의 `X-GN-Key`(첫 것 — starlette 처럼)가 `mine` 과 맞나. `mine` 이 None 이면 늘 false.
+pub(crate) fn key_ok(headers: &HeaderMap, mine: Option<&str>) -> bool {
+    match (headers.get("x-gn-key"), mine) {
+        (Some(k), Some(m)) => same(k.as_bytes(), m.as_bytes()),
+        _ => false,
+    }
+}
+
+/// 일정 시간 견주기(`hmac.compare_digest` 처럼 — 길이는 드러난다)
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
 /// 켜진 계정의 기한 남은 접속이고 임시 비밀번호가 아니면 true — 읽기(GET) 중 관리자 전용이 아니고
 /// 답이 사용자에 따라 달라지지 않는 경로에만 쓴다(사용자가 필요하면 `user`).
 pub fn may_read(con: &Connection, headers: &HeaderMap) -> rusqlite::Result<bool> {
@@ -209,7 +231,7 @@ pub mod tests {
     use axum::http::{HeaderMap, HeaderValue, Method, header};
     use rusqlite::Connection;
 
-    use super::{Role, User, hash, hostname, may_read, user};
+    use super::{Role, User, hash, hostname, key_ok, may_read, same, user};
 
     /// 파이썬 판 db.SCHEMA 의 계정 · 접속 표(+ must_change · pending)와 계정 몇 개. 쿠키 값 = 아이디.
     pub fn accounts() -> Connection {
@@ -387,5 +409,23 @@ pub mod tests {
         ] {
             assert_eq!(hostname(h), want, "{h}");
         }
+    }
+
+    #[test]
+    fn machine_key_compare() {
+        assert!(same(b"abc", b"abc"));
+        assert!(!same(b"abc", b"abd"));
+        assert!(!same(b"abc", b"ab"));
+        let mut h = HeaderMap::new();
+        assert!(!key_ok(&h, Some("k1")), "열쇠 없음");
+        h.insert("x-gn-key", HeaderValue::from_static("k1"));
+        assert!(key_ok(&h, Some("k1")), "맞는 열쇠");
+        assert!(!key_ok(&h, Some("k2")), "틀린 열쇠");
+        assert!(
+            !key_ok(&h, None),
+            "GN_API_KEY 가 비면 기계 열쇠로는 통과하지 않는다"
+        );
+        h.insert("x-gn-key", HeaderValue::from_static(""));
+        assert!(!key_ok(&h, None), "빈 열쇠 · 빈 GN_API_KEY");
     }
 }

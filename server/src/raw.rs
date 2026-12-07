@@ -1,18 +1,18 @@
 //! 재난상황보고서 서버(jaenan)가 기상청 대신 부르는 세 경로 — `GET /api/alerts/raw` · `/api/kma/raw` · (스위치 뒤) `/api/kma/pass`.
 //!
-//! 보고서 서버는 이 셋을 **기계 열쇠**(`X-GN-Key`)로 부른다. 파이썬 판 `auth.decide` 는 그 열쇠를 자기 `GN_API_KEY`
-//! (환경변수, 없으면 키 파일)와 견준다 — Rust 는 키 파일을 읽지 않으므로 그 값을 모른다. 그래서 통과를 **증명할 수 있을 때만** 답한다(`admitted`):
+//! 보고서 서버는 이 셋을 **기계 열쇠**(`X-GN-Key`)로 부른다. 통과를 **증명할 수 있을 때만** Rust 가 답한다(`admitted`):
 //!
-//! 1. 받는 곳이 local(파이썬 판 `from_server` 가 다른 서버로 넘기지 않는다).
-//! 2. 유효한 접속 쿠키(`auth::may_read`) — 그러면 decide 는 열쇠가 맞든 틀리든 통과다(맞으면 MACHINE, 틀리면 쿠키로).
-//! 3. 쿠키로 증명이 안 되고 `X-GN-Key` 가 있으면 **파이썬 판에 같은 머리로 묻는다**(`machine`): 쿠키만 뺀 같은 머리글 ·
-//!    같은 손님 줄(X-Forwarded-For) · 같은 Host 로 `GET /api/kma/raw?path=` 를 보내, 처리기까지 닿은 404 `보관하지 않는 자료`
-//!    가 오면 통과다. decide 는 쿠키를 보기 **전에** 이 컴퓨터 · 계정 없음 · 기계 열쇠로 통과시키고, 이 경로들은 쿠키와 상관없는
-//!    갈래만 탄다 — 물은 답이 통과면 진짜 요청도 통과다(그 사이 열쇠를 바꾸는 몇 ms 만 남는다).
-//! 4. 나머지는 파이썬 판으로 넘긴다(401 · 403 · 이 컴퓨터 · 계정 없는 서버 등).
+//! 1. 받는 곳이 local(파이썬 판 `from_server` 가 다른 서버로 넘기지 않는다 — 파이썬 판 없이는 늘 local).
+//! 2. 유효한 접속 쿠키(`auth::may_read`) — 파이썬 판 decide 는 열쇠가 맞든 틀리든 통과다(맞으면 MACHINE, 틀리면 쿠키로).
+//!    파이썬 판 없이(`GN_NO_PYTHON=1`)는 문(`nopy::gate`)이 이미 통과시킨 손님(기계 열쇠 포함)도 여기서 참이다.
+//! 3. `X-GN-Key` 가 Rust 의 `GN_API_KEY`(환경변수)와 일정 시간 견주기로 맞다(`auth::key_ok` — 문과 같은 함수).
+//!    `GN_API_KEY` 가 비었거나 없으면 기계 열쇠로는 아무도 통과하지 않는다. 파이썬 판에 묻지 않는다(12-07 — 전에는
+//!    `proxy::probe` 로 파이썬 판에 물었다 — 파이썬 판이 꺼지면 물을 곳이 없다).
+//! 4. 나머지는 `proxy::send` — 파이썬 판이 있으면 그리로(401 · 403 · 이 컴퓨터 · 계정 없는 서버 등), 파이썬 판 없이는
+//!    문이 이미 401 · 403 을 냈으므로 여기까지 오지 않는다.
 //!
 //! 세 경로 모두 답이 사람에 따라 달라지지 않는다(처리기가 `request.state.user` 를 보지 않는다).
-//! 갈아타기(5단계) 때는 3 을 Rust 의 `GN_API_KEY`(환경변수) 견주기로 바꾼다 — PORTING.md '남은 일' 4.
+//! 두 판을 같이 돌릴 때는 두 판의 `GN_API_KEY` 가 같아야 한다(다르면 Rust 가 넘기고 파이썬 판이 판단한다 — 답은 같다).
 
 pub mod euc;
 pub mod pass;
@@ -55,8 +55,7 @@ const ALERT_RAW_KEYS: [&str; 10] = [
     "ED_TM",
 ];
 
-/// 묻기(3)에 쓰는 경로 — 처리기는 DB 도 바깥도 부르지 않고 404 를 낸다(`path` 가 비었다).
-const PROBE: &str = "/api/kma/raw?path=";
+/// 받아 두지 않는 경로의 404 글(파이썬 판 그대로)
 const PROBE_DETAIL: &str = "보관하지 않는 자료";
 
 /// FastAPI HTTPException 의 JSON(`{"detail": …}`).
@@ -69,8 +68,13 @@ pub(crate) fn detail(code: StatusCode, msg: &str) -> Response {
         .into_response()
 }
 
-/// 파이썬 판 decide 가 이 GET 을 통과시킬 것이 확실한가(위 1~3). 아니면 false(→ 파이썬 판).
-pub(crate) async fn admitted(app: &AppState, peer: SocketAddr, headers: &HeaderMap) -> bool {
+/// 이 GET 을 통과시킬 것이 확실한가(위 1~3). 아니면 false(→ `proxy::send`).
+pub(crate) async fn admitted(app: &AppState, headers: &HeaderMap) -> bool {
+    admit(app, headers, auth::machine_key().as_deref()).await
+}
+
+/// `admitted` 의 몸 — `mine` = Rust 의 기계 열쇠(시험이 넣는다).
+async fn admit(app: &AppState, headers: &HeaderMap, mine: Option<&str>) -> bool {
     let Some(db) = app.db.clone() else {
         return false;
     };
@@ -82,33 +86,15 @@ pub(crate) async fn admitted(app: &AppState, peer: SocketAddr, headers: &HeaderM
     let (local, session) = match job.await {
         Ok(Ok(x)) => x,
         Ok(Err(e)) => {
-            tracing::warn!(error = %e, "로그인을 못 읽어 파이썬 판으로 넘긴다");
+            tracing::warn!(error = %e, "로그인을 못 읽어 넘긴다");
             return false;
         }
         Err(e) => {
-            tracing::warn!(error = %e, "로그인 확인 실패 — 파이썬 판으로 넘긴다");
+            tracing::warn!(error = %e, "로그인 확인 실패 — 넘긴다");
             return false;
         }
     };
-    if !local {
-        return false;
-    }
-    if session {
-        return true;
-    }
-    headers.contains_key("x-gn-key") && machine(app, peer, headers).await
-}
-
-/// 기계 열쇠 — 파이썬 판에 쿠키만 뺀 같은 머리로 묻는다(위 3).
-async fn machine(app: &AppState, peer: SocketAddr, headers: &HeaderMap) -> bool {
-    let mut h = headers.clone();
-    h.remove(header::COOKIE);
-    let Some((status, body)) = proxy::probe(&app.up, peer, &h, PROBE).await else {
-        return false;
-    };
-    status == 404
-        && serde_json::from_slice::<serde_json::Value>(&body)
-            .is_ok_and(|v| v == serde_json::json!({ "detail": PROBE_DETAIL }))
+    local && (session || auth::key_ok(headers, mine))
 }
 
 /// 쿼리 — 날것이 ASCII 일 때만(starlette 는 날 바이트를 latin-1 로 읽는다), 같은 이름 둘 · UTF-8 아님은 None.
@@ -256,7 +242,7 @@ pub async fn alerts_raw(
     let Some(asked) = asked else {
         return proxy::send(&app.up, peer, req).await;
     };
-    if !admitted(&app, peer, req.headers()).await {
+    if !admitted(&app, req.headers()).await {
         return proxy::send(&app.up, peer, req).await;
     }
     answer(app, peer, req, move |con| {
@@ -337,7 +323,7 @@ pub async fn kma_raw(
     let Some((path, q)) = asked else {
         return proxy::send(&app.up, peer, req).await; // path 빠짐(422) 등
     };
-    if !admitted(&app, peer, req.headers()).await {
+    if !admitted(&app, req.headers()).await {
         return proxy::send(&app.up, peer, req).await;
     }
     answer(app, peer, req, move |con| {
@@ -387,7 +373,9 @@ mod tests {
     use chrono::NaiveDate;
     use rusqlite::Connection;
 
-    use super::{Tm, alert_raw_at, alert_text, inflate, media, plain_ctype, tm};
+    use axum::http::{HeaderMap, HeaderValue, header};
+
+    use super::{Tm, admit, alert_raw_at, alert_text, inflate, media, plain_ctype, tm};
 
     #[test]
     fn tm_like_strptime() {
@@ -534,5 +522,129 @@ mod tests {
         assert!(!plain_ctype(" text/plain"));
         assert!(!plain_ctype("text/plain\r\nx: y"));
         assert!(!plain_ctype("text/평문"));
+    }
+
+    // ── 기계 열쇠(12-07 — 파이썬 판에 묻지 않고 Rust 의 GN_API_KEY 와 견준다) ──
+
+    /// 계정 하나(쿠키 'adm') · 설정 표가 든 state 폴더 + 닿지 않는 파이썬 판(:9 — 물으면 실패한다).
+    fn keyed_app(tag: &str) -> (crate::AppState, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("gn-raw-key-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let con = Connection::open(dir.join("gnweather.db")).unwrap();
+        con.execute_batch(
+            "CREATE TABLE setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE app_user (
+               id INTEGER PRIMARY KEY, login TEXT UNIQUE NOT NULL, name TEXT NOT NULL DEFAULT '',
+               role TEXT NOT NULL, sigun TEXT, pw TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+               created TEXT, last_login TEXT, pending INTEGER NOT NULL DEFAULT 0, must_change INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE app_session (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created TEXT, expires TEXT, ip TEXT);
+             INSERT INTO app_user (id, login, role, pw) VALUES (1, 'adm', 'admin', 'x');",
+        )
+        .unwrap();
+        con.execute(
+            "INSERT INTO app_session VALUES (?1, 1, '', '2999-01-01 00:00:00', '')",
+            [crate::account::token_hash("adm")],
+        )
+        .unwrap();
+        let app = crate::AppState {
+            up: crate::proxy::Upstream::new("http://127.0.0.1:9").unwrap(),
+            db: Some(crate::db::Db::new(dir.clone())),
+            out: None,
+            tide: None,
+        };
+        (app, dir)
+    }
+
+    fn with_key(k: Option<&'static str>) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        if let Some(k) = k {
+            h.insert("x-gn-key", HeaderValue::from_static(k));
+        }
+        h
+    }
+
+    #[tokio::test]
+    async fn machine_key_is_checked_by_rust_without_python() {
+        let (app, dir) = keyed_app("admit");
+        let mine = Some("right-key");
+        // 맞는 열쇠 — 파이썬 판(:9)에 묻지 않고 통과
+        assert!(admit(&app, &with_key(Some("right-key")), mine).await);
+        // 틀린 열쇠 · 열쇠 없음 · 빈 열쇠 — 통과 아님
+        assert!(!admit(&app, &with_key(Some("wrong-key")), mine).await);
+        assert!(!admit(&app, &with_key(Some("right-key ")), mine).await);
+        assert!(!admit(&app, &with_key(None), mine).await);
+        assert!(!admit(&app, &with_key(Some("")), mine).await);
+        // GN_API_KEY 가 비었으면 기계 열쇠로는 아무도 통과하지 않는다
+        assert!(!admit(&app, &with_key(Some("right-key")), None).await);
+        assert!(!admit(&app, &with_key(Some("")), None).await);
+        // 쿠키 접속은 열쇠와 상관없이 통과(파이썬 판 decide 처럼 — 틀린 열쇠여도 쿠키로)
+        let mut h = with_key(Some("wrong-key"));
+        h.insert(header::COOKIE, HeaderValue::from_static("gn_sess=adm"));
+        assert!(admit(&app, &h, None).await);
+        // 받는 곳이 다른 서버(server)면 열쇠가 맞아도 넘긴다(파이썬 판이 있을 때)
+        if !crate::nopy::on() {
+            Connection::open(dir.join("gnweather.db"))
+                .unwrap()
+                .execute(
+                    "INSERT INTO setting VALUES ('origin', '{\"mode\": \"server\", \"url\": \"http://x\"}')",
+                    [],
+                )
+                .unwrap();
+            assert!(!admit(&app, &with_key(Some("right-key")), mine).await);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 파이썬 판 없이(GN_NO_PYTHON=1) — 문(`need_login`)이 같은 견주기로 401 · 403 · 통과를 정한다.
+    #[test]
+    fn gate_answers_machine_key_on_raw_paths() {
+        use crate::{
+            auth::key_ok,
+            write::{Login, need_login},
+        };
+        let con = crate::auth::tests::accounts();
+        let peer: std::net::SocketAddr = "172.17.0.1:5000".parse().unwrap();
+        let mine = Some("right-key");
+        let login = |h: &HeaderMap, m: &str, p: &str| {
+            let mut h = h.clone();
+            h.insert(header::HOST, HeaderValue::from_static("172.17.0.1:8002"));
+            need_login(&con, &h, peer, m, p, key_ok(&h, mine)).unwrap()
+        };
+        for p in ["/api/alerts/raw", "/api/kma/raw", "/api/kma/pass"] {
+            assert!(
+                matches!(
+                    login(&with_key(Some("right-key")), "GET", p),
+                    Login::Machine
+                ),
+                "{p}"
+            );
+            assert!(
+                matches!(
+                    login(&with_key(Some("wrong-key")), "GET", p),
+                    Login::Deny(401)
+                ),
+                "{p}"
+            );
+            assert!(
+                matches!(login(&with_key(None), "GET", p), Login::Deny(401)),
+                "{p}"
+            );
+            // 기계 열쇠는 GET 만
+            assert!(
+                matches!(
+                    login(&with_key(Some("right-key")), "POST", p),
+                    Login::Deny(403)
+                ),
+                "{p}"
+            );
+        }
+        // GN_API_KEY 가 비면 맞는 듯한 열쇠도 401
+        let mut h = with_key(Some("right-key"));
+        h.insert(header::HOST, HeaderValue::from_static("172.17.0.1:8002"));
+        assert!(matches!(
+            need_login(&con, &h, peer, "GET", "/api/kma/pass", key_ok(&h, None)).unwrap(),
+            Login::Deny(401)
+        ));
     }
 }

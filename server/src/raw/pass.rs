@@ -15,6 +15,7 @@
 //! 넘기는 것(파이썬 판이 묻는다): RAW_PATHS(받은 원문을 DB `kma_raw` 에 쓴다 — 쓰기는 한 판만), 이름이 ASCII 아닌 인자 ·
 //! 경로에 `[A-Za-z0-9/_.-]` 밖 글자(httpx 가 다시 인코딩할 수 있다), `path` 가 없거나 둘, 그리고 기상청 응답의 content-type 이
 //! 머리에 그대로 못 싣는 꼴일 때(그때는 파이썬 판이 **한 번 더** 묻는다 — 드문 꼴).
+//! 파이썬 판 없이(`GN_NO_PYTHON=1`)는 RAW_PATHS · 그런 경로도 Rust 가 묻는다(12-07 — 전에는 503). 원문을 `kma_raw` 에 쓰지는 않는다.
 
 use std::{
     collections::HashMap,
@@ -363,8 +364,12 @@ pub async fn handle(
     let Some((path, q)) = (req.method() == Method::GET).then(|| asked(&req)).flatten() else {
         return proxy::send(&app.up, peer, req).await;
     };
-    let sure = refused(&path) || (plain_path(&path) && !RAW_PATHS.contains(&path.as_str()));
-    if !sure || !admitted(&app, peer, req.headers()).await {
+    // 파이썬 판 없이(GN_NO_PYTHON=1)는 넘길 곳이 없다 — RAW_PATHS(보고서 서버가 /api/kma/raw 에서 못 찾은 원문) ·
+    // httpx 가 다시 인코딩할 수 있는 경로도 Rust 가 묻는다. 받은 원문을 kma_raw 에 쓰지는 않는다(쓰기는 수집기 한 곳).
+    let sure = refused(&path)
+        || crate::nopy::on()
+        || (plain_path(&path) && !RAW_PATHS.contains(&path.as_str()));
+    if !sure || !admitted(&app, req.headers()).await {
         return proxy::send(&app.up, peer, req).await;
     }
     if refused(&path) {
