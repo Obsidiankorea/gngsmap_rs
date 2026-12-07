@@ -36,22 +36,46 @@ const flDepExpr = () => ["case", ["<", ["get", "dep"], 0], "#9AA3B2",
   ["step", ["get", "dep"], FL_DEP[0][1], ...FL_DEP.slice(0, -1).flatMap(([v], k) => [v, FL_DEP[k + 1][1]])]];
 /* ── 산림청 산사태정보시스템(/api/sansatai) — 레이어 '산사태'(J)에 같이 ─────────────────────────────
    강우반영 산사태위험도: 서버가 산림청 등급 격자를 우리 500m 칸 그림으로 바꿔 둔다 → 강수 격자처럼 GL 'slrisk' 층에 그대로 얹는다.
-   보기: 1~3등급(기본 — 평시엔 거의 다 5등급이라 산지가 온통 파랗게 덮인다) · 전체(산림청 화면과 같게). 이 브라우저 기억 */
+   보기: 등급을 낱낱이 고른다(1~5 칩, 여럿) — 기본 1~3등급(평시엔 거의 다 5등급이라 산지가 온통 파랗게 덮인다) · 전체(산림청 화면과 같게).
+   이 브라우저 기억(gn-sst-g = "1,2,3"; 옛 gn-sst-max 3 → 1~3, 5 → 전체 로 옮긴다) */
 let SST = null, SST_IMG = null, SST_KEY = "";
-let SST_MAX = 3;
-try { SST_MAX = +localStorage.getItem("gn-sst-max") || 3; } catch {}
+let SST_G = new Set([1, 2, 3]);
+try {
+  const g = localStorage.getItem("gn-sst-g"), m = +localStorage.getItem("gn-sst-max");
+  if (g != null) SST_G = new Set(g.split(",").map(Number).filter(x => x >= 1 && x <= 5));
+  else if (m >= 1 && m <= 5) SST_G = new Set([1, 2, 3, 4, 5].filter(x => x <= m));
+} catch {}
 const SST_C = ["", "#FF0000", "#FFC900", "#B6FF8E", "#30C2FF", "#0000FF"];
+const sstQ = () => [...SST_G].sort().join(",");             // risk.png 의 g= · 그림 열쇠
+function sstSetG(gs) {
+  SST_G = new Set(gs);
+  try { localStorage.setItem("gn-sst-g", sstQ()); localStorage.removeItem("gn-sst-max"); } catch {}
+}
 async function loadSansatai() {
   if (!OV.has("slide") || CASE) { SST_IMG = null; return; }
   try { SST = await getJson("/api/sansatai"); } catch (e) { SST = { fail: e.message }; }
-  const anal = SST?.risk?.anal;
-  if (!anal) { SST_IMG = null; return; }
-  const key = `${anal}-${SST_MAX}`;
+  const anal = SST?.risk?.anal, q = sstQ();
+  if (!anal || !q) { SST_IMG = null; return; }               // 하나도 안 골랐으면 그림 없음
+  const key = `${anal}-g${q}`;
   if (SST_IMG && SST_IMG.dataset.key === key) return;
   const img = new Image();
   img.dataset.key = key;
-  await new Promise(ok => { img.onload = ok; img.onerror = ok; img.src = `/api/sansatai/risk.png?anal=${anal}&max=${SST_MAX}&res=100`; });
+  await new Promise(ok => { img.onload = ok; img.onerror = ok; img.src = `/api/sansatai/risk.png?anal=${anal}&g=${q}&res=100`; });
   SST_IMG = img.naturalWidth ? img : null;
+}
+/* 자료 기준시각 — 서버 시각 글('2026-12-07T18:12:00' · '2026-12-07 18:00', 한국 시각)을 이 브라우저 시각으로 읽어 몇 분 전인지.
+   old(분)보다 오래면 stale(빨강) */
+function sstAge(t, old) {
+  const d = t ? new Date(String(t).replace(" ", "T")) : null;
+  if (!d || isNaN(d)) return null;
+  const m = Math.max(0, Math.round((Date.now() - d) / 60000));
+  return { m, txt: m < 60 ? `${m}분 전` : m < 2880 ? `${Math.floor(m / 60)}시간 ${m % 60}분 전` : `${Math.floor(m / 1440)}일 전`, stale: m > old };
+}
+/* '받음 18:12 · 23분 전' — 서버가 그 자료를 마지막으로 받은 시각(SST.at[k]) */
+function sstGot(k, old) {
+  const t = SST?.at?.[k], a = sstAge(t, old);
+  if (!a) return `<div class="nt ref">받은 시각 모름</div>`;
+  return `<div class="nt ref${a.stale ? " w" : ""}" title="서버가 산림청에서 마지막으로 받은 시각">받음 ${escH(String(t).slice(5, 16).replace("T", " "))} · ${a.txt}${a.stale ? " — 오래됨" : ""}</div>`;
 }
 function sstDraw() {
   if (!GL_OK || !META?.grids?.hr) return;
@@ -74,12 +98,27 @@ function sstBody() {
   let o = `<div class="sec">강우반영 산사태위험도 (산림청 · 매시)</div>`;
   if (!r) o += `<div class="nt w">${escH(SST.err?.risk || "아직 받지 않았다")}</div>`;
   else {
-    const top = (r.top || []).filter(t => selHas(t.sigun)).slice(0, 6);
     const km = v => `${(+v).toLocaleString(undefined, { maximumFractionDigits: v < 10 ? 2 : 0 })}㎢`;
-    o += `<div class="nt">분석 ${escH(r.at.slice(5))} · 경남 1등급 ${km(r.gn[0])} · 2등급 ${km(r.gn[1])} · 3등급 ${km(r.gn[2])} (100m 칸 면적)</div>`
-      + `<div class="keys2">${[1, 2, 3, 4, 5].map(g => `<span>${dot(SST_C[g])}${g}등급</span>`).join("")}</div>`
-      + `<div class="seg sfm"><button data-sx="3" class="${SST_MAX === 3 ? "on" : ""}">1~3등급</button><button data-sx="5" class="${SST_MAX === 5 ? "on" : ""}">전체(산림청과 같게)</button></div>`
-      + (top.length ? top.map(t => row(SST_C[t.g1 ? 1 : 2], t.sigun, `1등급 ${km(t.g1)} · 2등급 ${km(t.g2)}`, "")).join("") : `<div class="nt">1 · 2등급 없음</div>`);
+    const gs = [1, 2, 3, 4, 5].filter(g => SST_G.has(g)), q = sstQ();
+    // 기준시각 — 분석 시각(산림청은 매시) · 서버가 받은 시각 · 분석 뒤 몇 분. 분석이 2시간 넘었거나 받기가 30분 넘게 멈췄으면 빨강
+    const ra = sstAge(r.at, 120), ga = sstAge(SST.at?.risk, 30), stale = ra?.stale || ga?.stale;
+    o += `<div class="sref${stale ? " w" : ""}" title="분석 = 산림청이 위험도를 센 시각(매시) · 받음 = 이 서버가 마지막으로 받은 시각">기준 분석 ${escH(r.at.slice(5, 16))}`
+      + ` · 받음 ${SST.at?.risk ? escH(String(SST.at.risk).slice(11, 16)) : "모름"}${ra ? ` · ${ra.txt}` : ""}${stale ? " — 오래됨" : ""}</div>`;
+    if (SST.err?.risk) o += `<div class="nt w">마지막 받기 실패 — ${escH(SST.err.risk)}</div>`;
+    o += `<div class="sstg" role="group" aria-label="지도에 보일 등급(여럿 고름)">${[1, 2, 3, 4, 5].map(g =>
+        `<label class="${SST_G.has(g) ? "on" : ""}"><input type="checkbox" data-sg="${g}"${SST_G.has(g) ? " checked" : ""}>${dot(SST_C[g])}${g}등급</label>`).join("")}</div>`
+      + `<div class="seg sfm"><button data-sq="1,2,3" class="${q === "1,2,3" ? "on" : ""}">1~3등급</button><button data-sq="1,2,3,4,5" class="${q === "1,2,3,4,5" ? "on" : ""}">전체(산림청과 같게)</button></div>`;
+    if (!gs.length) o += `<div class="nt w">고른 등급이 없다 — 지도에 위험도를 그리지 않는다</div>`;
+    else {
+      o += `<div class="nt">경남 ${gs.map(g => `${g}등급 ${r.gn ? km(r.gn[g - 1]) : "-"}`).join(" · ")} (100m 칸 면적)</div>`;
+      // 시군별 고른 등급 면적 — 낮은(위험한) 등급 면적이 큰 순. 시군 표(r.sigun)가 없던 옛 자료는 1 · 2등급(top)만
+      const rows = r.sigun ? Object.entries(r.sigun).filter(([n, v]) => n !== "경남" && selHas(n) && gs.some(g => v[g - 1] > 0))
+          .sort(([, a], [, b]) => { for (const g of gs) if (a[g - 1] !== b[g - 1]) return b[g - 1] - a[g - 1]; return 0; })
+          .map(([n, v]) => { const has = gs.filter(g => v[g - 1] > 0);
+            return row(SST_C[has[0]], n, has.slice(0, 3).map(g => `${g}등급 ${km(v[g - 1])}`).join(" · ") + (has.length > 3 ? " …" : ""), ""); })
+        : (r.top || []).filter(t => selHas(t.sigun)).map(t => row(SST_C[t.g1 ? 1 : 2], t.sigun, `1등급 ${km(t.g1)} · 2등급 ${km(t.g2)}`, ""));
+      o += rows.length ? rows.slice(0, 6).join("") : `<div class="nt">${gs.join(" · ")}등급 걸린 시군 없음</div>`;
+    }
   }
   o += `<div class="sec">예측 대비 발령 (산림청 시스템)</div>`;
   if (!SST.login) return o + `<div class="nt w">계정이 없다 — 설정 › 시스템 › API 키 › 산사태정보시스템 아이디 · 비밀번호</div>`;
@@ -88,6 +127,7 @@ function sstBody() {
   o += un.length ? un.map(s => row(LV[s.lv], s.sigun, `예측 ${s.name} — 발령 없음`, `분석 ${String(s.anal || "").slice(5)}`)).join("")
     : `<div class="nt">예측이 걸리고 발령이 없는 시군 없음</div>`;
   o += st.map(s => row(LV[s.lv], s.sigun, `예측 ${s.name} · 발령 ${s.issued}`, String(s.issued_at || "").slice(5))).join("");
+  o += sstGot("status", 30);
   const pr = (SST.pred || []).filter(p => selHas(p.sigun));
   const last = pr.reduce((m, p) => (p.anal > m ? p.anal : m), "");
   const now = pr.filter(p => p.anal === last);
@@ -95,8 +135,9 @@ function sstBody() {
     + (now.length ? now.map(p => row(LV[p.lv], `${p.sigun} ${p.kind}`, p.name, p.emd.slice(0, 6).join(" · ") + (p.emd.length > 6 ? ` 외 ${p.emd.length - 6}` : ""))).join("")
       + `<div class="nt">분석 ${escH(last.slice(5))}시 기준</div>`
       : `<div class="nt">지난 6시간 걸린 곳 없음</div>`);
+  o += sstGot("pred", 30);
   const mtn = (SST.mtn || []).filter(m => m.mm > 0 && selHas(m.sigun)).sort((a, b) => b.mm - a.mm).slice(0, 5);
-  if (mtn.length) o += `<div class="sec">산악기상 시간 강우 (산림청 관측소)</div>` + mtn.map(m => row("var(--ink-3)", m.name, `${m.mm}mm`, m.at.slice(11))).join("");
+  if (mtn.length) o += `<div class="sec">산악기상 시간 강우 (산림청 관측소)</div>` + mtn.map(m => row("var(--ink-3)", m.name, `${m.mm}mm`, m.at.slice(11))).join("") + sstGot("mtn", 30);
   // 산불지역 임시 권역(2-5 · 4-3 · 4-4) — 기준이 낮아 같은 비에 예측정보가 먼저 뜬다. 서버가 한 달에 한 번 확인한다
   const z = SST.zones;
   o += `<div class="sec">산불지역 임시 권역 (산림청 KLES · 월 1회 확인)</div>`;
@@ -109,7 +150,8 @@ function sstBody() {
       : `<div class="nt">경남에 임시 권역 없음</div>`;
     const ch = z.last_change;
     if (ch?.changes?.length) o += `<div class="nt w">${escH(String(ch.at || "").slice(0, 10))} 바뀜 — ${ch.changes.map(escH).join(" / ")}</div>`;
-    o += `<div class="nt">확인 ${escH(String(z.checked || "").slice(0, 10))}${z.intro ? ` · 「${escH(z.intro)}」` : ""}</div>`;
+    const za = sstAge(z.checked, 60 * 24 * 40);   // 한 달에 한 번 — 40일 넘으면 빨강
+    o += `<div class="nt ref${za?.stale ? " w" : ""}">확인 ${escH(String(z.checked || "").slice(0, 16).replace("T", " "))}${za ? ` · ${za.txt}` : ""}${z.intro ? ` · 「${escH(z.intro)}」` : ""}</div>`;
     if (SST.err?.zones) o += `<div class="nt w">마지막 확인 실패 — ${escH(SST.err.zones)}</div>`;
   }
   return o;
@@ -275,11 +317,14 @@ function safLegend(id) {
   box.innerHTML = `<div class="hd2" title="눌러서 닫기"><b>${TITLE}</b><i class="inf" data-tip="${id}-now">i</i></div>` + body
     + (id === "slide" ? sstBody() : "");
   box.querySelector(".hd2").onclick = ev => { if (!ev.target.closest(".inf")) setLyOpen(null); };
-  for (const b of box.querySelectorAll("[data-sx]")) b.onclick = async () => {
-    SST_MAX = +b.dataset.sx;
-    try { localStorage.setItem("gn-sst-max", String(SST_MAX)); } catch {}
-    await loadSansatai(); drawSafety(); safLegend("slide");
+  // 산림청 위험도 등급 — 칩(여럿) · 빠른 단추(1~3 · 전체). 고른 것으로 그림을 다시 받는다(그림 열쇠에 고른 등급)
+  const sstGo = async gs => { sstSetG(gs); await loadSansatai(); drawSafety(); safLegend("slide"); };
+  for (const c of box.querySelectorAll("[data-sg]")) c.onchange = () => {
+    const g = +c.dataset.sg, gs = new Set(SST_G);
+    if (c.checked) gs.add(g); else gs.delete(g);
+    sstGo(gs);
   };
+  for (const b of box.querySelectorAll("[data-sq]")) b.onclick = () => sstGo(b.dataset.sq.split(",").map(Number));
   for (const b of box.querySelectorAll("[data-fd]")) b.onclick = () => {
     SAF_DEP = b.dataset.fd === "1";
     try { localStorage.setItem("gn-flood-dep", SAF_DEP ? "1" : "0"); } catch {}
