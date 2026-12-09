@@ -926,6 +926,14 @@ body.tl-on.panel-cards .card { transform: none; opacity: 1; }
 #over .wp .f { fill: var(--c1); stroke: none; fill-opacity: 0; animation: wpflash 2.6s ease-in-out 4; }
 @keyframes wpflash { 0%, 55% { fill-opacity: 0; } 80% { fill-opacity: .32; } 100% { fill-opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #over .wp .r { animation: none; opacity: .9; stroke: var(--c1); } #over .wp .f { animation: none; fill-opacity: .2; } }
+#wping.once .wp .r, #wping.once .wp .f { animation-iteration-count: 1; }   /* 설정 › 특보 알림 › 핑 '한 번' */
+/* 특보 줄 '아이콘 자리' — 마우스가 쉬면 아이콘이 숨고 줄이 맨 위로(05-layers AL_RAIL) */
+body.al-railm #layers > .ly-ic, body.al-railm #ly-act { transition: opacity .3s ease; }
+body.al-railm #ly-alerts:not(.drag) { transition: top .35s ease, max-height .35s ease; }
+body.al-idle #layers > .ly-ic, body.al-idle #ly-act { opacity: 0; pointer-events: none; }
+/* 설정 › 특보 알림 › 미리 보기 — 그동안 설정창을 비켜 지도가 보이게 */
+#prefs.peek { background: transparent; transition: background .3s; }
+#prefs.peek .box { opacity: .08; transition: opacity .3s; }
 #over .wb rect { stroke: var(--halo); stroke-width: 1.5; }
 #over .wb.watch rect { fill: var(--lv-watch); }
 #over .wb.warn rect { fill: var(--lv-warn); }

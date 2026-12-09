@@ -140,6 +140,7 @@ const alShown = () => AL_OPEN && OV.has("alerts");
 function setAlOpen(on) {
   AL_OPEN = on;
   try { localStorage.setItem("gn-map-alopen", on ? "1" : "0"); } catch {}
+  alWake();                               // 아이콘 자리 모드 — 펼치면 3초 뒤 줄이 위로
   renderLayers();
   drawAlerts();                           // 바다 특보 글자 — 줄이 펼쳐져 있으면 줄이 적는다
   if (V) { camGo(true); placeSw(); }      // 지도가 줄 오른쪽으로 비켜 서거나 돌아온다
@@ -177,6 +178,7 @@ function renderLyIcons() {
   if (ird) $("ly-roads").style.top = ird.offsetTop + "px";
   const it = box.querySelector(`[data-d="tide"]`);
   if (it) { $("ly-tide").style.top = it.offsetTop + "px"; tdFit(); }
+  if (AL_IDLE && !alShown()) alIdleSet(false);   // 특보 줄을 접거나 끄면 아이콘을 다시
   fitAlCol();
 }
 /* 특보 줄 자리 — 아이콘들 밑에서 범례 위까지(범례가 바뀌면 다시 — 기상청 색 누적은 범례가 길다) */
@@ -186,7 +188,7 @@ function fitAlCol() {
   const last = box.offsetHeight ? box : $("ly-btn"), k = V?.k || 1;
   // 기본 자리(아이콘들 밑) + 사람이 옮긴 만큼(AL_POS, 이 화면에 기억). 판 밖으로 나가지 않게
   al.style.left = AL_POS.dx + "px";
-  al.style.top = last.offsetTop + last.offsetHeight + 8 + AL_POS.dy + "px";
+  al.style.top = (AL_IDLE ? $("ly-btn").offsetTop : last.offsetTop + last.offsetHeight + 8) + AL_POS.dy + "px";   // 아이콘 자리 모드에서 쉬는 동안은 맨 위로
   const st = $("stage").getBoundingClientRect();
   let r = al.getBoundingClientRect();
   if (r.top < st.top + 6) { al.style.top = parseFloat(al.style.top) + (st.top + 6 - r.top) / k + "px"; r = al.getBoundingClientRect(); }
@@ -196,6 +198,38 @@ function fitAlCol() {
   const bottom = r.left < lg.right && r.right > lg.left ? lg.top - 14 : st.bottom - 16;
   al.style.maxHeight = Math.max(140, (bottom - r.top) / k).toFixed(0) + "px";
 }
+/* 특보 줄 자리(설정 › 화면 › 특보 알림) — below: 아이콘들 밑(기본) · rail: 아이콘 자리.
+   rail 이면 마우스가 3초 쉬면 왼쪽 아이콘이 숨고 특보 줄이 맨 위로 올라간다. 마우스를 움직이면 아이콘이 다시 뜨고 줄은 그 밑으로.
+   레이어 메뉴 · 범례를 펼쳐 두었거나 마우스가 왼쪽 막대 위에 있으면 숨지 않는다. 특보 줄을 접으면 아이콘은 늘 보인다. 이 화면마다 기억 */
+let AL_RAIL = "below", AL_IDLE = false, AL_IDLE_T = null, AL_HOVER = false;
+try { AL_RAIL = localStorage.getItem("gn-al-rail") || "below"; } catch {}
+function alIdleSet(on) {
+  on = !!on && AL_RAIL === "rail" && alShown();
+  if (on === AL_IDLE) return;
+  AL_IDLE = on;
+  document.body.classList.toggle("al-idle", on);
+  fitAlCol();
+}
+function alWake() {
+  alIdleSet(false);
+  clearTimeout(AL_IDLE_T);
+  if (AL_RAIL !== "rail") return;
+  AL_IDLE_T = setTimeout(function chk() {
+    const busy = AL_HOVER || [...$("layers").querySelectorAll(".ly-pop")].some(p => p.id !== "ly-alerts" && !p.hidden);
+    if (busy) { AL_IDLE_T = setTimeout(chk, 1000); return; }
+    alIdleSet(true);
+  }, 3000);
+}
+function setAlRail(v) {
+  AL_RAIL = v === "rail" ? "rail" : "below";
+  try { localStorage.setItem("gn-al-rail", AL_RAIL); } catch {}
+  document.body.classList.toggle("al-railm", AL_RAIL === "rail");
+  alWake();
+}
+document.addEventListener("pointermove", alWake, { passive: true });
+$("layers").addEventListener("pointerenter", () => { AL_HOVER = true; });
+$("layers").addEventListener("pointerleave", () => { AL_HOVER = false; });
+setAlRail(AL_RAIL);
 function renderLayers() {
   if (LY_OPEN && !OV.has(LY_OPEN)) LY_OPEN = null;
   // 이름 · 키 · ⓘ 만 — 설명은 ⓘ 에. 딸린 항목(지점 강수량 글자)은 부모(관측소) 밑에 들여 쓰고, 부모가 꺼져 있으면 흐리게
@@ -366,39 +400,101 @@ function testAlerts() {
               { kind: "pre", name: "태풍", reg: "거제시", sigun: "거제", when: "26일 오후(12~18시)" },
               { kind: "pre", name: "태풍", reg: "통영시", sigun: "통영", when: "26일 오후(12~18시)" }] } };
 }
-/* 새 특보 알림 — 게임 미니맵 핑처럼 그 시군 둘레가 크게 떠서 좁혀 들어오고(주의보 노랑 · 경보 노랑→빨강) 땅이 깜박인다. PING_MS 동안.
+/* 새 특보 알림 — 게임 미니맵 핑처럼 그 시군 둘레가 크게 떠서 좁혀 들어오고(주의보 노랑 · 경보 노랑→빨강) 땅이 깜박인다.
    열쇠 = 시군|특보 이름|단계 — 처음 열 때 이미 있던 특보는 두르지 않고, 새로 들거나 주의보가 경보로 오르면 두른다.
-   ?ping=1 이면 처음 연 때의 특보도 두른다(?test=1 과 함께 보기 · 시연) */
+   ?ping=1 이면 처음 연 때의 특보도 두른다(?test=1 과 함께 보기 · 시연).
+   설정 › 화면 › 특보 알림 — 핑(네 번 · 한 번 · 끔) · 소리(켬 · 끔). 이 화면(브라우저)마다 기억(벽면 화면만 소리를 켜게) */
 let ALERT_SEEN = null;
-const PING = new Map(), PING_MS = 10600;                       // 시군 → { lv, until }
+const PING = new Map();                                        // 시군 → { lv, until, demo }
+let PING_ANIM = "4", PING_SND = false;
+try { PING_ANIM = localStorage.getItem("gn-ping-anim") || "4"; PING_SND = localStorage.getItem("gn-ping-snd") === "1"; } catch {}
+const pingMs = () => PING_ANIM === "1" ? 2800 : 10600;         // 한 바퀴 2.6초 × 1 · 4
+function setPing(anim, snd) {
+  if (anim != null) PING_ANIM = anim;
+  if (snd != null) PING_SND = snd;
+  try { localStorage.setItem("gn-ping-anim", PING_ANIM); localStorage.setItem("gn-ping-snd", PING_SND ? "1" : "0"); } catch {}
+}
 function alertPing(a) {
   const keys = new Set();
   for (const [sig, list] of Object.entries(a.bySig)) for (const it of list) keys.add(`${sig}|${it.name}|${it.lv}`);
   if (ALERT_SEEN || Q.get("ping") === "1") {
-    const now = performance.now();
-    let any = false;
+    const now = performance.now(), ms = pingMs();
+    let top = null;
     for (const k of keys) {
       if (ALERT_SEEN?.has(k)) continue;
       const [sig, , lv] = k.split("|"), old = PING.get(sig);
-      if (!old || old.until < now || LVRANK[lv] > LVRANK[old.lv]) { PING.set(sig, { lv, until: now + PING_MS }); any = true; }
+      if ((LVRANK[lv] || 0) > (LVRANK[top] || 0)) top = lv;
+      if (PING_ANIM === "off") continue;
+      if (!old || old.until < now || LVRANK[lv] > LVRANK[old.lv]) PING.set(sig, { lv, until: now + ms });
     }
-    if (any) setTimeout(drawPing, PING_MS + 50);
+    if (top) {
+      if (PING_SND) pingSound(top);
+      if (PING_ANIM !== "off") setTimeout(drawPing, ms + 50);
+    }
   }
   ALERT_SEEN = keys;
 }
 function drawPing() {
   const g = $("wping");
   if (!g) return;
+  g.classList.toggle("once", PING_ANIM === "1");
   const now = performance.now(), out = [];
   for (const [sig, p] of PING) {
     if (p.until <= now) { PING.delete(sig); continue; }
-    const ft = OV.has("alerts") && PATH && FEAT.find(f => f.properties.sigun === sig);
+    const ft = (p.demo || OV.has("alerts")) && PATH && FEAT.find(f => f.properties.sigun === sig);
     if (!ft) continue;
     const d = PATH(ft);
     out.push(`<g class="wp ${p.lv === "watch" ? "watch" : p.lv === "severe" ? "severe" : "warn"}"><path class="f" d="${d}"/>`
       + `<path class="r" d="${d}"/></g>`);
   }
   g.innerHTML = out.join("");
+}
+/* 소리 — 파일 없이 WebAudio 로 '삐빗'. 주의보 두 번 · 경보 세 번 · 중대경보 네 번, 단계가 높을수록 높은 음.
+   ⚠️ 브라우저는 화면을 한 번도 누르지 않은 탭의 소리를 막는다 — 처음 누를 때(또는 키) 소리 장치를 깨워 둔다 */
+let PING_AC = null;
+function pingAC() {
+  try { PING_AC ||= new (window.AudioContext || window.webkitAudioContext)(); } catch { return null; }
+  if (PING_AC.state === "suspended") PING_AC.resume().catch(() => {});
+  return PING_AC;
+}
+for (const ev of ["pointerdown", "keydown"]) document.addEventListener(ev, () => { if (PING_SND) pingAC(); }, { passive: true });
+function pingSound(lv) {
+  const ac = pingAC();
+  if (!ac) return;
+  const n = lv === "watch" ? 2 : lv === "severe" ? 4 : 3, f = lv === "watch" ? 1175 : lv === "severe" ? 1760 : 1480;
+  const out = ac.createGain();
+  out.gain.value = 0.12;
+  out.connect(ac.destination);
+  const t0 = ac.currentTime + 0.03;
+  for (let i = 0; i < n; i++) {
+    const t = t0 + i * 0.14, o = ac.createOscillator(), g = ac.createGain();
+    o.type = "square";
+    o.frequency.setValueAtTime(f, t);
+    o.frequency.exponentialRampToValueAtTime(f * 1.26, t + 0.06);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(1, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    o.connect(g).connect(out);
+    o.start(t); o.stop(t + 0.1);
+  }
+}
+/* 미리 보기(설정 › 특보 알림) — 시군 셋에 주의보 · 경보 · 중대경보 핑을 지금 고른 대로(소리도). 설정창은 그동안 비켜 준다 */
+function pingDemo() {
+  if (PING_SND) pingSound("warn");
+  const ms = PING_ANIM === "off" ? 0 : pingMs();
+  const box = $("prefs");
+  box?.classList.add("peek");
+  clearTimeout(pingDemo.t);
+  pingDemo.t = setTimeout(() => box?.classList.remove("peek"), Math.max(1200, ms));
+  if (!ms) return;
+  const have = new Set(FEAT.map(f => f.properties.sigun));
+  const want = ["거창", "진주", "하동"].filter(s => have.has(s));
+  const sigs = want.length === 3 ? want : ORDER_GN().filter(s => have.has(s)).slice(0, 3);
+  const now = performance.now();
+  sigs.forEach((s, i) => PING.set(s, { lv: ["watch", "warn", "severe"][i], until: now + ms, demo: true }));
+  $("wping") && ($("wping").innerHTML = "");               // 처음부터 다시 돌게
+  requestAnimationFrame(drawPing);
+  setTimeout(drawPing, ms + 50);
 }
 let ALERT_SEQ = 0;
 async function loadAlerts() {
