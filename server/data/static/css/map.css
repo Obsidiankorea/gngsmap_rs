@@ -1005,6 +1005,15 @@ body.tl-on.panel-cards .card { transform: none; opacity: 1; }
 #over .rvp { fill: none; stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: rvpulse 1.9s ease-out infinite; pointer-events: none; }
 @keyframes rvpulse { 0% { transform: scale(.7); opacity: .95; } 100% { transform: scale(2.3); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #over .rvp { animation: none; opacity: .6; } }
+/* '수위 높은 곳' 목록에서 고른 관측소 — 파동 세 겹 + 점선 고리(06-river.js rvFocus, 7초 뒤 지운다) */
+#over .rvfoc { fill: none; pointer-events: none; }
+#over .rvfoc .rp { stroke-width: 2.5; transform-box: fill-box; transform-origin: center; animation: rvfoc 1.8s ease-out infinite; }
+#over .rvfoc .rg { stroke-width: 1.5; stroke-dasharray: 4 3; }
+@keyframes rvfoc { 0% { transform: scale(.5); opacity: 1; } 100% { transform: scale(3.4); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #over .rvfoc .rp { animation: none; opacity: .7; } }
+#ly-river .rvgo { cursor: pointer; border-radius: 4px; }
+#ly-river .rvgo:hover, #ly-river .rvgo:focus-visible { background: color-mix(in oklab, var(--accent) 10%, transparent); outline: none; }
+#ly-river .rvgo.on { background: color-mix(in oklab, var(--accent) 18%, transparent); }
 #over .rvl text { font-family: var(--sans); font-weight: 700; fill: var(--ink); stroke: var(--panel); paint-order: stroke; stroke-linejoin: round; dominant-baseline: central; }
 :is(#ly-river, #ly-slide, #ly-reservoir, #ly-flood, #ly-district, #ly-roads) { width: auto; min-width: 280px; max-width: 360px; padding: 10px 12px 12px; }
 :is(#ly-river, #ly-slide, #ly-reservoir, #ly-flood, #ly-district, #ly-roads) .hd2 { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; cursor: pointer; }

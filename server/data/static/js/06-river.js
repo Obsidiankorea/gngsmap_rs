@@ -2,7 +2,7 @@
 /* ── 하천 · 댐 · 보 — 한강홍수통제소(HRFCO) 자료, 레이어 '하천 · 댐'(D) ────────────────────────────────
    서버가 10분마다 받아 둔 것(/api/river)을 그린다. 경남 수위 관측소는 눈금 막대(물이 찬 만큼 · 단계 색), 댐은 둑, 보는 가로 막대.
    점선 둘레 = 경남으로 흘러드는 낙동강 위쪽(경북 · 대구) 댐 · 보. 값은 T/M 원시값(보정 전) — 공식 판단은 홍수통제소 발표로. */
-let RIV = null, RIV_T = 0, RIV_R = 8, RIV_HIT = [];
+let RIV = null, RIV_T = 0, RIV_R = 8, RIV_HIT = [], RIV_FOC = null;   // RIV_FOC = 목록에서 고른 관측소({ k, tm }) — 지도에 파동
 const RV_C = ["var(--rv-0)", "var(--rv-1)", "var(--rv-2)", "var(--rv-3)", "var(--rv-4)"];
 const RV_N = ["정상", "관심", "주의보", "경보", "심각"];
 async function loadRiver() {
@@ -22,6 +22,21 @@ const rvTop = s => (s.thr || []).filter(Boolean).pop() || null;         // 가�
 const rvHm = t => (t ? `${t.slice(8, 10)}:${t.slice(10, 12)}` : "—");
 const rvDt = t => (t ? `${+t.slice(6, 8)}일 ${rvHm(t)}` : "—");           // 홍수예보는 하루를 넘겨 이어진다
 const rvHi = s => Math.max(s.stage ?? -1, s.fc?.lv ?? -1);               // 지금 수위 · 홍수예보 중 높은 단계
+const rvKey = s => String(s.id ?? s.name);
+/* 목록에서 관측소를 누르면 — 지도를 그 자리로 날아가 키우고(휠 확대 틀 WZ 라 Esc · 시군 고르기로 풀린다) 단계 색 파동을 몇 번 퍼뜨린다 */
+function rvFocus(k) {
+  const s = RIV?.rows?.find(x => rvKey(x) === k);
+  if (!s || s.x == null || !V) return;
+  clearTimeout(RIV_FOC?.tm);
+  RIV_FOC = { k, tm: setTimeout(() => { RIV_FOC = null; drawRiver(); renderRiverLegend(); }, 7000) };
+  if (GEN && !CAM_EDIT) {
+    const A = mapArea(), s1 = Math.min(V.b.s * ZMAX * 4, Math.max(V.s, V.b.s * 4));   // 경남 전체의 네 배 — 이미 더 키웠으면 그대로
+    WZ = { s: s1, ox: (A.x0 + A.x1) / 2 - (s.x - V.X0) * s1, oy: (A.y0 + A.y1) / 2 - (V.Y1 - s.y) * s1, key: wzKey() };
+    camGo(true);
+  }
+  if (!ZA) drawRiver();                  // 날아가는 중이면 다 온 뒤 camSet 이 다시 그린다(그때 파동도)
+  renderRiverLegend();
+}
 const rvMax = () => Math.max(-1, ...(RIV?.rows || []).filter(s => s.kind === "wl" && selHas(s.sigun)).map(s => s.stage ?? -1));
 function drawRiver() {
   drawTide();
@@ -81,7 +96,16 @@ function drawRiver() {
       break;
     }
   }
-  g.innerHTML = marks.join("") + `<g class="rvl">${txt.join("")}</g>`;
+  // 목록에서 고른 관측소 — 점 위에 파동 세 겹(0.6초씩 어긋나게) + 점선 고리
+  const fh = RIV_FOC && RIV_HIT.find(h => rvKey(h.s) === RIV_FOC.k);
+  let foc = "";
+  if (fh) {
+    const st = fh.s.stage ?? -1, col = fh.s.kind === "wl" && st >= 0 ? RV_C[st] : "var(--rv-dam)";
+    const cx = fh.x.toFixed(1), cy = fh.y.toFixed(1), R = (fh.rr + 3).toFixed(1);
+    foc = `<g class="rvfoc" style="stroke:${col}">${[0, 0.6, 1.2].map(d => `<circle class="rp" cx="${cx}" cy="${cy}" r="${R}" style="animation-delay:${d}s"/>`).join("")}`
+      + `<circle class="rg" cx="${cx}" cy="${cy}" r="${(fh.rr + 8).toFixed(1)}"/></g>`;
+  }
+  g.innerHTML = marks.join("") + foc + `<g class="rvl">${txt.join("")}</g>`;
 }
 function riverAt(mx, my) {
   if (!OV.has("river") || !V || !RIV_HIT.length) return null;
@@ -155,7 +179,7 @@ function renderRiverLegend() {
     const chips = RV_N.map((n, i) => `<span>${dot(RV_C[i])}${n} ${cnt[i]}</span>`).join("");
     const hi = wl.filter(s => (s.stage ?? -1) >= 1).sort((a, b) => b.stage - a.stage || (a.gap ?? 9) - (b.gap ?? 9));
     const near = wl.filter(s => (s.stage ?? -1) === 0 && s.gap != null).sort((a, b) => a.gap - b.gap).slice(0, 3);
-    const rowW = (s, c) => `<div class="rr">${dot(c)}<b>${escH(s.name)}</b><span>${s.v.toFixed(2)} m</span><em>${s.gap != null ? `${RV_N[Math.min(4, s.stage + 1)]}까지 ${s.gap} m` : RV_N[s.stage]}</em></div>`;
+    const rowW = (s, c) => `<div class="rr rvgo${RIV_FOC?.k === rvKey(s) ? " on" : ""}" data-rv="${escH(rvKey(s))}" role="button" tabindex="0" title="눌러서 지도에서 보기">${dot(c)}<b>${escH(s.name)}</b><span>${s.v.toFixed(2)} m</span><em>${s.gap != null ? `${RV_N[Math.min(4, s.stage + 1)]}까지 ${s.gap} m` : RV_N[s.stage]}</em></div>`;
     const wlHtml = hi.length ? hi.slice(0, 6).map(s => rowW(s, RV_C[s.stage])).join("")
       : `<div class="nt">관심 수위 이상 없음 — 가장 가까운 곳</div>` + near.map(s => rowW(s, RV_C[0])).join("");
     const rel = RIV.rows.filter(s => s.kind !== "wl" && s.out != null && selHas(s.sigun)).sort((a, b) => b.out - a.out).slice(0, 6);
@@ -181,5 +205,9 @@ function renderRiverLegend() {
   const t = RIV?.at ? RIV.at.slice(11, 16) : "";
   box.innerHTML = `<div class="hd2" title="눌러서 닫기"><b>하천 · 댐</b><span class="k">${RIV?.rows?.length ? `${RIV.rows.filter(s => selHas(s.sigun)).length}곳` : ""}</span><i class="inf" data-tip="river-now">i</i><span>${t}</span></div>` + body;
   box.querySelector(".hd2").onclick = ev => { if (!ev.target.closest(".inf")) setLyOpen(null); };
+  for (const r of box.querySelectorAll("[data-rv]")) {
+    r.onclick = () => rvFocus(r.dataset.rv);
+    r.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); rvFocus(r.dataset.rv); } };
+  }
 }
 
