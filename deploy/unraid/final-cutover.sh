@@ -72,11 +72,12 @@ run_final() {
   [ -d "$PY_WIKI" ] && wiki=(-v "$PY_WIKI:/wiki:ro" -e GN_WIKI=/wiki -e "GN_WIKI_DEFAULT=/root/obsidian/재난")
   [ -d "$PY/terrain" ] && terrain=(-v "$PY/terrain:/terrain:ro" -e GN_TERRAIN=/terrain)
   $DOCKER rm -f "$NAME" >/dev/null 2>&1 || true
+  # MALLOC_ARENA_MAX=2: glibc 가 스레드마다 64MB 구역을 새로 잡아 메모리를 붙잡아 두면서 1GiB 에서 OOM 으로 죽던 것을 막는다(2026-12-09 확인: 50분 최고 478MB, OOM 0)
   $DOCKER run -d --name "$NAME" --restart always --memory 1g -p "$PORT:8002" \
     --user "$UID_:$UID_" \
     --add-host host.docker.internal:host-gateway \
     --env-file "$ENVF" \
-    -e TZ=Asia/Seoul -e GN_STATE=/state -e GN_BIND=0.0.0.0:8002 \
+    -e TZ=Asia/Seoul -e MALLOC_ARENA_MAX=2 -e GN_STATE=/state -e GN_BIND=0.0.0.0:8002 \
     -e GN_UPSTREAM=http://127.0.0.1:9 \
     -e GN_NO_PYTHON=1 -e GN_WRITE=1 -e GN_AI_WIKI=1 \
     -e GN_COLLECT_ALL=1 -e GN_COLLECT_LIVE=1 -e GN_COLLECT_KMA_BASE=https://apihub-pub.kma.go.kr \
