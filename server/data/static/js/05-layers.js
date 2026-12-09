@@ -366,6 +366,40 @@ function testAlerts() {
               { kind: "pre", name: "태풍", reg: "거제시", sigun: "거제", when: "26일 오후(12~18시)" },
               { kind: "pre", name: "태풍", reg: "통영시", sigun: "통영", when: "26일 오후(12~18시)" }] } };
 }
+/* 새 특보 알림 — 게임 미니맵 핑처럼 그 시군 둘레가 크게 떠서 좁혀 들어오고(주의보 노랑 · 경보 노랑→빨강) 땅이 깜박인다. PING_MS 동안.
+   열쇠 = 시군|특보 이름|단계 — 처음 열 때 이미 있던 특보는 두르지 않고, 새로 들거나 주의보가 경보로 오르면 두른다.
+   ?ping=1 이면 처음 연 때의 특보도 두른다(?test=1 과 함께 보기 · 시연) */
+let ALERT_SEEN = null;
+const PING = new Map(), PING_MS = 10600;                       // 시군 → { lv, until }
+function alertPing(a) {
+  const keys = new Set();
+  for (const [sig, list] of Object.entries(a.bySig)) for (const it of list) keys.add(`${sig}|${it.name}|${it.lv}`);
+  if (ALERT_SEEN || Q.get("ping") === "1") {
+    const now = performance.now();
+    let any = false;
+    for (const k of keys) {
+      if (ALERT_SEEN?.has(k)) continue;
+      const [sig, , lv] = k.split("|"), old = PING.get(sig);
+      if (!old || old.until < now || LVRANK[lv] > LVRANK[old.lv]) { PING.set(sig, { lv, until: now + PING_MS }); any = true; }
+    }
+    if (any) setTimeout(drawPing, PING_MS + 50);
+  }
+  ALERT_SEEN = keys;
+}
+function drawPing() {
+  const g = $("wping");
+  if (!g) return;
+  const now = performance.now(), out = [];
+  for (const [sig, p] of PING) {
+    if (p.until <= now) { PING.delete(sig); continue; }
+    const ft = OV.has("alerts") && PATH && FEAT.find(f => f.properties.sigun === sig);
+    if (!ft) continue;
+    const d = PATH(ft);
+    out.push(`<g class="wp ${p.lv === "watch" ? "watch" : p.lv === "severe" ? "severe" : "warn"}"><path class="f" d="${d}"/>`
+      + `<path class="r" d="${d}"/></g>`);
+  }
+  g.innerHTML = out.join("");
+}
 let ALERT_SEQ = 0;
 async function loadAlerts() {
   if (!OV.has("alerts")) return;
@@ -380,6 +414,7 @@ async function loadAlerts() {
   catch (e) { j = { err: e.message }; }
   if (my !== ALERT_SEQ) return;
   ALERTS = j.err ? { err: j.err } : parseAlerts(j);
+  if (!j.err) alertPing(ALERTS);
   drawAlerts(); draw(); renderAlertLegend();
 }
 
@@ -407,6 +442,7 @@ function nameStack(sig) {
 }
 function drawAlerts() {
   const gl = $("walerts"), gb = $("wbadge");
+  drawPing();
   ALERTBOX = [];
   for (const k in BADGE_N) delete BADGE_N[k];
   if (!gl || !gb) return;

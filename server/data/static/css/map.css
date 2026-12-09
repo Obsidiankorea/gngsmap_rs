@@ -915,6 +915,17 @@ body.tl-on.panel-cards .card { transform: none; opacity: 1; }
 #over .wl.warn { stroke: var(--lv-warn); }
 #over .wl.severe { stroke: var(--lv-severe); }
 #over .wl.gap { stroke: var(--halo); }
+/* 새 특보 핑(05-layers.js alertPing) — 시군 둘레가 2.6배에서 좁혀 들어오는 고리 세 겹 + 땅 깜박임. 주의보 노랑, 경보 노랑→빨강 */
+#wping { pointer-events: none; }
+#over .wp { --c0: var(--lv-watch); --c1: var(--lv-watch); }
+#over .wp.warn { --c1: var(--lv-warn); }
+#over .wp.severe { --c0: var(--lv-warn); --c1: var(--lv-severe); }
+#over .wp path { stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+#over .wp .r { fill: none; stroke-width: 4; transform-box: fill-box; transform-origin: center; opacity: 0; animation: wpin 2.6s cubic-bezier(.25, .6, .3, 1) 4; }
+@keyframes wpin { 0% { transform: scale(2.6); opacity: 0; stroke: var(--c0); } 25% { opacity: 1; } 85% { transform: scale(1); opacity: .95; stroke: var(--c1); } 100% { transform: scale(1); opacity: 0; stroke: var(--c1); } }
+#over .wp .f { fill: var(--c1); stroke: none; fill-opacity: 0; animation: wpflash 2.6s ease-in-out 4; }
+@keyframes wpflash { 0%, 55% { fill-opacity: 0; } 80% { fill-opacity: .32; } 100% { fill-opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #over .wp .r { animation: none; opacity: .9; stroke: var(--c1); } #over .wp .f { animation: none; fill-opacity: .2; } }
 #over .wb rect { stroke: var(--halo); stroke-width: 1.5; }
 #over .wb.watch rect { fill: var(--lv-watch); }
 #over .wb.warn rect { fill: var(--lv-warn); }
@@ -1007,9 +1018,9 @@ body.tl-on.panel-cards .card { transform: none; opacity: 1; }
 @media (prefers-reduced-motion: reduce) { #over .rvp { animation: none; opacity: .6; } }
 /* '수위 높은 곳' 목록에서 고른 관측소 — 파동 세 겹 + 점선 고리(06-river.js rvFocus, 7초 뒤 지운다) */
 #over .rvfoc { fill: none; pointer-events: none; }
-#over .rvfoc .rp { stroke-width: 2.5; transform-box: fill-box; transform-origin: center; animation: rvfoc 1.8s ease-out infinite; }
+#over .rvfoc .rp { stroke-width: 2.5; transform-box: fill-box; transform-origin: center; animation: rvfoc 2.4s ease-out infinite; }
 #over .rvfoc .rg { stroke-width: 1.5; stroke-dasharray: 4 3; }
-@keyframes rvfoc { 0% { transform: scale(.5); opacity: 1; } 100% { transform: scale(3.4); opacity: 0; } }
+@keyframes rvfoc { 0% { transform: scale(.6); opacity: 1; } 100% { transform: scale(5); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #over .rvfoc .rp { animation: none; opacity: .7; } }
 #ly-river .rvgo { cursor: pointer; border-radius: 4px; }
 #ly-river .rvgo:hover, #ly-river .rvgo:focus-visible { background: color-mix(in oklab, var(--accent) 10%, transparent); outline: none; }

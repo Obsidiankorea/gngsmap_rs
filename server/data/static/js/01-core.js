@@ -337,7 +337,7 @@ function buildBase() {
       style="font-size:${f.toFixed(1)}px;stroke-width:${(f * 0.16).toFixed(1)}px">${p.sigun}</text>`;
   }).join("");
   $("over").innerHTML =
-    `<defs><clipPath id="selclip"><path id="selcp"/></clipPath></defs><g id="walerts"></g><g id="wsnow"></g><path id="hl"/><path id="selh"/><path id="sel"/><g id="emdn"></g><g id="wlab"></g><g id="stns"></g><g id="safg"></g><g id="rivr"></g><g id="tidr"></g><g id="labels"></g><g id="names">${names}</g><g id="tempg"></g>`
+    `<defs><clipPath id="selclip"><path id="selcp"/></clipPath></defs><g id="walerts"></g><g id="wsnow"></g><path id="hl"/><path id="selh"/><path id="sel"/><g id="wping"></g><g id="emdn"></g><g id="wlab"></g><g id="stns"></g><g id="safg"></g><g id="rivr"></g><g id="tidr"></g><g id="labels"></g><g id="names">${names}</g><g id="tempg"></g>`
     + `<g id="wbadge"></g><g id="ranks"></g><g id="hot"></g>`;
   HL = null;
   drawAlerts();

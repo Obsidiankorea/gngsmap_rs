@@ -23,17 +23,12 @@ const rvHm = t => (t ? `${t.slice(8, 10)}:${t.slice(10, 12)}` : "—");
 const rvDt = t => (t ? `${+t.slice(6, 8)}일 ${rvHm(t)}` : "—");           // 홍수예보는 하루를 넘겨 이어진다
 const rvHi = s => Math.max(s.stage ?? -1, s.fc?.lv ?? -1);               // 지금 수위 · 홍수예보 중 높은 단계
 const rvKey = s => String(s.id ?? s.name);
-/* 목록에서 관측소를 누르면 — 지도를 그 자리로 날아가 키우고(휠 확대 틀 WZ 라 Esc · 시군 고르기로 풀린다) 단계 색 파동을 몇 번 퍼뜨린다 */
+/* 목록에서 관측소를 누르면 — 지도는 그대로 두고(확대 없음) 그 자리에 단계 색 파동을 세 번쯤 퍼뜨린다 */
 function rvFocus(k) {
   const s = RIV?.rows?.find(x => rvKey(x) === k);
   if (!s || s.x == null || !V) return;
   clearTimeout(RIV_FOC?.tm);
-  RIV_FOC = { k, tm: setTimeout(() => { RIV_FOC = null; drawRiver(); renderRiverLegend(); }, 7000) };
-  if (GEN && !CAM_EDIT) {
-    const A = mapArea(), s1 = Math.min(V.b.s * ZMAX * 4, Math.max(V.s, V.b.s * 4));   // 경남 전체의 네 배 — 이미 더 키웠으면 그대로
-    WZ = { s: s1, ox: (A.x0 + A.x1) / 2 - (s.x - V.X0) * s1, oy: (A.y0 + A.y1) / 2 - (V.Y1 - s.y) * s1, key: wzKey() };
-    camGo(true);
-  }
+  RIV_FOC = { k, tm: setTimeout(() => { RIV_FOC = null; drawRiver(); renderRiverLegend(); }, 7200) };
   if (!ZA) drawRiver();                  // 날아가는 중이면 다 온 뒤 camSet 이 다시 그린다(그때 파동도)
   renderRiverLegend();
 }
@@ -96,13 +91,13 @@ function drawRiver() {
       break;
     }
   }
-  // 목록에서 고른 관측소 — 점 위에 파동 세 겹(0.6초씩 어긋나게) + 점선 고리
+  // 목록에서 고른 관측소 — 점 위에 파동 두 겹(1.2초씩 어긋나게) + 점선 고리
   const fh = RIV_FOC && RIV_HIT.find(h => rvKey(h.s) === RIV_FOC.k);
   let foc = "";
   if (fh) {
     const st = fh.s.stage ?? -1, col = fh.s.kind === "wl" && st >= 0 ? RV_C[st] : "var(--rv-dam)";
     const cx = fh.x.toFixed(1), cy = fh.y.toFixed(1), R = (fh.rr + 3).toFixed(1);
-    foc = `<g class="rvfoc" style="stroke:${col}">${[0, 0.6, 1.2].map(d => `<circle class="rp" cx="${cx}" cy="${cy}" r="${R}" style="animation-delay:${d}s"/>`).join("")}`
+    foc = `<g class="rvfoc" style="stroke:${col}">${[0, 1.2].map(d => `<circle class="rp" cx="${cx}" cy="${cy}" r="${R}" style="animation-delay:${d}s"/>`).join("")}`
       + `<circle class="rg" cx="${cx}" cy="${cy}" r="${(fh.rr + 8).toFixed(1)}"/></g>`;
   }
   g.innerHTML = marks.join("") + foc + `<g class="rvl">${txt.join("")}</g>`;
