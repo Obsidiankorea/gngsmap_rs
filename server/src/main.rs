@@ -58,6 +58,7 @@ mod regions;
 mod reply;
 mod reportdata;
 mod reports;
+mod repui;
 mod river;
 mod runner;
 mod runtime;
@@ -318,6 +319,9 @@ fn router(state: AppState, writes: Option<Arc<write::Writes>>) -> Router {
         .route("/api/ai/emdwin", any(gridcalc::emdwin).layer(gzip.clone()))
         .route("/api/ai/ante", any(gridcalc::ante).layer(gzip.clone()))
         .route("/api/bivar", any(gridcalc::bivar).layer(gzip.clone()))
+        // 보고서 앱 화면(PC 앱과 같은 화면) — 보고서 서버로 넘긴다(repui.rs)
+        .route("/rep", any(repui::handle))
+        .route("/rep/{*rest}", any(repui::handle).layer(gzip.clone()))
         .route("/api/reports/wait", any(reports::wait).layer(gzip.clone()))
         .route(
             "/api/reports/wait/file",

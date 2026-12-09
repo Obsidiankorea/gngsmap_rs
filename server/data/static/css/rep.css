@@ -202,3 +202,10 @@ body:has(#rep:not([hidden])) #who { display: none; }
 #rep .jw .card.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 #rep .jw .card.off { opacity: .55; }
 #rep .jw .card.drag { opacity: .4; }
+/* 보고서 앱(PC 앱과 같은 화면 — /rep/ui/, js/08b-reports.js openRep) — 화면을 거의 다 쓰는 창 하나 */
+#rep .jw.app { position: relative; display: block; padding: 0; overflow: hidden; zoom: 1;
+  width: min(1560px, 100vw - 32px); height: min(94vh, 1040px); }
+#rep .jw.app iframe { display: block; width: 100%; height: 100%; border: 0; background: var(--panel); }
+#rep .jw.app .appx { position: absolute; top: 10px; right: 12px; z-index: 2; width: 34px; height: 34px; border-radius: 9px;
+  border: 1px solid var(--line); background: var(--panel); font-size: 15px; line-height: 1; }
+#rep .jw.app .appx:hover { background: color-mix(in oklab, var(--bad) 22%, var(--panel)); }

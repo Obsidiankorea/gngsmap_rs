@@ -41,9 +41,23 @@ const repVals = r => ({ ...Object.fromEntries(r.opts.map(o => [o.key, o.default]
 const repSend = r => { const v = repVals(r); return Object.fromEntries(r.opts.filter(o => !repSame(v[o.key], o.default)).map(o => [o.key, v[o.key]])); };
 const repChanged = r => r.opts.some(o => { const s = repPref().opts?.[r.id]; return s && o.key in s && !repSame(s[o.key], o.default); });
 
+/* 보고서 앱 — PC 앱(기상재난관리)과 **같은 화면**을 띄운다. 화면 파일 · 카드 · 작업은 jaenan_rs 한 벌(webui/static + jaenan-ui),
+   보고서 서버가 /ui/ 로 주고 이 서버가 /rep/ 로 넘긴다(server/src/repui.rs). 한 번 띄운 화면은 닫아도 그대로 둔다(다시 열면 하던 자리).
+   예전 보고서 창(아래 repDraw …)은 주소에 ?rep=old 를 붙이면 */
+const REP_APP = new URLSearchParams(location.search).get("rep") !== "old";
 async function openRep() {
   REP.back = document.activeElement;
   $("rep").hidden = false;
+  if (REP_APP) {
+    if (!$("rep-app")) {
+      $("rep").innerHTML = `<div class="jw app" role="dialog" aria-modal="true" aria-label="보고서 — 기상재난관리">
+        <button type="button" class="appx" id="rep-appx" title="닫기 (바깥을 눌러도)" aria-label="보고서 닫기">✕</button>
+        <iframe id="rep-app" src="/rep/ui/index.html" title="보고서 — 기상재난관리(PC 앱과 같은 화면)"></iframe></div>`;
+      $("rep-appx").onclick = closeRep;
+    }
+    $("rep-app").focus();
+    return;
+  }
   repDraw();
   try { REP.d = await getJson("/api/reports"); } catch (e) { REP.d = { err: e.message, reports: [], groups: [] }; }
   if (!$("rep").hidden) repDraw();
@@ -581,6 +595,7 @@ function repCmChange(t, r) {
 const repNowT = () => { const d = new Date(), p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(d.getMinutes())}`; };
 const repBase = () => (REP.pin && REP.base) || repNowT();
 function repDraw() {
+  if (REP_APP && $("rep-app")) return;                 // 보고서 앱을 띄웠으면 예전 창은 그리지 않는다
   const d = REP.d, list = d?.reports || [], gs = d?.groups || [];
   if (!REP.g) REP.g = "*";                                                         /* 처음은 전체(재난기상처럼) */
   if (gs.length && REP.g !== "*" && !gs.includes(REP.g)) REP.g = "*";
