@@ -362,6 +362,10 @@ body.tools-auto.moving #tools { opacity: 1; pointer-events: auto; }
 #legend [data-sk] { cursor: context-menu; }
 #legend .snb { font: 700 11px var(--sans); color: #fff; background: #06101F; border: 1px solid var(--sn-snow, #3DDC84); border-radius: 6px; padding: 0 5px; }
 #legend .snk.m { background: var(--sn-mix, #D56BFF); }
+/* 눈 · 눈/비 색 단계(강수 면과 같은 칸 수) — 눈 오는 곳은 강수량을 이 색으로 */
+#legend .snr { display: inline-flex; border-radius: 3px; overflow: hidden; border: 1px solid var(--line); } #legend .snr i { width: 7px; height: 11px; }
+/* 칸이 이미 눈 색 단계로 칠해졌으면 덮지 않고 테두리만 */
+#wsnow .sna.edge { fill: none; stroke-width: 1.6; stroke-linejoin: round; } #wsnow .sna.edge.snow { stroke: var(--sn-snow, #3DDC84); } #wsnow .sna.edge.mix { stroke: var(--sn-mix, #D56BFF); }
 #legend .snlg table { border-collapse: collapse; font: 600 12.5px var(--sans); color: var(--ink-2); }
 #legend .snlg th { font-weight: 600; color: var(--ink-3); text-align: left; padding: 1px 8px 1px 0; }
 #legend .snlg td { padding: 1px 8px 1px 0; font-variant-numeric: tabular-nums; } #legend .snlg td:first-child { color: var(--ink); }

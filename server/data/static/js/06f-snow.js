@@ -36,11 +36,53 @@ const SNOW_ST = [0.5, 1, 3, 5, 10, 20, 30];                       // 눈만 보�
 const SNOW_COL = ["#DCE9F8", "#B9D3F1", "#8DB6E6", "#5E93D6", "#3A6FC0", "#2A4FA0", "#5B3A9E"];
 const snowCol = v => { let c = null; SNOW_ST.forEach((t, i) => { if (v >= t) c = SNOW_COL[i]; }); return c; };
 
+/* 눈 색 단계 — 강수 면을 눈 오는 곳은 초록 단계, 눈/비는 보라 단계로(파랑 단계와 같은 눈금 · 같은 칸 수).
+   ⚠️ 예전에는 그 읍면동을 단색으로 덮어 얼마나 오는지 안 보였다(12-10). 이제 색으로 종류, 짙기로 양을 함께 읽는다.
+   칸마다 **지금 강수 색(테마 · 기상청 색)의 밝기**를 따라 기준색(범례 오른쪽 클릭으로 바꾸는 색)을 밝히거나 어둡게 한다 —
+   어두운 테마는 적을수록 어둡고 밝은 테마는 적을수록 옅어서, 같은 양이면 파랑과 같은 밝기로 보인다 */
+const mixHex = (a, b, p) => { const x = hexRgb(a), y = hexRgb(b); return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * p).toString(16).padStart(2, "0")).join(""); };
+const lumOf = ([r, g, b]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+function snowRamp(k, css) {
+  const base = SNOW_C[k] || SNOW_DEF[k], lb = lumOf(hexRgb(base));
+  return css.map(c => {
+    const l = lumOf(rgbOf(c));
+    return l < lb ? mixHex(base, "#000000", Math.min(0.8, 1 - l / lb)) : mixHex(base, "#ffffff", Math.min(0.85, (l - lb) / (1 - lb || 1)));
+  });
+}
+/* 격자 칸마다 0 = 비(파랑) · 1 = 눈 · 2 = 눈/비 — 읍면동 칸 지도(MEMD)로. 눈 층이 꺼졌거나 '눈만 보기'면 null(파랑 그대로) */
+const PTYM = new Map();
+function snowPtyMask(grid, h, w) {
+  if (!snowOn() || snowOnly() || BV.on) return null;
+  const pty = SNOW.pty || {};
+  if (!Object.values(pty).some(v => v.snow?.length || v.mix?.length)) return null;
+  if (!(MEMD instanceof Uint16Array)) { if (!MEMD) loadEmd().then(() => { if (CUR && V?.s) draw(); drawSnow(); }); return null; }
+  const key = `${grid}|${SNOW.tm}|${JSON.stringify(pty)}|${SNOW_C.snow}|${SNOW_C.mix}`;
+  if (PTYM.has(key)) return PTYM.get(key);
+  const typ = new Map();                                 // 읍면동 id → 1 눈 · 2 눈/비
+  for (const [id, e] of EMDN) { const v = pty[e.sigun]; if (v?.snow?.includes(e.name)) typ.set(id, 1); else if (v?.mix?.includes(e.name)) typ.set(id, 2); }
+  const g = META.grids, hb = g.hr, m = new Uint8Array(h * w);
+  const at = (cc, rr) => cc >= 0 && cc < hb.w && rr >= 0 && rr < hb.h ? typ.get(MEMD[rr * hb.w + cc]) || 0 : 0;
+  if (grid === "hr") { for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) m[r * w + c] = at(c, r); }
+  else {                                                 // 5km 칸 — 가운데 500m 칸의 읍면동
+    const db = g.dfs, [A, B, C] = g.dfs_to_hr.col, [Dd, E, F] = g.dfs_to_hr.row;
+    for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+      const x5 = db.i0 + c, y5 = db.j0 + r;
+      m[r * w + c] = at(Math.round(A * x5 + B * y5 + C) - hb.i0, Math.round(Dd * x5 + E * y5 + F) - hb.j0);
+    }
+  }
+  if (PTYM.size > 8) PTYM.clear();
+  const o = { key, m };
+  PTYM.set(key, o);
+  return o;
+}
+/* 눈 상태가 바뀌면 강수 면도 다시(칸 색이 달라진다) */
+const snowRedraw = () => { if (CUR && V?.s) draw(); };
+
 async function loadSnow() {
   if (SNOW?.sample || CASE) return;
   try { SNOW = await getJson("/api/snow"); } catch { return; }
   if (SNOW.active && !SNOW_OFF && !OV.has("snow")) OV.add("snow");   // 눈 · 대설특보 — 저절로 켠다(설정에는 남기지 않는다)
-  renderLayers(); drawSnow(); buildLegend(); glLate(); modeIcon();
+  renderLayers(); drawSnow(); buildLegend(); glLate(); modeIcon(); snowRedraw();
   if (CARDS && !CARDS.err) renderCards();
 }
 setInterval(loadSnow, 300e3);
@@ -57,9 +99,10 @@ function drawSnow() {
   const fallArea = Object.entries(pty).map(([sg, v]) => {
     const kinds = [["snow", "snow"], ["mix", "mix"]].filter(([k]) => v[k]?.length);
     if (!kinds.length) return "";
-    if (!ETOPO) { const ft = FEAT.find(f => f.properties.sigun === sg); return ft ? `<path class="sna ${kinds[0][1]}${dim(sg)}" d="${PATH(ft)}"/>` : ""; }
+    const ramp = !only && MEMD instanceof Uint16Array && CUR ? " edge" : "";   // 칸이 초록 · 보라 단계로 칠해졌으면 테두리만
+    if (!ETOPO) { const ft = FEAT.find(f => f.properties.sigun === sg); return ft ? `<path class="sna ${kinds[0][1]}${ramp}${dim(sg)}" d="${PATH(ft)}"/>` : ""; }
     return kinds.map(([k, pat]) => ETOPO.objects.emd.geometries.filter(g => g.properties.sigun === sg && v[k].includes(g.properties.name))
-      .map(g => `<path class="sna ${pat}${dim(sg)}" d="${PATH(topojson.feature(ETOPO, g))}"/>`).join("")).join("");
+      .map(g => `<path class="sna ${pat}${ramp}${dim(sg)}" d="${PATH(topojson.feature(ETOPO, g))}"/>`).join("")).join("");
   }).join("");
   const areas = Object.entries(SNOW.siguns || {}).map(([sg, s]) => {
     const ft = FEAT.find(f => f.properties.sigun === sg);
@@ -89,8 +132,8 @@ function snowLegend() {
   if (!snowOn()) return "";
   return `<div class="snlg">
     ${snowOnly() ? `<div class="snsc">${SNOW_ST.map((t, i) => `<span><b style="background:${SNOW_COL[i]}"></b>${t}</span>`).join("")}<span>cm 쌓인 눈</span></div>` : ""}
-    <div class="sw" data-sk="snow" title="오른쪽 클릭 — 색 바꾸기"><b class="snk"></b>눈</div>
-    <div class="sw" data-sk="mix" title="오른쪽 클릭 — 색 바꾸기"><b class="snk m"></b>눈/비</div></div>`;
+    ${["snow", "mix"].map(k => `<div class="sw" data-sk="${k}" title="눈 오는 곳은 강수량을 이 색 단계로(옅으면 적고 짙으면 많다) — 오른쪽 클릭으로 색 바꾸기">${snowOnly()
+      ? `<b class="snk${k === "mix" ? " m" : ""}"></b>` : `<span class="snr">${snowRamp(k, colsOf(kind)).map(c => `<i style="background:${c}"></i>`).join("")}</span>`}${k === "snow" ? "눈" : "눈/비"}</div>`).join("")}</div>`;
 }
 /* 왼쪽 위 화면 단추(#mode) — 지금 오는 것(동네예보 실황 강수형태)을 한눈에.
    비만 · 아무것도 없음 🌧️ · 눈만 🌨️ · 비와 눈이 함께(또는 비/눈) 🌧️ 에 ❄ 배지. 폭염 화면은 ☀️ */
@@ -186,7 +229,7 @@ function snowColPop(ev) {
   pop.style.left = Math.max(4, Math.min(ev.clientX - rc.left + 8, rc.width - pw - 8)) / kk + "px";
   pop.style.top = Math.max(4, Math.min(ev.clientY - rc.top - ph / 2, rc.height - ph - 8)) / kk + "px";
   void pop.offsetWidth; pop.classList.add("open");
-  const set = c => { SNOW_C[k] = c; try { localStorage.setItem("gn-snow-col", JSON.stringify(SNOW_C)); } catch {} snowCss(); };
+  const set = c => { SNOW_C[k] = c; try { localStorage.setItem("gn-snow-col", JSON.stringify(SNOW_C)); } catch {} snowCss(); snowRedraw(); buildLegend(); };
   pop.querySelectorAll("button[data-c]").forEach(b => b.onclick = e => { e.stopPropagation(); set(b.dataset.c); lgPop(null); });
   pop.querySelector("input[type=color]").oninput = e => set(e.target.value);
 }

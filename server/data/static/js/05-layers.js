@@ -273,7 +273,7 @@ function setOverlay(id, on) {
   if (id === "tide") { if (on) setLyOpen("tide"); loadTide(); }
   if (id === "temp") loadHeat();
   if (id === "snow" && !on) SNOW_OFF = true;               // 끈 뒤로는 눈이 와도 이 창에서 저절로 켜지 않는다
-  if (id === "snow" || id === "snowonly") { drawSnow(); buildLegend(); glLate(); if (CARDS && !CARDS.err) renderCards(); }
+  if (id === "snow" || id === "snowonly") { drawSnow(); buildLegend(); glLate(); snowRedraw(); if (CARDS && !CARDS.err) renderCards(); }
   if (id === "district") { if (on) setLyOpen(id); loadDistrict(); }
   if (id === "stnval") drawStations();
   if (id === "relief" || id === "low" || id === "bldg") glTerrain();

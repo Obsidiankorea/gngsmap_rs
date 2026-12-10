@@ -427,10 +427,12 @@ const seaA = () => SEA_A[SET.sea_grid] ?? SEA_A.dim;
 const OFF = new Map();
 function offscreen(gr) {
   const steps = stepsOf(kind), fac = factor(), css = colsOf(kind), sa = seaA();
-  const key = gr.ck + "|" + steps.join(",") + "|" + fac + "|" + css.join(",") + "|" + document.documentElement.dataset.theme + "|" + sa;
+  const pm = snowPtyMask(gr.grid, gr.h, gr.w);           // 눈 · 눈/비 오는 읍면동 칸 — 그 칸은 초록 · 보라 단계로(06f)
+  const key = gr.ck + "|" + steps.join(",") + "|" + fac + "|" + css.join(",") + "|" + document.documentElement.dataset.theme + "|" + sa + "|" + (pm ? pm.key : "");
   if (OFF.has(key)) return OFF.get(key);
   const { h, w, u, grid } = gr;
   const table = lut(steps, fac, css), land = landMask(grid, h, w);
+  const tabs = pm ? [table, lut(steps, fac, snowRamp("snow", css)), lut(steps, fac, snowRamp("mix", css))] : null;
   const img = document.createElement("canvas"); img.width = w; img.height = h;
   const ic = img.getContext("2d"), id = ic.createImageData(w, h), px = new Uint32Array(id.data.buffer);
   const miss = document.createElement("canvas"); miss.width = w; miss.height = h;
@@ -442,7 +444,7 @@ function offscreen(gr) {
       const v = u[src + c];
       if (v === MISSING) {
         if (land[src + c]) { mp[dst + c] = 0xff000000; nmiss++; }
-      } else if (land[src + c] || sa === 1) px[dst + c] = table[v];
+      } else if (land[src + c] || sa === 1) px[dst + c] = (tabs ? tabs[pm.m[src + c]] : table)[v];
       else if (sa) { const t = table[v]; px[dst + c] = (t & 0xffffff) | (Math.round((t >>> 24) * sa) << 24); }
     }
   }
