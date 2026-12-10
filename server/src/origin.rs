@@ -26,6 +26,50 @@ pub struct Origin {
     client: reqwest::Client,
     /// 스방(GN_BANGJAE=1, 행망 PC) — 이 PC 가 모은 스방 표가 든 state 폴더. 스방 경로만 여기서 답한다
     local: Option<std::path::PathBuf>,
+    /// 받아 둔 묶음의 화면 폴더(GN_STATIC) — 지형 · 도로 · 물길 · 그림 · 외부 라이브러리는 서버에 묻지 않고 여기서
+    assets: Option<std::path::PathBuf>,
+}
+
+/// 바뀌지 않는 지형 자료 폴더 — 묶음(static/)에 다 들어 있다. 화면(html · js · css)은 서버 판을 따른다
+const ASSET_DIRS: [&str; 5] = ["terrain/", "roads/", "water/", "img/", "vendor/"];
+
+/// 지형 자산 — 경계 · 칸 지도(바이너리에 든 것)와 묶음의 지형 · 도로 · 물길 파일. 없으면 None(서버에 묻는다)
+async fn asset_here(dir: Option<&std::path::Path>, path: &str) -> Option<Response> {
+    if let Some(n) = path.strip_prefix("/api/grid/geo/") {
+        let &(_, kind, bytes) = crate::grid::GEO_FILES.iter().find(|(f, _, _)| *f == n)?;
+        return Some(crate::grid::geo_response(kind, bytes));
+    }
+    let rel = path.strip_prefix('/')?;
+    if !ASSET_DIRS.iter().any(|d| rel.starts_with(d))
+        || !rel.split('/').all(|s| {
+            !s.is_empty()
+                && !s.starts_with('.')
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+        })
+    {
+        return None;
+    }
+    let b = tokio::fs::read(dir?.join(rel)).await.ok()?;
+    let ct = match rel.rsplit('.').next() {
+        Some("json") => "application/json",
+        Some("png") => "image/png",
+        Some("webp") => "image/webp",
+        Some("svg") => "image/svg+xml",
+        Some("js") => "text/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        _ => "application/octet-stream",
+    };
+    Some(
+        (
+            [
+                (header::CONTENT_TYPE, ct),
+                (header::CACHE_CONTROL, "public, max-age=86400"),
+            ],
+            b,
+        )
+            .into_response(),
+    )
 }
 
 /// `GN_ORIGIN` 이 있으면 (주소, 열쇠) — 주소는 http(s) 만, 열쇠가 비면 None(열쇠 없이 서버를 부르면 로그인 화면만 온다)
@@ -69,6 +113,7 @@ impl Origin {
             key,
             client,
             local: None,
+            assets: None,
         })
     }
 }
@@ -138,6 +183,7 @@ pub async fn serve(base: String, key: String) -> anyhow::Result<()> {
         tracing::info!("스방 수집 켜짐 — 스방 경로는 이 PC 자료로");
         o.local = Some(st);
     }
+    o.assets = std::env::var_os("GN_STATIC").map(std::path::PathBuf::from);
     let bind = local_bind();
     let listener = tokio::net::TcpListener::bind(bind).await?;
     tracing::info!(%bind, origin = %base, "gn-server — 받는 곳 서버(수집 없음 · 읽기만 · 이 PC 에서만)");
@@ -206,6 +252,10 @@ async fn relay(State(o): State<Origin>, req: Request) -> Response {
     {
         return r;
     }
+    // 지형 자산은 받아 둔 묶음에서 — 행망에서 서버가 느리거나 막혀도 지도 바탕은 바로 그린다
+    if let Some(r) = asset_here(o.assets.as_deref(), req.uri().path()).await {
+        return r;
+    }
     let url = format!("{}{}", o.base, path_q);
     let mut headers = HeaderMap::new();
     for h in PASS_REQ {
@@ -257,6 +307,29 @@ async fn relay(State(o): State<Origin>, req: Request) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn 지형_자산은_묶음에서() {
+        let d = std::env::temp_dir().join(format!("gn-asset-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("terrain")).unwrap();
+        std::fs::write(d.join("terrain/terrain.json"), b"{}").unwrap();
+        let ok = asset_here(Some(&d), "/terrain/terrain.json").await.unwrap();
+        assert_eq!(ok.status(), StatusCode::OK);
+        assert!(
+            asset_here(Some(&d), "/api/grid/geo/gyeongnam.topo.json")
+                .await
+                .is_some()
+        );
+        assert!(
+            asset_here(None, "/api/grid/geo/mask_emd.u16.gz")
+                .await
+                .is_some()
+        );
+        assert!(asset_here(Some(&d), "/terrain/../secret").await.is_none());
+        assert!(asset_here(Some(&d), "/js/01-core.js").await.is_none()); // 화면은 서버 판
+        assert!(asset_here(Some(&d), "/terrain/none.json").await.is_none()); // 없으면 서버에
+        std::fs::remove_dir_all(d).ok();
+    }
     use axum::{extract::Request as Req, routing::get};
 
     #[test]

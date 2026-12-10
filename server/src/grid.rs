@@ -17,7 +17,7 @@ use crate::{AppState, gridcalc, ported, proxy};
 
 /// server/data/geo 의 지도 자료(이 저장소가 원본, 바이너리에 넣는다).
 /// (이름, 형식 — None 이면 이미 gzip 이라 Content-Encoding 으로, 내용)
-const GEO_FILES: [(&str, Option<&str>, &[u8]); 7] = [
+pub(crate) const GEO_FILES: [(&str, Option<&str>, &[u8]); 7] = [
     (
         "gyeongnam.topo.json",
         Some("application/json"),
@@ -150,21 +150,26 @@ pub async fn geo(
         return proxy::send(&app.up, peer, req).await;
     };
     ported::read(app, peer, req, move |_, _| {
-        let cache = (header::CACHE_CONTROL, "public, max-age=86400");
-        Ok(Some(match kind {
-            Some(ct) => ([(header::CONTENT_TYPE, ct), cache], bytes).into_response(),
-            None => (
-                [
-                    (header::CONTENT_TYPE, "application/octet-stream"),
-                    (header::CONTENT_ENCODING, "gzip"),
-                    cache,
-                ],
-                bytes,
-            )
-                .into_response(),
-        }))
+        Ok(Some(geo_response(kind, bytes)))
     })
     .await
+}
+
+/// 지도 자료 한 벌의 답 — 받는 곳 모드(origin.rs)도 서버에 묻지 않고 이것을 낸다
+pub(crate) fn geo_response(kind: Option<&'static str>, bytes: &'static [u8]) -> Response {
+    let cache = (header::CACHE_CONTROL, "public, max-age=86400");
+    match kind {
+        Some(ct) => ([(header::CONTENT_TYPE, ct), cache], bytes).into_response(),
+        None => (
+            [
+                (header::CONTENT_TYPE, "application/octet-stream"),
+                (header::CONTENT_ENCODING, "gzip"),
+                cache,
+            ],
+            bytes,
+        )
+            .into_response(),
+    }
 }
 
 /// 파이썬 판 없이(GN_NO_PYTHON)의 404(LookupError) — `{"detail": 글}`
