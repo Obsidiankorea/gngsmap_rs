@@ -1,0 +1,500 @@
+//! 스방(경남 스마트 통합 방재시스템, **내부망**) 수집 — 파이썬 판 `app/bangjae.py` · `app/collectors/bangjae_rain.py` 그대로.
+//!
+//! 언레이드 서버는 내부망에 닿지 않아 돌리지 않는다(12-04 결정). 보고서 PC 앱 [런처 열기]가 **행망 PC** 에서 띄운
+//! 대시보드만 `GN_BANGJAE=1` 로 켠다(서버 `bangjae_loop`) — 화면은 이미 이 표를 읽는다(`/api/rain?src=bangjae` · `/api/bangjae`).
+//!
+//! - 주소 `GN_BANGJAE_URL`(없으면 http://112.100.10.186:8080), 계정 `GN_BANGJAE_ID` · `GN_BANGJAE_PW`(PC 앱이 제 키 파일 ·
+//!   스방 프로그램 계정 파일에서 찾아 넘긴다). **계정이 없어도 부른다** — 내부망에서는 로그인 없이 오는 자리가 있다.
+//! - 로그인: 빈 배열 `[]` 이 오면 로그인 신호 → POST /loginProcess {USER_ID, USER_PWD = SHA1(pw) hex} → 한 번 더.
+//!   세션 쿠키 이름은 `PLATFORM3_JSESSIONID` 류(이름에 JSESSIONID 가 들어 있으면 인정).
+//! - 시군 평균 + 다우지점: `dt090/list3` → `bangjae_rain`(기간 누적, 어제 00시~지금). 시각은 `as_of`.
+//! - 지점별 시간강우: `dt096/list`(toTime=23) → `bangjae_hourly`(스방 시각 그대로). 00시 칸은 '일' 줄 00시로 메운다.
+//!   지난 날은 그 날이 끝난 뒤에 받아 둔 것이 있으면 다시 받지 않는다.
+//! - 실패는 '자료 없음'으로 저장하지 않는다(collect_log 에 실패로만). 계정 · 값은 글에 내지 않는다.
+
+use std::{path::Path, time::Duration};
+
+use anyhow::{Context, Result, anyhow, bail};
+use chrono::{Duration as CDuration, NaiveDateTime, Timelike};
+use rusqlite::params;
+use serde_json::Value;
+
+use crate::store::Store;
+
+pub const DEFAULT_BASE: &str = "http://112.100.10.186:8080";
+const LAG_MINUTES: i64 = 5;
+const DAYS: i64 = 2;
+const SHORT: [&str; 18] = [
+    "창원", "진주", "통영", "사천", "김해", "밀양", "거제", "양산", "의령", "함안", "창녕", "고성",
+    "남해", "하동", "산청", "함양", "거창", "합천",
+];
+
+pub struct Conf {
+    pub base: String,
+    pub cred: Option<(String, String)>,
+}
+
+impl Conf {
+    /// `GN_BANGJAE=1` 일 때만
+    pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Option<Self> {
+        if get("GN_BANGJAE").as_deref() != Some("1") {
+            return None;
+        }
+        let base = get("GN_BANGJAE_URL")
+            .map(|s| s.trim().trim_end_matches('/').to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| DEFAULT_BASE.into());
+        let id = get("GN_BANGJAE_ID").unwrap_or_default();
+        let pw = get("GN_BANGJAE_PW").unwrap_or_default();
+        let cred = (!id.trim().is_empty() && !pw.is_empty()).then(|| (id.trim().to_string(), pw));
+        Some(Self { base, cred })
+    }
+}
+
+/// '거창군' · '거창' → '거창'
+pub fn short_sigun(name: &str) -> String {
+    let s = name.trim();
+    if SHORT.contains(&s) {
+        return s.into();
+    }
+    let mut cs: Vec<char> = s.chars().collect();
+    if matches!(cs.last(), Some('시' | '군')) {
+        cs.pop();
+        let t: String = cs.into_iter().collect();
+        if SHORT.contains(&t.as_str()) {
+            return t;
+        }
+    }
+    s.into()
+}
+
+/// 다우지점 '상동(3.0)' → ('상동', 3.0)
+pub fn parse_daw(s: &str) -> (Option<String>, Option<f64>) {
+    let s = s.trim();
+    let (Some(open), true) = (s.rfind('('), s.ends_with(')')) else {
+        return (None, None);
+    };
+    let name = s[..open].trim();
+    if name.is_empty() {
+        return (None, None);
+    }
+    let v = s[open + 1..s.len() - 1].trim().parse::<f64>().ok();
+    (Some(name.into()), v)
+}
+
+/// (자료 기준시각, 조회 toTime) — 06:47 이면 07시로 묻고 06:42 로 적는다(자정 아래로는 안 민다)
+pub fn as_of(now: NaiveDateTime) -> (NaiveDateTime, u32) {
+    let to = (now.hour() + 1).min(23);
+    let floor = now.date().and_hms_opt(0, 0, 0).unwrap_or(now);
+    ((now - CDuration::minutes(LAG_MINUTES)).max(floor), to)
+}
+
+fn num(v: &Value) -> Option<f64> {
+    match v {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    }
+}
+fn txt(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.trim().into(),
+        Value::Null => String::new(),
+        x => x.to_string(),
+    }
+}
+
+/// dt090/list3 → [(시군, 평균, 다우 이름, 다우 값)]
+pub fn parse_list3(rows: &[Value]) -> Vec<(String, f64, Option<String>, Option<f64>)> {
+    rows.iter()
+        .filter_map(|o| {
+            let name = txt(&o["org_name"]);
+            if name.is_empty() {
+                return None;
+            }
+            let mm = num(&o["totalsum"])?;
+            let (dn, dv) = parse_daw(&txt(&o["rtu_area"]));
+            Some((name, mm.max(0.0), dn, dv.map(|v| v.max(0.0))))
+        })
+        .collect()
+}
+
+/// 지점 하루 시간강우 — (장치코드, 이름, 짧은 시군, 24칸)
+pub type Station = (String, String, String, [Option<f64>; 24]);
+
+/// dt096/list → 지점들. '시간' 줄을 쓰고, 00시가 비면 '일' 줄 00시로
+pub fn parse_dt096(rows: &[Value]) -> Vec<Station> {
+    let cell = |r: &Value, h: usize| -> Option<f64> {
+        let raw = txt(&r[format!("times{h:02}")]);
+        if raw.is_empty() || raw == "null" {
+            return None;
+        }
+        raw.parse::<f64>().ok().map(|v| v.max(0.0))
+    };
+    let day: std::collections::HashMap<String, &Value> = rows
+        .iter()
+        .filter(|r| txt(&r["gubun"]) == "일")
+        .map(|r| (txt(&r["lnk_id"]), r))
+        .collect();
+    rows.iter()
+        .filter(|r| txt(&r["gubun"]) == "시간")
+        .filter_map(|r| {
+            let stn = txt(&r["lnk_id"]);
+            if stn.is_empty() {
+                return None;
+            }
+            let mut mm = [None; 24];
+            for (h, m) in mm.iter_mut().enumerate() {
+                *m = cell(r, h);
+            }
+            if mm[0].is_none()
+                && let Some(d) = day.get(&stn)
+            {
+                mm[0] = cell(d, 0);
+            }
+            Some((
+                stn,
+                txt(&r["rtu_name"]),
+                short_sigun(&txt(&r["org_name"])),
+                mm,
+            ))
+        })
+        .collect()
+}
+
+/// SHA1 hex(소문자) — 사이트의 CryptoJS.SHA1(pw)
+pub fn sha1_hex(s: &str) -> String {
+    // 작은 SHA-1(상자를 더하지 않으려고) — FIPS 180-4
+    let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
+    let mut m = s.as_bytes().to_vec();
+    let bits = (m.len() as u64).wrapping_mul(8);
+    m.push(0x80);
+    while m.len() % 64 != 56 {
+        m.push(0);
+    }
+    m.extend_from_slice(&bits.to_be_bytes());
+    for c in m.chunks(64) {
+        let mut w = [0u32; 80];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([c[4 * i], c[4 * i + 1], c[4 * i + 2], c[4 * i + 3]]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+        let [mut a, mut b, mut cc, mut d, mut e] = h;
+        for (i, wi) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..=19 => ((b & cc) | (!b & d), 0x5A827999),
+                20..=39 => (b ^ cc ^ d, 0x6ED9EBA1),
+                40..=59 => ((b & cc) | (b & d) | (cc & d), 0x8F1BBCDC),
+                _ => (b ^ cc ^ d, 0xCA62C1D6),
+            };
+            let t = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(*wi);
+            e = d;
+            d = cc;
+            cc = b.rotate_left(30);
+            b = a;
+            a = t;
+        }
+        for (x, y) in h.iter_mut().zip([a, b, cc, d, e]) {
+            *x = x.wrapping_add(y);
+        }
+    }
+    h.iter().map(|x| format!("{x:08x}")).collect()
+}
+
+/// 세션 하나 — 쿠키는 손으로(서버 reqwest 에 cookies 기능이 없다)
+pub struct Client {
+    http: reqwest::Client,
+    conf: Conf,
+    cookie: Option<String>,
+}
+
+impl Client {
+    pub fn new(conf: Conf) -> Result<Self> {
+        let http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(5)) // 내부망 밖이면 빨리 포기
+            .timeout(Duration::from_secs(60)) // list3 가 느리다
+            .build()?;
+        Ok(Self {
+            http,
+            conf,
+            cookie: None,
+        })
+    }
+
+    fn keep_cookie(&mut self, r: &reqwest::Response) {
+        let got: Vec<String> = r
+            .headers()
+            .get_all(reqwest::header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .filter_map(|v| v.split(';').next())
+            .map(|v| v.trim().to_string())
+            .collect();
+        if !got.is_empty() {
+            self.cookie = Some(got.join("; "));
+        }
+    }
+    fn logged_in(&self) -> bool {
+        self.cookie
+            .as_deref()
+            .is_some_and(|c| c.contains("JSESSIONID"))
+    }
+
+    async fn login(&mut self) -> Result<()> {
+        let Some((id, pw)) = self.conf.cred.clone() else {
+            bail!("스방 계정이 없다(BANGJAE_ID · BANGJAE_PW)");
+        };
+        let body = serde_json::json!({"USER_ID": id, "USER_PWD": sha1_hex(&pw)});
+        let mut rb = self
+            .http
+            .post(format!("{}/loginProcess", self.conf.base))
+            .header("content-type", "application/json")
+            .body(body.to_string());
+        if let Some(c) = &self.cookie {
+            rb = rb.header(reqwest::header::COOKIE, c);
+        }
+        let r = rb.send().await.context("스방 로그인")?;
+        self.keep_cookie(&r);
+        let d: Value = serde_json::from_slice(&r.bytes().await?)
+            .map_err(|_| anyhow!("로그인 응답이 JSON 이 아니다 — 내부망 연결을 확인한다"))?;
+        if d["USER_OK"].as_bool() == Some(true)
+            || matches!(&d["USER_OK"], Value::String(s) if s == "true" || s == "Y")
+        {
+            return Ok(());
+        }
+        if txt(&d["IS_LOCK"]).eq_ignore_ascii_case("Y") {
+            bail!("로그인 실패가 쌓여 계정이 잠겼다");
+        }
+        bail!("아이디 또는 비밀번호가 맞지 않는다")
+    }
+
+    async fn once(&mut self, path: &str, q: &[(&str, String)]) -> Result<Value> {
+        let mut rb = self.http.get(format!("{}{path}", self.conf.base)).query(q);
+        if let Some(c) = &self.cookie {
+            rb = rb.header(reqwest::header::COOKIE, c);
+        }
+        let r = rb.send().await?;
+        self.keep_cookie(&r);
+        if !r.status().is_success() {
+            bail!("HTTP {}", r.status().as_u16());
+        }
+        Ok(serde_json::from_slice(&r.bytes().await?)?)
+    }
+
+    /// GET 한 번 — 빈 배열이면 로그인하고 한 번 더. 한 번 다시 시도
+    pub async fn get(&mut self, path: &str, q: &[(&str, String)]) -> Result<Vec<Value>> {
+        let mut last = None;
+        for attempt in 0..2 {
+            match self.once(path, q).await {
+                Ok(v) => {
+                    let v = if v.as_array().is_some_and(Vec::is_empty) && !self.logged_in() {
+                        self.login().await?;
+                        self.once(path, q).await?
+                    } else {
+                        v
+                    };
+                    return Ok(v.as_array().cloned().unwrap_or_default());
+                }
+                Err(e) if e.to_string().contains("계정") => return Err(e),
+                Err(e) => last = Some(e),
+            }
+            if attempt == 0 {
+                tokio::time::sleep(Duration::from_millis(800)).await;
+            }
+        }
+        Err(anyhow!(
+            "{path} 실패: {}",
+            last.map(|e| e.to_string()).unwrap_or_default()
+        ))
+    }
+}
+
+/// 한 바퀴 — 시군 평균(list3) + 지점 시간강우(dt096). 결과 글(collect_log detail)
+pub async fn collect(c: &mut Client, state: &Path, now: NaiveDateTime) -> Result<String> {
+    let at = now.format("%Y-%m-%d %H:%M").to_string();
+    let (base, to_time) = as_of(now);
+    let tm = base.format("%Y-%m-%d %H:%M").to_string();
+    let fr = (now - CDuration::days(DAYS - 1))
+        .format("%Y%m%d")
+        .to_string();
+    let to = now.format("%Y%m%d").to_string();
+    let rows = c
+        .get(
+            "/dt090/list3",
+            &[
+                ("frDate", fr.clone()),
+                ("toDate", to.clone()),
+                ("toTime", format!("{to_time:02}")),
+            ],
+        )
+        .await?;
+    let rain = parse_list3(&rows);
+    if rain.is_empty() {
+        bail!("빈 응답(로그인 · 점검 확인)");
+    }
+    // 지난 날 · 오늘 시간강우
+    let mut days = vec![];
+    for i in (0..DAYS).rev() {
+        let d = (now - CDuration::days(i)).date();
+        let name = d.format("%Y-%m-%d").to_string();
+        if i > 0 {
+            let after = (d + CDuration::days(1))
+                .format("%Y-%m-%d 00:00")
+                .to_string();
+            let st = Store::open(state)?;
+            let n: i64 = st.con.query_row(
+                "SELECT COUNT(*) FROM bangjae_hourly WHERE tm BETWEEN ? AND ? AND fetched_at >= ?",
+                params![format!("{name} 00:00"), format!("{name} 23:59"), after],
+                |r| r.get(0),
+            )?;
+            if n > 0 {
+                continue;
+            }
+        }
+        match c
+            .get(
+                "/dt096/list",
+                &[
+                    ("orgCode", String::new()),
+                    ("rtuMbdy", "total".into()),
+                    ("toDate", d.format("%Y%m%d").to_string()),
+                    ("toTime", "23".into()),
+                ],
+            )
+            .await
+        {
+            Ok(r) => days.push((name, parse_dt096(&r))),
+            Err(e) => tracing_warn(&format!("{name} 시간강우 실패: {e}")),
+        }
+    }
+    let mut st = Store::open(state)?;
+    let tx = st.con.transaction()?;
+    for (s, mm, dn, dv) in &rain {
+        tx.execute(
+            "INSERT OR REPLACE INTO bangjae_rain(tm, sigun, mm, daw_name, daw_mm, fr, to_date, hour, fetched_at)
+             VALUES(?,?,?,?,?,?,?,?,?)",
+            params![tm, s, mm, dn, dv, fr, to, to_time, at],
+        )?;
+    }
+    let mut cells = 0;
+    for (day, stations) in &days {
+        for (stn, name, sigun, mm) in stations {
+            for (h, v) in mm.iter().enumerate() {
+                let Some(v) = v else { continue }; // 아직 안 온 칸은 빈 칸으로 굳히지 않는다
+                tx.execute(
+                    "INSERT OR REPLACE INTO bangjae_hourly(tm, stn, name, sigun, mm, fetched_at) VALUES(?,?,?,?,?,?)",
+                    params![format!("{day} {h:02}:00"), stn, name, sigun, v, at],
+                )?;
+                cells += 1;
+            }
+        }
+    }
+    tx.commit()?;
+    let top = rain
+        .iter()
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(s, mm, dn, dv)| {
+            let tail = match (dn, dv) {
+                (Some(n), Some(v)) => format!("({n} {v:.1})"),
+                _ => String::new(),
+            };
+            format!("최다 {s} {mm:.1}mm{tail}")
+        })
+        .unwrap_or_default();
+    Ok(format!(
+        "{}개 시군 · {fr}~{to} {to_time:02}시 → {tm} 기준 · {top} · 시간표 {cells}칸",
+        rain.len()
+    ))
+}
+
+fn tracing_warn(s: &str) {
+    eprintln!("[스방] {s}");
+}
+
+/// 바퀴 — 켤 때 한 번, 그 뒤 10분마다(파이썬 판 bangjae 600초). 결과는 collect_log 'bangjae'
+pub async fn run_loop(conf: Conf, state: std::path::PathBuf) {
+    let mut c = match Client::new(conf) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("[스방] 시작 못 함: {e}");
+            return;
+        }
+    };
+    loop {
+        let now = chrono::Local::now().naive_local();
+        let at = now.format("%Y-%m-%d %H:%M").to_string();
+        let (ok, detail) = match collect(&mut c, &state, now).await {
+            Ok(d) => (true, d),
+            Err(e) => (false, format!("조회 실패: {e}")),
+        };
+        if let Ok(st) = Store::open(&state) {
+            let _ = st.log_collect("bangjae", ok, &at, &detail);
+        }
+        tokio::time::sleep(Duration::from_secs(600)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn sha1_matches_known() {
+        assert_eq!(sha1_hex("abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
+        assert_eq!(sha1_hex(""), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+    }
+
+    #[test]
+    fn names_and_daw() {
+        assert_eq!(short_sigun("거창군"), "거창");
+        assert_eq!(short_sigun("창원시"), "창원");
+        assert_eq!(short_sigun("고성"), "고성");
+        assert_eq!(short_sigun("부산시"), "부산시");
+        assert_eq!(parse_daw("상동(3.0)"), (Some("상동".into()), Some(3.0)));
+        assert_eq!(
+            parse_daw(" 학림 ( 12.5 ) "),
+            (Some("학림".into()), Some(12.5))
+        );
+        assert_eq!(parse_daw(""), (None, None));
+    }
+
+    #[test]
+    fn as_of_rules() {
+        let t = |s: &str| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();
+        assert_eq!(as_of(t("2026-12-09 06:47")), (t("2026-12-09 06:42"), 7));
+        assert_eq!(as_of(t("2026-12-09 00:02")), (t("2026-12-09 00:00"), 1));
+        assert_eq!(as_of(t("2026-12-09 23:30")).1, 23);
+    }
+
+    #[test]
+    fn list3_and_dt096() {
+        let r = parse_list3(&[
+            json!({"org_name": "창원시", "totalsum": "12.5", "rtu_area": "상동(30.0)"}),
+            json!({"org_name": "진주시", "totalsum": -0.1, "rtu_area": ""}),
+            json!({"org_name": "", "totalsum": 1}),
+        ]);
+        assert_eq!(r.len(), 2);
+        assert_eq!(
+            r[0],
+            ("창원시".into(), 12.5, Some("상동".into()), Some(30.0))
+        );
+        assert_eq!(r[1].1, 0.0);
+        let s = parse_dt096(&[
+            json!({"gubun": "시간", "lnk_id": "BJ7", "rtu_name": "학림", "org_name": "고성군", "times00": "", "times01": "2.5", "times02": null}),
+            json!({"gubun": "일", "lnk_id": "BJ7", "times00": "1.0"}),
+        ]);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].2, "고성");
+        assert_eq!(s[0].3[0], Some(1.0)); // 00시 = 일 줄
+        assert_eq!(s[0].3[1], Some(2.5));
+        assert_eq!(s[0].3[2], None);
+    }
+}

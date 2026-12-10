@@ -4,6 +4,7 @@
 //! 파이썬 판 `main.run_one` 처럼, 수집기가 예외로 끝나면 `collect_log` 에 **이 컴퓨터 시계**로 실패를 적는다(`record_failure`).
 
 pub mod alerts;
+pub mod bangjae;
 pub mod forecast;
 pub mod gridrain;
 pub mod gridstore;

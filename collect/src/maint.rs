@@ -12,12 +12,24 @@
 use std::{
     collections::HashSet,
     ffi::OsStr,
-    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     time::Duration as StdDuration,
 };
 
 use chrono::{Duration, NaiveDateTime};
+
+/// 파일 이름 바이트 — 유닉스는 그대로, 윈도(PC 대시보드)는 UTF-8 로 바꿔서(이름은 늘 ASCII 라 같다)
+fn os_bytes(s: &OsStr) -> std::borrow::Cow<'_, [u8]> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        std::borrow::Cow::Borrowed(s.as_bytes())
+    }
+    #[cfg(not(unix))]
+    {
+        std::borrow::Cow::Owned(s.to_string_lossy().into_owned().into_bytes())
+    }
+}
 use rusqlite::{Connection, backup::Backup, types::Value};
 
 use crate::{
@@ -143,7 +155,8 @@ fn backup(st: &Store, state: &Path, now: NaiveDateTime) -> Result<PathBuf, Fail>
     for e in std::fs::read_dir(&d).map_err(io)? {
         let e = e.map_err(io)?;
         let raw = e.file_name();
-        let b = raw.as_bytes();
+        let b = os_bytes(&raw);
+        let b = &b[..];
         if b.len() >= "gnweather-.db".len() && b.starts_with(b"gnweather-") && b.ends_with(b".db") {
             olds.push(name_of(&raw)?.to_string());
         }
@@ -256,7 +269,7 @@ fn usage_would_raise(st: &Store) -> Result<(), Fail> {
         };
         for e in rd.flatten() {
             let p = e.path();
-            if e.file_name().as_bytes().ends_with(b".u16.gz") && std::fs::metadata(&p).is_err() {
+            if os_bytes(&e.file_name()).ends_with(b".u16.gz") && std::fs::metadata(&p).is_err() {
                 return Err(Fail::Py(format!(
                     "[Errno 2] No such file or directory: {}",
                     crate::py::str_repr(&p.to_string_lossy())
@@ -348,7 +361,7 @@ fn grid_keys(dir: &Path) -> Result<Vec<String>, Fail> {
     for e in rd {
         let e = e.map_err(io)?;
         let raw = e.file_name();
-        if raw.as_bytes().ends_with(b".u16.gz") {
+        if os_bytes(&raw).ends_with(b".u16.gz") {
             let n = name_of(&raw)?;
             ks.push(n[..n.len() - ".u16.gz".len()].to_string());
         }

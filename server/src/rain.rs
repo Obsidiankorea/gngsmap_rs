@@ -427,6 +427,21 @@ fn rain_bangjae(
     })))
 }
 
+/// PC 대시보드 'gisang.day 에서 받기' + 스방(origin.rs) — `/api/rain?src=bangjae` 만 이 PC DB 에서 답한다(나머지는 서버로).
+/// 스방 요청이 아니거나 답을 못 만들면 None(서버에 묻는다)
+pub(crate) fn bangjae_local(
+    con: &Connection,
+    query: Option<&str>,
+) -> anyhow::Result<Option<Value>> {
+    let Some((hours, true, tail)) = params(query) else {
+        return Ok(None);
+    };
+    let Some(off) = Off::load(con)? else {
+        return Ok(None);
+    };
+    Ok(rain_bangjae(con, hours, clock::now(), tail, &off)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::params;

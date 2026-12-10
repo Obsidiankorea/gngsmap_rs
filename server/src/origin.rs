@@ -1,0 +1,341 @@
+//! 받는 곳 gisang.day — PC 에서 띄운 대시보드가 **수집하지 않고** 서버(gisang.day)가 받아 둔 것을 보여 준다.
+//!
+//! 보고서 PC 앱의 [런처 열기] › 'gisang.day 에서 받기' 가 이 모양으로 띄운다:
+//! - `GN_ORIGIN` = 서버 주소(https://gisang.day), `GN_ORIGIN_KEY` = 서버 읽기 열쇠(서버의 기계 열쇠 `GN_API_KEY` — PC 공용 키 파일 `GN_SERVER_KEY`).
+//! - 이 PC 의 DB · 수집기 · 바깥 API 는 하나도 켜지 않는다. 오는 요청을 그대로 서버에 묻고(열쇠를 붙여) 답을 돌려준다.
+//! - **읽기만** — 서버의 기계 열쇠는 GET 만 통과하므로 GET · HEAD 밖은 여기서 405.
+//! - **이 PC 에서만** — 열쇠를 붙여 주는 다리라 늘 127.0.0.1 에만 연다(`GN_BIND` 가 바깥 주소여도 무시). 이 PC 가 아닌 Host 머리도 막는다.
+//! - 값(열쇠)은 로그 · 오류 글에 내지 않는다.
+
+use std::net::SocketAddr;
+
+use axum::{
+    Router,
+    body::Body,
+    extract::{Request, State},
+    http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::any,
+};
+use futures_util::TryStreamExt;
+
+#[derive(Clone)]
+pub struct Origin {
+    base: String,
+    key: HeaderValue,
+    client: reqwest::Client,
+    /// 스방(GN_BANGJAE=1, 행망 PC) — 이 PC 가 모은 스방 표가 든 state 폴더. 스방 경로만 여기서 답한다
+    local: Option<std::path::PathBuf>,
+}
+
+/// `GN_ORIGIN` 이 있으면 (주소, 열쇠) — 주소는 http(s) 만, 열쇠가 비면 None(열쇠 없이 서버를 부르면 로그인 화면만 온다)
+pub fn from_env() -> Option<anyhow::Result<(String, String)>> {
+    let base = std::env::var("GN_ORIGIN").ok()?;
+    let base = base.trim().trim_end_matches('/').to_owned();
+    if base.is_empty() {
+        return None;
+    }
+    Some(
+        check(
+            &base,
+            std::env::var("GN_ORIGIN_KEY").unwrap_or_default().trim(),
+        )
+        .map(|k| (base, k)),
+    )
+}
+
+fn check(base: &str, key: &str) -> anyhow::Result<String> {
+    if !(base.starts_with("https://") || base.starts_with("http://")) {
+        anyhow::bail!("GN_ORIGIN 은 https://주소 꼴이어야 한다");
+    }
+    if key.is_empty() {
+        anyhow::bail!("GN_ORIGIN_KEY(서버 읽기 열쇠)가 비었다 — 서버 자료를 받을 수 없다");
+    }
+    Ok(key.to_owned())
+}
+
+impl Origin {
+    pub fn new(base: &str, key: &str) -> anyhow::Result<Self> {
+        let mut key = HeaderValue::from_str(key)
+            .map_err(|_| anyhow::anyhow!("GN_ORIGIN_KEY 에 쓸 수 없는 글자가 있다"))?;
+        key.set_sensitive(true);
+        let client = reqwest::Client::builder()
+            // 리다이렉트는 브라우저가 따라가게(주소는 아래 `local_location` 이 이 PC 것으로)
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .build()?;
+        Ok(Self {
+            base: base.trim_end_matches('/').to_owned(),
+            key,
+            client,
+            local: None,
+        })
+    }
+}
+
+/// 스방 경로를 이 PC DB 에서 — `/api/bangjae` · `/api/rain?src=bangjae`. 답을 못 만들면 None(서버에 묻는다 — 거기엔 스방이 없어 기상청으로 물러선다)
+async fn bangjae_here(
+    state: &std::path::Path,
+    path: &str,
+    query: Option<&str>,
+) -> Option<Response> {
+    if !matches!(path, "/api/bangjae" | "/api/rain") {
+        return None;
+    }
+    let (db, path, query) = (
+        state.join("gnweather.db"),
+        path.to_owned(),
+        query.map(str::to_owned),
+    );
+    let v = tokio::task::spawn_blocking(move || -> anyhow::Result<Option<serde_json::Value>> {
+        let con =
+            rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        con.busy_timeout(std::time::Duration::from_secs(5))?;
+        if path == "/api/bangjae" {
+            crate::layers::bangjae_rain(&con)
+        } else {
+            crate::rain::bangjae_local(&con, query.as_deref())
+        }
+    })
+    .await
+    .ok()?;
+    match v {
+        Ok(Some(v)) => Some(crate::ported::json(&v)),
+        Ok(None) => None,
+        Err(e) => {
+            tracing::warn!(error = %e, "스방 표를 못 읽었다 — 서버에 묻는다");
+            None
+        }
+    }
+}
+
+/// 이 PC 에서만 — 127.0.0.1 의 그 포트(GN_BIND 의 포트, 없으면 8002)
+pub fn local_bind() -> SocketAddr {
+    let port = std::env::var("GN_BIND")
+        .ok()
+        .and_then(|b| b.parse::<SocketAddr>().ok())
+        .map_or(8002, |a| a.port());
+    SocketAddr::from(([127, 0, 0, 1], port))
+}
+
+pub fn router(o: Origin) -> Router {
+    Router::new()
+        .route("/", any(relay))
+        .route("/{*rest}", any(relay))
+        .with_state(o)
+}
+
+pub async fn serve(base: String, key: String) -> anyhow::Result<()> {
+    let mut o = Origin::new(&base, &key)?;
+    // 스방(행망 PC) — 이 PC 가 스방을 모아 그 경로만 여기서 답한다(나머지 자료는 서버)
+    if let (Some(c), Some(st)) = (
+        gn_collect::bangjae::Conf::from_env(|k| std::env::var(k).ok()),
+        std::env::var_os("GN_STATE"),
+    ) {
+        let st = std::path::PathBuf::from(st);
+        gn_collect::store::Store::open(&st)?; // 표 만들기
+        tokio::spawn(gn_collect::bangjae::run_loop(c, st.clone()));
+        tracing::info!("스방 수집 켜짐 — 스방 경로는 이 PC 자료로");
+        o.local = Some(st);
+    }
+    let bind = local_bind();
+    let listener = tokio::net::TcpListener::bind(bind).await?;
+    tracing::info!(%bind, origin = %base, "gn-server — 받는 곳 서버(수집 없음 · 읽기만 · 이 PC 에서만)");
+    axum::serve(listener, router(o))
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await?;
+    Ok(())
+}
+
+/// 서버에 실어 보낼 손님 머리 — 열쇠는 따로 붙이고, 쿠키 · 인증 · Host 는 보내지 않는다
+const PASS_REQ: [HeaderName; 6] = [
+    header::ACCEPT,
+    header::ACCEPT_LANGUAGE,
+    header::RANGE,
+    header::IF_NONE_MATCH,
+    header::IF_MODIFIED_SINCE,
+    header::CACHE_CONTROL,
+];
+
+/// 돌려줄 서버 머리 — 연결 머리 · 쿠키 · HSTS(이 PC 는 http)는 뺀다
+fn pass_res(name: &HeaderName) -> bool {
+    !matches!(
+        name.as_str(),
+        "connection"
+            | "keep-alive"
+            | "transfer-encoding"
+            | "upgrade"
+            | "content-length"
+            | "set-cookie"
+            | "strict-transport-security"
+            | "alt-svc"
+    )
+}
+
+/// 서버가 자기 주소로 돌려보내면(로그인 · /→/map.html) 이 PC 주소로
+fn local_location(base: &str, loc: &str) -> String {
+    match loc.strip_prefix(base) {
+        Some("") => "/".into(),
+        Some(rest) if rest.starts_with('/') => rest.into(),
+        _ => loc.into(),
+    }
+}
+
+async fn relay(State(o): State<Origin>, req: Request) -> Response {
+    if !matches!(*req.method(), Method::GET | Method::HEAD) {
+        return (
+            StatusCode::METHOD_NOT_ALLOWED,
+            "gisang.day 에서 받는 모드는 보기만 됩니다 — 바꾸기는 서버 화면(gisang.day)에서",
+        )
+            .into_response();
+    }
+    if let Some(h) = req.headers().get(header::HOST)
+        && !crate::proxy::loopback_host(h.to_str().unwrap_or(""))
+    {
+        return (StatusCode::BAD_REQUEST, "이 PC 에서만 엽니다(localhost)").into_response();
+    }
+    let path_q = req
+        .uri()
+        .path_and_query()
+        .map_or("/", |p| p.as_str())
+        .to_owned();
+    if let Some(st) = &o.local
+        && let Some(r) = bangjae_here(st, req.uri().path(), req.uri().query()).await
+    {
+        return r;
+    }
+    let url = format!("{}{}", o.base, path_q);
+    let mut headers = HeaderMap::new();
+    for h in PASS_REQ {
+        if let Some(v) = req.headers().get(&h) {
+            headers.insert(h, v.clone());
+        }
+    }
+    headers.insert(HeaderName::from_static("x-gn-key"), o.key.clone());
+    let sent = o
+        .client
+        .request(req.method().clone(), &url)
+        .headers(headers)
+        .send()
+        .await;
+    match sent {
+        Ok(res) => {
+            let mut out = Response::builder().status(res.status());
+            if let Some(h) = out.headers_mut() {
+                for (k, v) in res.headers() {
+                    if !pass_res(k) {
+                        continue;
+                    }
+                    if k == header::LOCATION {
+                        let loc = local_location(&o.base, v.to_str().unwrap_or(""));
+                        if let Ok(v) = HeaderValue::from_str(&loc) {
+                            h.append(k.clone(), v);
+                        }
+                    } else {
+                        h.append(k.clone(), v.clone());
+                    }
+                }
+            }
+            let stream = res.bytes_stream().map_err(std::io::Error::other);
+            out.body(Body::from_stream(stream))
+                .unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response())
+        }
+        Err(e) => {
+            // 주소만(열쇠는 머리에만 있어 글에 안 나온다)
+            tracing::warn!(%url, error = %e, "받는 곳 서버에 닿지 못했다");
+            (
+                StatusCode::BAD_GATEWAY,
+                "gisang.day 에 닿지 못했습니다 — 인터넷 · 서버 주소를 확인하세요",
+            )
+                .into_response()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{extract::Request as Req, routing::get};
+
+    #[test]
+    fn needs_https_and_key() {
+        assert!(check("ftp://x", "k").is_err());
+        assert!(check("https://gisang.day", "").is_err());
+        assert_eq!(check("https://gisang.day", "k").unwrap(), "k");
+    }
+
+    #[test]
+    fn location_back_to_this_pc() {
+        let b = "https://gisang.day";
+        assert_eq!(
+            local_location(b, "https://gisang.day/map.html"),
+            "/map.html"
+        );
+        assert_eq!(local_location(b, "https://gisang.day"), "/");
+        assert_eq!(
+            local_location(b, "/login.html?next=/"),
+            "/login.html?next=/"
+        );
+        assert_eq!(
+            local_location(b, "https://other.example/x"),
+            "https://other.example/x"
+        );
+    }
+
+    /// 가짜 서버(loopback)에 열쇠를 붙여 묻고, 쿠키 · 쓰기 · 바깥 Host 는 막는다
+    #[tokio::test]
+    async fn relays_reads_with_key_only() {
+        let up = Router::new().route(
+            "/{*p}",
+            get(|r: Req| async move {
+                let k = r
+                    .headers()
+                    .get("x-gn-key")
+                    .map(|v| v.to_str().unwrap().to_owned());
+                let c = r.headers().contains_key("cookie");
+                (
+                    [("set-cookie", "s=1"), ("location", "http://127.0.0.1:1/x")],
+                    format!(
+                        "{} key={k:?} cookie={c} q={:?}",
+                        r.uri().path(),
+                        r.uri().query()
+                    ),
+                )
+            }),
+        );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, up).await.unwrap() });
+        let o = Origin::new(&format!("http://{addr}"), "k1").unwrap();
+        let app = router(o);
+        let l2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let me = l2.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l2, app).await.unwrap() });
+
+        let c = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        let r = c
+            .get(format!("http://{me}/api/a?x=1"))
+            .header("cookie", "gn=secret")
+            .send()
+            .await
+            .unwrap();
+        assert!(r.headers().get("set-cookie").is_none());
+        let t = r.text().await.unwrap();
+        assert_eq!(t, "/api/a key=Some(\"k1\") cookie=false q=Some(\"x=1\")");
+
+        let r = c.post(format!("http://{me}/api/a")).send().await.unwrap();
+        assert_eq!(r.status(), 405);
+        let r = c
+            .get(format!("http://{me}/api/a"))
+            .header("host", "evil.example")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 400);
+    }
+}

@@ -85,7 +85,7 @@ pub async fn bangjae(
     .await
 }
 
-fn bangjae_rain(con: &Connection) -> anyhow::Result<Option<Value>> {
+pub(crate) fn bangjae_rain(con: &Connection) -> anyhow::Result<Option<Value>> {
     let tm: Sql = con.query_row("SELECT MAX(tm) AS t FROM bangjae_rain", [], |r| r.get(0))?;
     if !sql_truthy(&tm) {
         return Ok(Some(

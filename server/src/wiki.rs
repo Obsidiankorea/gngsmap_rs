@@ -887,6 +887,20 @@ fn hex_sha(b: &[u8]) -> String {
 }
 
 /// 요청 파일을 쓰고 답을 낸다 — `json.dumps(…, ensure_ascii=False, indent=1)` · 폴더 755 · 파일 644 · `.tmp` 뒤 `os.replace`.
+/// 권한(유닉스만 — 윈도 PC 대시보드는 그대로)
+fn set_mode(p: &Path, mode: u32) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (p, mode);
+        Ok(())
+    }
+}
+
 pub fn note_write(
     state: &Path,
     path: &str,
@@ -895,12 +909,11 @@ pub fn note_write(
     who: &str,
     admin: bool,
 ) -> std::io::Result<Value> {
-    use std::os::unix::fs::PermissionsExt;
     let new = hex_sha(text.as_bytes());
     let now = chrono::Local::now();
     let d = state.join("wiki_requests");
     std::fs::create_dir_all(&d)?;
-    std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755))?;
+    set_mode(&d, 0o755)?;
     let fname = format!("{}_{}.json", now.format("%Y%m%d%H%M%S"), &new[..8]);
     let who: String = who.chars().take(20).collect();
     let rec = [
@@ -921,7 +934,7 @@ pub fn note_write(
         .join(",\n");
     let tmp = d.join(format!(".{fname}.tmp"));
     std::fs::write(&tmp, format!("{{\n{body}\n}}"))?;
-    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644))?;
+    set_mode(&tmp, 0o644)?;
     std::fs::rename(&tmp, d.join(&fname))?;
     Ok(json!({"same": false, "queued": true, "auto": admin, "path": path, "sha": new}))
 }

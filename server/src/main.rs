@@ -42,6 +42,7 @@ mod minute;
 mod nopy;
 mod obs;
 mod ops;
+mod origin;
 mod outbound;
 mod pages;
 mod ported;
@@ -101,9 +102,25 @@ fn main() -> anyhow::Result<()> {
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
         std::process::exit(cutover::healthcheck_cli());
     }
+    // 받는 곳 gisang.day(GN_ORIGIN) — PC 런처가 띄운 '서버에서 받기': 수집 · DB 없이 서버 자료만 보여 준다(origin.rs)
+    if let Some(o) = origin::from_env() {
+        let (base, key) = o?;
+        return origin_main(base, key);
+    }
     // 키 파일(GN_KEYS_FILE) → 비어 있는 환경변수 — 런타임(스레드)을 만들기 전에(keys.rs)
     keys::preload();
     serve()
+}
+
+#[tokio::main]
+async fn origin_main(base: String, key: String) -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
+        .with_ansi(cutover::ansi())
+        .init();
+    origin::serve(base, key).await
 }
 
 #[tokio::main]
@@ -127,6 +144,14 @@ async fn serve() -> anyhow::Result<()> {
     let db = std::env::var_os("GN_STATE").map(|p| db::Db::new(p.into()));
     // DB 만들기 · 고치기(db.init) — GN_NO_PYTHON=1 · GN_DB_INIT=1 일 때만(schema.rs)
     schema::prepare(db.as_ref())?;
+    // 스방(GN_BANGJAE=1 — 보고서 PC 앱 [런처 열기]가 행망 PC 에서만 켠다): 10분마다 bangjae_rain · bangjae_hourly(collect bangjae.rs)
+    if let (Some(c), Some(st)) = (
+        gn_collect::bangjae::Conf::from_env(|k| std::env::var(k).ok()),
+        std::env::var_os("GN_STATE"),
+    ) {
+        tokio::spawn(gn_collect::bangjae::run_loop(c, st.into()));
+        tracing::info!("스방 수집 켜짐(GN_BANGJAE=1)");
+    }
     let state = AppState {
         up: proxy::Upstream::new(&upstream)?,
         tide: tide::Tide::from_env(db.as_ref())?,

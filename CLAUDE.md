@@ -15,6 +15,7 @@
   `deploy/unraid/final-cutover.sh` 의 처방(`run_final`)으로. 처방 · 되돌리기는 [docs/CUTOVER.md](docs/CUTOVER.md), 저장소 옮기기는 [docs/MIGRATE-REPO.md](docs/MIGRATE-REPO.md).
   처방에 스위치를 더하면 `cutover::tests::final_recipe_switches_parse` 가 그 설정 읽기를 본다.
 - 시연(스냅숏) 서버는 없앴다(`/api/snaps` · `/snap/*` 는 410). 재현 사례(`?case=` · `/api/demo`)는 실황 기능이라 남는다(`server/data/cases`).
+- **PC 대시보드**(보고서 PC 앱 [런처 열기]): `.github/workflows/dashboard-pc.yml` 이 윈도 · 맥 묶음(gn-server + static)을 공개 배포 저장소 jaenan-report-release 의 고정 프리릴리즈 `dashboard` 에 올린다(비밀값 `RELEASE_TOKEN`). 그래서 서버 코드는 윈도에서도 빌드돼야 한다 — 유닉스 전용은 `#[cfg(unix)]` 로. 받는 곳 gisang.day 모드는 `GN_ORIGIN`+`GN_ORIGIN_KEY`(`server/src/origin.rs` — 수집 · DB 없이 127.0.0.1 에서 서버 자료를 열쇠로 넘김, 읽기만). 스방은 `GN_BANGJAE=1`(행망 PC 에서만 — `collect/src/bangjae.rs`, 파이썬 판 수집기 그대로)로 이 PC 가 모으고, gisang.day 모드에서도 스방 경로(`/api/bangjae` · `/api/rain?src=bangjae`)만 이 PC DB 로 답한다. 언레이드 서버에서는 켜지 않는다(내부망에 안 닿음).
 - 문서: `docs/` — 옵시디언 스타일(앞머리 · `[[링크]]` · 콜아웃). 이관 기록은 [docs/PORTING.md](docs/PORTING.md) · [docs/PORTING-DONE.md](docs/PORTING-DONE.md),
   수집기는 [docs/COLLECTORS.md](docs/COLLECTORS.md) · [docs/COLLECT-ALL.md](docs/COLLECT-ALL.md), 보고서 서버에 내는 자료(계약 — 보고서를 만들 때 묻는 것에만 답한다, 새 상시 수집 없음)는 [docs/REPORT-DATA.md](docs/REPORT-DATA.md).
 - 코드 모양: `.claude/skills` — `idiomatic-rust` · `rust-errors` · `async-rust` · `rust-testing`(출처 rewrite-rs/skills, BSD-3 — `.claude/skills/LICENSE-rewrite-rs`).

@@ -1,0 +1,93 @@
+# PC 대시보드 묶음(윈도 · 맥) — 보고서 PC 앱의 [런처 열기]가 처음 누를 때 내려받아 이 PC 에서 띄운다.
+#   main 에 서버(server/ · collect/)가 바뀌어 push 되면 돈다. 손으로: gh workflow run dashboard-pc.yml
+# 올리는 곳: 공개 배포 저장소 Obsidiankorea/jaenan-report-release 의 고정 릴리즈 'dashboard'(프리릴리즈 —
+#   PC 앱 자동 업데이트(Velopack GithubSource, prerelease=false)는 이 릴리즈를 보지 않는다). 파일은 매번 덮어쓴다.
+# 필요한 비밀값: RELEASE_TOKEN — 배포 저장소에 릴리즈를 쓸 수 있는 토큰(Contents: Read and write, jaenan_rs 의 것과 같은 것).
+#   없으면 빌드만 하고(Artifacts) 올리지 않는다.
+# 묶음: gn-server(.exe) · static/(화면) · law_watch.json · VERSION(커밋). 키는 넣지 않는다(PC 앱이 제 키 파일을 GN_KEYS_FILE 로 넘긴다).
+name: PC 대시보드 묶음
+
+on:
+  push:
+    branches: [main]
+    paths: ["server/**", "collect/**", "Cargo.lock", ".github/workflows/dashboard-pc.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: dashboard-pc
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x64, exe: gn-server.exe }
+          - { os: macos-latest, target: aarch64-apple-darwin, name: macos-arm64, exe: gn-server }
+          - { os: macos-latest, target: x86_64-apple-darwin, name: macos-x64, exe: gn-server }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: 빌드
+        run: cargo build --release --locked -p gn-server --target ${{ matrix.target }}
+      - name: 받는 곳 서버 모드 시험(origin — loopback 만)
+        if: matrix.target != 'x86_64-apple-darwin'
+        continue-on-error: true   # 서버 시험 중 리눅스 전용이 있어도 묶음은 낸다(빌드가 깨지면 위에서 멈춘다)
+        run: cargo test --release --locked -p gn-server --target ${{ matrix.target }} origin::
+      - name: 묶기
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="dist/gn-dashboard"
+          mkdir -p "$d"
+          cp "target/${{ matrix.target }}/release/${{ matrix.exe }}" "$d/"
+          cp -R server/data/static "$d/static"
+          cp server/data/law_watch.json "$d/"
+          echo "${GITHUB_SHA::7}" > "$d/VERSION"
+          cd dist
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            7z a -tzip "../gn-dashboard-${{ matrix.name }}.zip" gn-dashboard >/dev/null
+          else
+            zip -qry "../gn-dashboard-${{ matrix.name }}.zip" gn-dashboard
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gn-dashboard-${{ matrix.name }}
+          path: gn-dashboard-${{ matrix.name }}.zip
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: 배포 저장소 'dashboard' 릴리즈에 올리기(덮어쓰기)
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          REPO: Obsidiankorea/jaenan-report-release
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN}" ]; then echo "::warning::비밀값 RELEASE_TOKEN 이 없어 올리지 않는다(Artifacts 만)"; exit 0; fi
+          echo "${GITHUB_SHA::7}" > out/gn-dashboard-version.txt
+          gh release view dashboard -R "$REPO" >/dev/null 2>&1 || \
+            gh release create dashboard -R "$REPO" --prerelease --title "PC 대시보드(런처 열기용)" \
+              --notes "보고서 PC 앱 [런처 열기]가 내려받는 경남 기상 대시보드(gn-server) 묶음. 앱 업데이트와는 따로 — 늘 최신 하나."
+          gh release upload dashboard -R "$REPO" --clobber out/*.zip out/gn-dashboard-version.txt
