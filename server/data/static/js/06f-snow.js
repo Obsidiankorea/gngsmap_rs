@@ -1,6 +1,6 @@
 "use strict";
 /* ── 눈 · 적설 — 기상청 적설관측(경남 55곳 남짓, /api/snow · 10분마다 수집) ──
-   레이어 '눈 · 적설': 강수량 파랑 면 위에 얹는다 — 지금 눈이 오는 읍면동(동네예보 실황 강수형태)은 초록 면 · 비/눈은 청록 면(색은 범례 오른쪽 클릭으로 바꾼다, 이 브라우저에 기억) ·
+   레이어 '눈 · 적설': 강수량 파랑 면 위에 얹는다 — 지금 눈이 오는 읍면동(동네예보 실황 강수형태)은 노랑 면 · 비/눈은 청록 면(색은 범례 오른쪽 클릭으로 바꾼다, 이 브라우저에 기억) ·
    눈 쌓인 지점은 점 + "❄ 9.7cm" 배지(산지는 ▲) · 지도 위쪽 가로 목록(쌓인 눈 많은 순, 시군 / 지점 / cm / 3시간 증가) · 목록이나 머리를 누르면 가운데 전체 표.
    눈이 관측되거나 대설특보가 나면 저절로 켠다(끄면 이 창에서는 그대로 끔).
    하위 '적설'(7 키): 비 색을 거의 지우고 시군을 쌓인 눈 깊이로 칠한다. 지점은 0cm 까지 다 — 서부경남은 눈만 오는 날이 있어 시군을 확대해 볼 때.
@@ -26,7 +26,7 @@ let SNOW = Q.get("snow") === "sample" || test ? SNOW_SAMPLE : null, SNOW_OFF = f
 const snowOn = () => !!(SNOW && OV.has("snow") && !CASE);
 const snowOnly = () => snowOn() && OV.has("snowonly");
 /* 눈 색 — 파랑 강수 면과 안 헷갈리게 눈은 초록, 비/눈은 청록이 기본. 범례 항목을 오른쪽 클릭해 바꾼다(이 브라우저에 기억) */
-const SNOW_DEF = { snow: "#3DDC62", mix: "#14C9A8" };   // 눈 초록 135° · 눈/비 청록 170°(12-10 — 자홍은 너무 튀었다 · 비 파랑 ~203° 와 갈리게)
+const SNOW_DEF = { snow: "#F2D23C", mix: "#14C9A8" };   // 눈 노랑 ~50° · 눈/비 청록 170° · 비 파랑 ~203°(12-10 — 자홍은 너무 튀었고, 초록은 청록과 붙어 보였다)
 let SNOW_C = { ...SNOW_DEF };
 try { Object.assign(SNOW_C, JSON.parse(localStorage.getItem("gn-snow-col") || "{}")); } catch {}
 const snowCss = () => { const r = document.documentElement.style; r.setProperty("--sn-snow", SNOW_C.snow); r.setProperty("--sn-mix", SNOW_C.mix); };
@@ -40,7 +40,7 @@ const snowCol = v => { let c = null; SNOW_ST.forEach((t, i) => { if (v >= t) c =
    ⚠️ 예전에는 그 읍면동을 단색으로 덮어 얼마나 오는지 안 보였다(12-10). 이제 색으로 종류, 짙기로 양을 함께 읽는다.
    칸마다 **지금 강수 색(테마 · 기상청 색)의 밝기**는 그대로 두고 색조만 바꾼다(HSL — 색조는 기준색, 채도는 기준색에서 너무 흐리거나 짙지 않게).
    어두운 테마는 적을수록 어둡고 밝은 테마는 적을수록 옅어서, 같은 양이면 파랑과 같은 밝기로 보인다.
-   색조 간격(12-10): 눈 초록 135° · 눈/비 청록 170° · 비 파랑 ~203° — 셋이 한눈에 갈리게. 적은 양도 색조가 보이게 채도를 남긴다 */
+   색조 간격(12-10): 눈 노랑 ~50° · 눈/비 청록 170° · 비 파랑 ~203° — 셋이 한눈에 갈리게. 적은 양도 색조가 보이게 채도를 남긴다 */
 const mixHex = (a, b, p) => { const x = hexRgb(a), y = hexRgb(b); return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * p).toString(16).padStart(2, "0")).join(""); };
 function rgbHsl([r, g, b]) {
   r /= 255; g /= 255; b /= 255;
@@ -237,7 +237,7 @@ const MT_NOTE = 500;
 function snowColPop(ev) {
   const k = ev.target.closest("[data-sk]")?.dataset.sk, pop = $("lg-pop");
   if (!k) return;
-  const PRE = k === "snow" ? ["#3DDC62", "#3DDC84", "#E6E84A", "#FF9F43", "#FFFFFF", "#22D3EE"] : ["#14C9A8", "#14C2B8", "#D56BFF", "#FF7AB6", "#FFB84D", "#FFFFFF"];
+  const PRE = k === "snow" ? ["#F2D23C", "#3DDC62", "#3DDC84", "#E6E84A", "#FF9F43", "#FFFFFF", "#22D3EE"] : ["#14C9A8", "#14C2B8", "#D56BFF", "#FF7AB6", "#FFB84D", "#FFFFFF"];
   pop.innerHTML = `<div class="g">${k === "snow" ? "눈" : "비와 눈"} 색</div><div class="snpal">${PRE.map(c => `<button type="button" class="${SNOW_C[k].toUpperCase() === c ? "on" : ""}" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join("")}
     <input type="color" value="${SNOW_C[k]}" aria-label="직접 고르기"></div><button type="button" class="rs" data-c="${SNOW_DEF[k]}">기본값으로</button>`;
   const rc = $("stage").getBoundingClientRect(), kk = V?.k || 1;
