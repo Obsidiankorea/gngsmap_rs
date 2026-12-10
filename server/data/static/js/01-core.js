@@ -638,9 +638,16 @@ const labelOf = k => BV.on ? bvLabel() : (k === "acc" && !CASE) ? `${accSpan().l
 function paintHead() {
   const L = metaOf(kind);
   const nm = labelOf(kind), el = $("lname");
-  if (el.textContent !== nm) {             // 층이 바뀌면 제목이 스며 올라온다
-    el.textContent = nm;
-    el.classList.remove("swap"); void el.offsetWidth; el.classList.add("swap");
+  // 실황 누적 층은 구간 부분('어제 2시부터')을 누르면 누적 구간을 고른다 — 오른쪽 강수 누적 카드 설명과 같은 창(rangePop)
+  const rk = ACCK.has(kind) && !CASE && !BV.on;
+  if (el.dataset.nm !== nm || el.dataset.rk !== String(rk)) {   // 층이 바뀌면 제목이 스며 올라온다
+    const span = rk ? accSpan().label : "", at = span ? nm.indexOf(span) : -1;
+    const eh = t => t.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    if (at < 0) el.textContent = nm;
+    else el.innerHTML = `${eh(nm.slice(0, at))}<span class="rngk" title="눌러서 누적 구간 고르기 — 지난 N시간 · 오늘 · 어제 · 날짜 지정">${eh(span)}</span>${eh(nm.slice(at + span.length))}`;
+    if (el.dataset.nm !== nm) { el.classList.remove("swap"); void el.offsetWidth; el.classList.add("swap"); }
+    el.dataset.nm = nm; el.dataset.rk = String(rk);
+    if (at < 0 && !$("ttl-rng").hidden) rangePop(false);
   }
   $("ltime").textContent = when(CUR);
   $("lsrc").textContent = test ? "합성 격자 — 실제 자료 아님"
@@ -740,7 +747,10 @@ function lmenu(open = !$("lmenu").classList.contains("open")) {
   m.classList.toggle("open", open);
   $("ttl").setAttribute("aria-expanded", String(open));
 }
-$("ttl").onclick = () => lmenu();
+$("ttl").onclick = ev => {
+  if (ev.target.closest?.(".rngk")) { ev.stopPropagation(); lmenu(false); rangePop(undefined, "ttl"); return; }
+  lmenu();
+};
 document.addEventListener("pointerdown", ev => {
   if ($("lmenu").classList.contains("open") && !ev.target.closest?.(".ttl-wrap")) lmenu(false);
 });

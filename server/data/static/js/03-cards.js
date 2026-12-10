@@ -99,16 +99,26 @@ function setRange(f, h, date) {
   CARDS = null; loadCards();
   if (ACCK.has(kind) && !CASE) show(true);       // 지도 누적 · AWS 누적 층도 같은 구간으로
 }
-function rangePop(open = $("acc-rng").hidden) {
-  const pop = $("acc-rng");
-  if (!open) { pop.classList.remove("open"); pop.hidden = true; return; }
+/* at "sub" = 오른쪽 강수 누적 카드 설명 아래 · "ttl" = 왼쪽 위 층 제목의 구간 아래. 창은 하나만 연다(날짜 고르기 id 가 같다) */
+function rangePop(open, at = "sub") {
+  const pop = $(at === "ttl" ? "ttl-rng" : "acc-rng");
+  if (open === undefined) open = pop.hidden;
+  for (const p of [$("acc-rng"), $("ttl-rng")])
+    if (p !== pop || !open) { p.classList.remove("open"); p.hidden = true; p.innerHTML = ""; }
+  if (!open) return;
   const dOn = SET.acc_from === "date";
   pop.innerHTML = `<div class="g">누적 구간</div>` + RNG_OPTS.map((o, i) =>
     `<button data-i="${i}" class="${rngOn(o) ? "on" : ""}" style="--i:${i}">${o[2]}</button>`).join("")
     + `<div class="sep"></div><div class="dt${dOn ? " on" : ""}">날짜 지정 ${datePick("acc-date")}<button type="button" class="go" data-a="date">부터</button>
          <small>${dOn ? `지금 ${accSpan().label} · ` : ""}그날 그 시각부터 지금까지(${ACC_DATE_DAYS}일 앞까지)</small></div>`;
-  const sb = $("acc-sub").getBoundingClientRect(), cb = $("c-acc").getBoundingClientRect();
-  pop.style.left = (sb.left - cb.left) / V.k + "px"; pop.style.top = (sb.bottom - cb.top + 4) / V.k + "px";
+  if (at === "ttl") {                            // 제목 안 구간 글자 바로 아래(.ttl-wrap 기준)
+    const wr = pop.parentElement, w = wr.getBoundingClientRect(), r = ($("lname").querySelector(".rngk") || $("lname")).getBoundingClientRect();
+    const z = w.width / (wr.offsetWidth || w.width) || 1;   // 화면 맞춤으로 커진 만큼 되돌린다
+    pop.style.left = (r.left - w.left) / z + "px"; pop.style.top = (r.bottom - w.top + 6) / z + "px";
+  } else {
+    const sb = $("acc-sub").getBoundingClientRect(), cb = $("c-acc").getBoundingClientRect();
+    pop.style.left = (sb.left - cb.left) / V.k + "px"; pop.style.top = (sb.bottom - cb.top + 4) / V.k + "px";
+  }
   pop.hidden = false; void pop.offsetWidth; pop.classList.add("open");
   for (const b of pop.querySelectorAll("button")) b.onclick = ev => {
     ev.stopPropagation();

@@ -506,7 +506,7 @@ $("acc-h").onclick = toggleBasis;
 $("acc-fc").onclick = ev => { ev.stopPropagation(); toggleAccFc(); };
 $("acc-sub").onclick = ev => { if ($("acc-sub").classList.contains("pick")) { ev.stopPropagation(); rangePop(); } };
 document.addEventListener("pointerdown", ev => {
-  if (!$("acc-rng").hidden && !ev.target.closest?.("#acc-rng, #acc-sub")) rangePop(false);
+  if ((!$("acc-rng").hidden || !$("ttl-rng").hidden) && !ev.target.closest?.("#acc-rng, #acc-sub, #ttl-rng, .rngk")) rangePop(false);
 });
 $("acc-h1").onclick = ev => { ev.stopPropagation(); toggleAccH1(); };
 /* 위 카드 패널 가득 — 아래 두 카드를 감춘다(서버 설정 acc_full — 벽면 화면도 같이). 다시 누르면 돌아온다 */
