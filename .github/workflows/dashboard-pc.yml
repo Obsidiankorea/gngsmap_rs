@@ -48,7 +48,7 @@ jobs:
       - name: 받는 곳 서버 모드 시험(origin — loopback 만)
         if: matrix.target != 'x86_64-apple-darwin'
         continue-on-error: true   # 서버 시험 중 리눅스 전용이 있어도 묶음은 낸다(빌드가 깨지면 위에서 멈춘다)
-        run: cargo test --release --locked -p gn-server --target ${{ matrix.target }} origin::
+        run: "cargo test --release --locked -p gn-server --target ${{ matrix.target }} origin::"
       - name: 묶기
         shell: bash
         run: |
