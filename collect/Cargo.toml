@@ -24,3 +24,8 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 rusqlite = { version = "0.37", features = ["bundled", "backup"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "macros", "time", "sync", "signal"] }
+
+# PC 대시보드(윈도 · 맥) — 행망처럼 프록시 · 보안 장비가 끼는 망에서도 닿게 운영체제 인증서(native-tls: 윈도 schannel · 맥 Security)와
+# 운영체제 프록시 설정(system-proxy)을 쓴다. 보고서 PC 앱(jaenan_rs app)과 같은 방식. 리눅스 서버(NAS)는 그대로 rustls(12-10, 사용자 허락)
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["native-tls", "system-proxy"] }

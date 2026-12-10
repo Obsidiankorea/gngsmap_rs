@@ -218,6 +218,7 @@ pub struct Client {
 impl Client {
     pub fn new(conf: Conf) -> Result<Self> {
         let http = reqwest::Client::builder()
+            .no_proxy() // 내부망 주소 — 운영체제 프록시(system-proxy, 윈도)를 거치지 않고 바로
             .connect_timeout(Duration::from_secs(5)) // 내부망 밖이면 빨리 포기
             .timeout(Duration::from_secs(60)) // list3 가 느리다
             .build()?;
