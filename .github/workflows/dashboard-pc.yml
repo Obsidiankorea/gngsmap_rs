@@ -28,7 +28,6 @@ jobs:
         include:
           - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x64, exe: gn-server.exe }
           - { os: macos-latest, target: aarch64-apple-darwin, name: macos-arm64, exe: gn-server }
-          - { os: macos-latest, target: x86_64-apple-darwin, name: macos-x64, exe: gn-server }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -46,7 +45,6 @@ jobs:
       - name: 빌드
         run: cargo build --release --locked -p gn-server --target ${{ matrix.target }}
       - name: 받는 곳 서버 모드 시험(origin — loopback 만)
-        if: matrix.target != 'x86_64-apple-darwin'
         continue-on-error: true   # 서버 시험 중 리눅스 전용이 있어도 묶음은 낸다(빌드가 깨지면 위에서 멈춘다)
         run: "cargo test --release --locked -p gn-server --target ${{ matrix.target }} origin::"
       - name: 묶기
