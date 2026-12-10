@@ -106,13 +106,20 @@ function drawSnow() {
   // 지금 눈이 오는 곳 — 읍면동 경계가 있으면 읍면동마다, 받는 동안은 시군째(눈이 하나라도 있으면 촘촘히)
   const pty = SNOW.pty || {};
   if (Object.keys(pty).length && !ETOPO && !drawSnow.w) drawSnow.w = ensureEmd().then(drawSnow);   // 한 번만 — 못 받으면 시군째로 남는다
-  const fallArea = Object.entries(pty).map(([sg, v]) => {
-    const kinds = [["snow", "snow"], ["mix", "mix"]].filter(([k]) => v[k]?.length);
-    if (!kinds.length) return "";
-    const ramp = !only && MEMD instanceof Uint16Array && CUR ? " edge" : "";   // 칸이 초록 · 보라 단계로 칠해졌으면 테두리만
-    if (!ETOPO) { const ft = FEAT.find(f => f.properties.sigun === sg); return ft ? `<path class="sna ${kinds[0][1]}${ramp}${dim(sg)}" d="${PATH(ft)}"/>` : ""; }
-    return kinds.map(([k, pat]) => ETOPO.objects.emd.geometries.filter(g => g.properties.sigun === sg && v[k].includes(g.properties.name))
-      .map(g => `<path class="sna ${pat}${ramp}${dim(sg)}" d="${PATH(topojson.feature(ETOPO, g))}"/>`).join("")).join("");
+  // 같은 종류(눈 · 눈/비)가 맞붙은 읍면동은 하나로 합쳐 바깥 테두리만 긋는다(topojson.merge — 맞닿은 경계선이 빠진다).
+  // ⚠️ 예전에는 읍면동마다 따로 그어 눈 지역 안이 읍면동 경계로 잘게 갈렸다(12-10). 흐리게(dim) 할 시군은 따로 묶는다
+  const ramp = !only && MEMD instanceof Uint16Array && CUR ? " edge" : "";   // 칸이 초록 · 청록 단계로 칠해졌으면 테두리만
+  const groups = new Map();                              // "종류|dim" → 읍면동(또는 시군) 도형들
+  const put = (k, sg, x) => { const key = `${k}|${dim(sg)}`; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(x); };
+  for (const [sg, v] of Object.entries(pty)) for (const k of ["snow", "mix"]) {
+    if (!v[k]?.length) continue;
+    if (ETOPO) for (const g of ETOPO.objects.emd.geometries) { if (g.properties.sigun === sg && v[k].includes(g.properties.name)) put(k, sg, g); }
+    else if (!v.snow?.length || k === "snow") put(k, sg, sg);   // 읍면동 경계를 받기 전 — 시군째(한 종류만)
+  }
+  const fallArea = [...groups].map(([key, xs]) => {
+    const [k, dm] = key.split("|");
+    const geo = ETOPO ? topojson.merge(ETOPO, xs) : { type: "FeatureCollection", features: xs.map(sg => FEAT.find(f => f.properties.sigun === sg)).filter(Boolean) };
+    return `<path class="sna ${k}${ramp}${dm}" d="${PATH(geo)}"/>`;
   }).join("");
   const areas = Object.entries(SNOW.siguns || {}).map(([sg, s]) => {
     const ft = FEAT.find(f => f.properties.sigun === sg);
