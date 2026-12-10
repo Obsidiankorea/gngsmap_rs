@@ -26,7 +26,7 @@ let SNOW = Q.get("snow") === "sample" || test ? SNOW_SAMPLE : null, SNOW_OFF = f
 const snowOn = () => !!(SNOW && OV.has("snow") && !CASE);
 const snowOnly = () => snowOn() && OV.has("snowonly");
 /* 눈 색 — 파랑 강수 면과 안 헷갈리게 눈은 초록, 비/눈은 청록이 기본. 범례 항목을 오른쪽 클릭해 바꾼다(이 브라우저에 기억) */
-const SNOW_DEF = { snow: "#3DDC84", mix: "#14C2B8" };   // 눈/비는 청록(12-10 — 자홍은 너무 튀었다)
+const SNOW_DEF = { snow: "#3DDC62", mix: "#14C9A8" };   // 눈 초록 135° · 눈/비 청록 170°(12-10 — 자홍은 너무 튀었다 · 비 파랑 ~203° 와 갈리게)
 let SNOW_C = { ...SNOW_DEF };
 try { Object.assign(SNOW_C, JSON.parse(localStorage.getItem("gn-snow-col") || "{}")); } catch {}
 const snowCss = () => { const r = document.documentElement.style; r.setProperty("--sn-snow", SNOW_C.snow); r.setProperty("--sn-mix", SNOW_C.mix); };
@@ -38,16 +38,26 @@ const snowCol = v => { let c = null; SNOW_ST.forEach((t, i) => { if (v >= t) c =
 
 /* 눈 색 단계 — 강수 면을 눈 오는 곳은 초록 단계, 눈/비는 보라 단계로(파랑 단계와 같은 눈금 · 같은 칸 수).
    ⚠️ 예전에는 그 읍면동을 단색으로 덮어 얼마나 오는지 안 보였다(12-10). 이제 색으로 종류, 짙기로 양을 함께 읽는다.
-   칸마다 **지금 강수 색(테마 · 기상청 색)의 밝기**를 따라 기준색(범례 오른쪽 클릭으로 바꾸는 색)을 밝히거나 어둡게 한다 —
-   어두운 테마는 적을수록 어둡고 밝은 테마는 적을수록 옅어서, 같은 양이면 파랑과 같은 밝기로 보인다 */
+   칸마다 **지금 강수 색(테마 · 기상청 색)의 밝기**는 그대로 두고 색조만 바꾼다(HSL — 색조는 기준색, 채도는 기준색에서 너무 흐리거나 짙지 않게).
+   어두운 테마는 적을수록 어둡고 밝은 테마는 적을수록 옅어서, 같은 양이면 파랑과 같은 밝기로 보인다.
+   색조 간격(12-10): 눈 초록 135° · 눈/비 청록 170° · 비 파랑 ~203° — 셋이 한눈에 갈리게. 적은 양도 색조가 보이게 채도를 남긴다 */
 const mixHex = (a, b, p) => { const x = hexRgb(a), y = hexRgb(b); return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * p).toString(16).padStart(2, "0")).join(""); };
-const lumOf = ([r, g, b]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+function rgbHsl([r, g, b]) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  if (!d) return [0, 0, l];
+  const s = d / (1 - Math.abs(2 * l - 1));
+  const h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, s, l];
+}
+function hslHex(h, s, l) {
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = l - c / 2;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return "#" + [r, g, b].map(v => Math.round((v + m) * 255).toString(16).padStart(2, "0")).join("");
+}
 function snowRamp(k, css) {
-  const base = SNOW_C[k] || SNOW_DEF[k], lb = lumOf(hexRgb(base));
-  return css.map(c => {
-    const l = lumOf(rgbOf(c));
-    return l < lb ? mixHex(base, "#000000", Math.min(0.8, 1 - l / lb)) : mixHex(base, "#ffffff", Math.min(0.85, (l - lb) / (1 - lb || 1)));
-  });
+  const [h, s0] = rgbHsl(hexRgb(SNOW_C[k] || SNOW_DEF[k])), s = Math.max(0.45, Math.min(0.8, s0));
+  return css.map(c => { const l = rgbHsl(rgbOf(c))[2]; return hslHex(h, l < 0.12 || l > 0.92 ? s * 0.7 : s, l); });
 }
 /* 격자 칸마다 0 = 비(파랑) · 1 = 눈 · 2 = 눈/비 — 읍면동 칸 지도(MEMD)로. 눈 층이 꺼졌거나 '눈만 보기'면 null(파랑 그대로) */
 const PTYM = new Map();
@@ -220,7 +230,7 @@ const MT_NOTE = 500;
 function snowColPop(ev) {
   const k = ev.target.closest("[data-sk]")?.dataset.sk, pop = $("lg-pop");
   if (!k) return;
-  const PRE = k === "snow" ? ["#3DDC84", "#E6E84A", "#FF9F43", "#FFFFFF", "#22D3EE"] : ["#14C2B8", "#D56BFF", "#FF7AB6", "#FFB84D", "#FFFFFF"];
+  const PRE = k === "snow" ? ["#3DDC62", "#3DDC84", "#E6E84A", "#FF9F43", "#FFFFFF", "#22D3EE"] : ["#14C9A8", "#14C2B8", "#D56BFF", "#FF7AB6", "#FFB84D", "#FFFFFF"];
   pop.innerHTML = `<div class="g">${k === "snow" ? "눈" : "비와 눈"} 색</div><div class="snpal">${PRE.map(c => `<button type="button" class="${SNOW_C[k].toUpperCase() === c ? "on" : ""}" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join("")}
     <input type="color" value="${SNOW_C[k]}" aria-label="직접 고르기"></div><button type="button" class="rs" data-c="${SNOW_DEF[k]}">기본값으로</button>`;
   const rc = $("stage").getBoundingClientRect(), kk = V?.k || 1;

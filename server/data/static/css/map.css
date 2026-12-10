@@ -342,30 +342,30 @@ body.tools-auto.moving #tools { opacity: 1; pointer-events: auto; }
 /* 눈금 숫자는 칸의 **아래 끝**(그 값부터 이 색)에 맞춘다 */
 #legend .ticks { position: relative; width: 44px; font-size: 15px; font-weight: 600; }
 #legend .ticks span { position: absolute; left: 0; transform: translateY(50%); line-height: 1; }
-#wsnow .sna { stroke: none; pointer-events: none; } #wsnow .sna.snow { fill: var(--sn-snow, #3DDC84); opacity: .74; } #wsnow .sna.mix { fill: var(--sn-mix, #14C2B8); opacity: .66; } #wsnow .sna.dim, #wsnow .snf.dim, #wsnow .snp.dim { opacity: .35; }
+#wsnow .sna { stroke: none; pointer-events: none; } #wsnow .sna.snow { fill: var(--sn-snow, #3DDC62); opacity: .74; } #wsnow .sna.mix { fill: var(--sn-mix, #14C9A8); opacity: .66; } #wsnow .sna.dim, #wsnow .snf.dim, #wsnow .snp.dim { opacity: .35; }
 #wsnow .snf { stroke: none; opacity: .78; pointer-events: none; }
 
 #wsnow .snp.z circle { fill: var(--panel); stroke: #8DB6E6; stroke-width: 1.4; }
 #legend .snsc { display: flex; gap: 6px; align-items: center; font: 600 11.5px var(--sans); color: var(--ink-2); }
 #legend .snsc span { display: inline-flex; align-items: center; gap: 3px; } #legend .snsc b { width: 12px; height: 12px; border-radius: 2px; }
 #legend .snlg tr.ov td { color: var(--ink); font-weight: 800; }
-#wsnow .snp circle { fill: var(--sn-snow, #3DDC84); stroke: #06101F; stroke-width: 1.6; }
+#wsnow .snp circle { fill: var(--sn-snow, #3DDC62); stroke: #06101F; stroke-width: 1.6; }
 #wsnow .snp .ic { fill: #fff; font-family: var(--sans); }
-#wsnow .snp rect { fill: color-mix(in oklab, #06101F 90%, transparent); stroke: var(--sn-snow, #3DDC84); stroke-width: 1.2; }
+#wsnow .snp rect { fill: color-mix(in oklab, #06101F 90%, transparent); stroke: var(--sn-snow, #3DDC62); stroke-width: 1.2; }
 #wsnow .snp text:not(.ic) { fill: #fff; }
 #wsnow .snp.hl rect { stroke: #fff; stroke-width: 2; } #wsnow .snp.hl circle { stroke: #fff; stroke-width: 2.4; }
 #wsnow .snp text:not(.ic) { fill: var(--ink); font: 700 1em var(--sans); dominant-baseline: auto; }
 #legend .snlg { position: absolute; left: 100%; bottom: 0; margin-left: 12px; display: grid; gap: 3px; padding: 5px 9px; white-space: nowrap;
   background: color-mix(in oklab, var(--panel) 80%, transparent); border: 1px solid var(--line); border-radius: 8px; }
 #legend .snlg .sw { gap: 6px; font-size: 12px; font-weight: 600; } #legend .snlg .sw b.snk { width: 14px; height: 10px; }
-#legend .snk { width: 18px; height: 12px; border-radius: 3px; border: 1px solid var(--line); background: var(--sn-snow, #3DDC84); }
+#legend .snk { width: 18px; height: 12px; border-radius: 3px; border: 1px solid var(--line); background: var(--sn-snow, #3DDC62); }
 #legend [data-sk] { cursor: context-menu; }
-#legend .snb { font: 700 11px var(--sans); color: #fff; background: #06101F; border: 1px solid var(--sn-snow, #3DDC84); border-radius: 6px; padding: 0 5px; }
-#legend .snk.m { background: var(--sn-mix, #14C2B8); }
+#legend .snb { font: 700 11px var(--sans); color: #fff; background: #06101F; border: 1px solid var(--sn-snow, #3DDC62); border-radius: 6px; padding: 0 5px; }
+#legend .snk.m { background: var(--sn-mix, #14C9A8); }
 /* 눈 · 눈/비 색 단계(강수 면과 같은 칸 수) — 눈 오는 곳은 강수량을 이 색으로 */
 #legend .snr { display: inline-flex; border-radius: 3px; overflow: hidden; border: 1px solid var(--line); } #legend .snr i { width: 7px; height: 11px; }
 /* 칸이 이미 눈 색 단계로 칠해졌으면 덮지 않고 테두리만 */
-#wsnow .sna.edge { fill: none; stroke-width: 1.6; stroke-linejoin: round; } #wsnow .sna.edge.snow { stroke: var(--sn-snow, #3DDC84); } #wsnow .sna.edge.mix { stroke: var(--sn-mix, #14C2B8); }
+#wsnow .sna.edge { fill: none; stroke-width: 1.6; stroke-linejoin: round; } #wsnow .sna.edge.snow { stroke: var(--sn-snow, #3DDC62); } #wsnow .sna.edge.mix { stroke: var(--sn-mix, #14C9A8); }
 #legend .snlg table { border-collapse: collapse; font: 600 12.5px var(--sans); color: var(--ink-2); }
 #legend .snlg th { font-weight: 600; color: var(--ink-3); text-align: left; padding: 1px 8px 1px 0; }
 #legend .snlg td { padding: 1px 8px 1px 0; font-variant-numeric: tabular-nums; } #legend .snlg td:first-child { color: var(--ink); }
@@ -2711,16 +2711,16 @@ body.bv #bv-b::after { animation: bvGlow 1.4s .9s ease-out; }
 
 /* ── 눈 목록(위쪽 가로) · 가운데 전체 표 · 색 고르기 ── */
 #snowlist { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 4; max-width: min(56vw, 760px); width: max-content;
-  background: color-mix(in oklab, #06101F 90%, transparent); border: 1px solid color-mix(in oklab, var(--sn-snow, #3DDC84) 55%, #243244); border-radius: 10px; padding: 5px 8px 6px; display: grid; gap: 3px; color: #E8F1FB; backdrop-filter: blur(4px); }
+  background: color-mix(in oklab, #06101F 90%, transparent); border: 1px solid color-mix(in oklab, var(--sn-snow, #3DDC62) 55%, #243244); border-radius: 10px; padding: 5px 8px 6px; display: grid; gap: 3px; color: #E8F1FB; backdrop-filter: blur(4px); }
 #snowlist[hidden] { display: none; }
 #snowlist .lh { font: 700 11.5px var(--sans); cursor: pointer; white-space: nowrap; }
-#snowlist .lh b { color: var(--sn-snow, #3DDC84); } #snowlist .lh small { margin-left: 8px; font-weight: 500; color: #8FA3B8; font-size: 10.5px; }
+#snowlist .lh b { color: var(--sn-snow, #3DDC62); } #snowlist .lh small { margin-left: 8px; font-weight: 500; color: #8FA3B8; font-size: 10.5px; }
 #snowlist .lr { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; -ms-overflow-style: none; cursor: grab; }
 #snowlist .lr::-webkit-scrollbar { display: none; width: 0; height: 0; }
 #snowlist .sl { flex: 0 0 auto; min-width: 54px; display: flex; flex-direction: column; align-items: center; gap: 0; padding: 3px 6px 2px; background: #0B1422; color: #E8F1FB;
-  border: 1px solid color-mix(in oklab, var(--sn-snow, #3DDC84) 60%, #0B1422); border-radius: 7px; font: 500 10px/1.25 var(--sans); cursor: pointer; text-align: center; user-select: none; }
+  border: 1px solid color-mix(in oklab, var(--sn-snow, #3DDC62) 60%, #0B1422); border-radius: 7px; font: 500 10px/1.25 var(--sans); cursor: pointer; text-align: center; user-select: none; }
 #snowlist .sl small { color: #9FB3C8; font-size: 9.5px; } #snowlist .sl b { font-size: 11px; font-weight: 700; white-space: nowrap; }
-#snowlist .sl i { font: 800 14px/1.15 var(--sans); font-style: normal; color: var(--sn-snow, #3DDC84); } #snowlist .sl i u { text-decoration: none; font-size: 9px; font-weight: 600; margin-left: 1px; }
+#snowlist .sl i { font: 800 14px/1.15 var(--sans); font-style: normal; color: var(--sn-snow, #3DDC62); } #snowlist .sl i u { text-decoration: none; font-size: 9px; font-weight: 600; margin-left: 1px; }
 #snowlist .sl em { font: 500 9.5px var(--sans); font-style: normal; color: #8FA3B8; min-height: 12px; }
 #snowlist .sl.big { border-width: 2px; } #snowlist .sl.on, #snowlist .sl:hover, #snowlist .sl:focus-visible { background: #14223A; border-color: #fff; outline: none; }
 #sntbl { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(4, 8, 14, .55); }
@@ -2734,8 +2734,8 @@ body.bv #bv-b::after { animation: bvGlow 1.4s .9s ease-out; }
 #sntbl th { position: sticky; top: 0; background: var(--panel); text-align: right; color: var(--ink-3); font-weight: 600; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 #sntbl td { text-align: right; padding: 5px 8px; border-bottom: 1px solid color-mix(in oklab, var(--line) 60%, transparent); }
 #sntbl th:nth-child(-n+3), #sntbl td:nth-child(-n+3) { text-align: left; }
-#sntbl td:nth-child(4) { color: var(--sn-snow, #3DDC84); font-weight: 800; } #sntbl tr.ov td { font-weight: 800; } #sntbl tr.z td { color: var(--ink-3); font-weight: 500; } #sntbl tr.z td:nth-child(4) { color: var(--ink-3); }
-#sntbl tr:hover td, #sntbl tr.sel td { background: color-mix(in oklab, var(--sn-snow, #3DDC84) 14%, transparent); }
+#sntbl td:nth-child(4) { color: var(--sn-snow, #3DDC62); font-weight: 800; } #sntbl tr.ov td { font-weight: 800; } #sntbl tr.z td { color: var(--ink-3); font-weight: 500; } #sntbl tr.z td:nth-child(4) { color: var(--ink-3); }
+#sntbl tr:hover td, #sntbl tr.sel td { background: color-mix(in oklab, var(--sn-snow, #3DDC62) 14%, transparent); }
 #sntbl .ft { padding: 8px 16px 12px; color: var(--ink-3); font: 500 11.5px var(--sans); }
 #lg-pop .snpal { display: flex; align-items: center; gap: 6px; padding: 6px 10px; }
 #lg-pop .snpal button { width: 24px; height: 24px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; } #lg-pop .snpal button.on { border-color: var(--ink); }
