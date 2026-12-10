@@ -90,16 +90,29 @@ function snowScales(gr, pm, fac) {
   return out;
 }
 /* 범례 — 비 띠 옆에 눈 · 눈/비 세로 띠(같은 높이 · 자기 눈금). 눈 층이 켜져 있고 지도에 그 종류가 있을 때만 */
+let SNOW_LG_WAS = false;                                   // 직전 범례에 눈 띠가 있었나 — 새로 나올 때만 들어오는 움직임
 function snowCols(bh) {
   if (!snowOn() || snowOnly()) return "";
   return ["snow", "mix"].filter(k => SNOW_SC[k]).map(k => {
     const { steps, cols, hi } = SNOW_SC[k], ch = bh / steps.length;
-    return `<div class="lcol" data-sk="${k}" title="${k === "snow" ? "눈" : "눈/비"} 오는 곳 강수량(㎜) — 자기 눈금(최대 ${hi.toFixed(1)}㎜에 맞춤) · 오른쪽 클릭으로 색 바꾸기">
+    return `<div class="lcol sn${SNOW_LG_WAS ? "" : " enter"}" data-sk="${k}" title="${k === "snow" ? "눈" : "눈/비"} 오는 곳 강수량(㎜) — 자기 눈금(최대 ${hi.toFixed(1)}㎜에 맞춤) · 누르면 색 고르기">
       <div class="lh">${k === "snow" ? "눈" : "눈/비"}</div>
-      <div class="rows"><div class="band sn" style="height:${bh}px">${cols.map(c => `<i style="background:${c}"></i>`).join("")}</div>
-      <div class="ticks sn">${steps.map((v, i) => `<span style="bottom:${(i * ch).toFixed(1)}px">${v}</span>`).join("")}</div></div>
-      <div class="lmx">최대 ${hi.toFixed(1)}</div></div>`;
+      <div class="rows in" style="--ch:${ch.toFixed(1)}px"><div class="band sn" style="height:${bh}px">${cols.map(c => `<i style="background:${c}"></i>`).join("")}</div>
+      <div class="ticks">${steps.map((v, i) => `<span style="bottom:${(i * ch).toFixed(1)}px">${v}</span>`).join("")}</div></div></div>`;
   }).join("");
+}
+/* 범례를 다시 쓸 때 — 눈 띠가 사라지면 먼저 미끄러져 나간 뒤 바꾼다. 나머지는 곧바로 */
+function lgSwap(lg, html, hasSnow) {
+  const old = [...lg.querySelectorAll(".lcol.sn")];
+  SNOW_LG_WAS = hasSnow;
+  if (!hasSnow && old.length) {
+    clearTimeout(lgSwap.t);
+    old.forEach(e => e.classList.add("leave"));
+    lg.querySelectorAll(".rows.in").forEach(e => e.classList.add("leaving"));
+    return new Promise(res => { lgSwap.t = setTimeout(() => { lg.innerHTML = html; res(); }, 320); });
+  }
+  lg.innerHTML = html;
+  return null;
 }
 /* 격자 칸마다 0 = 비(파랑) · 1 = 눈 · 2 = 눈/비 — 읍면동 칸 지도(MEMD)로. 눈 층이 꺼졌거나 '눈만 보기'면 null(파랑 그대로) */
 const PTYM = new Map();
@@ -188,11 +201,10 @@ function drawSnow() {
 }
 /* 범례 옆 — 빗금 뜻(눈만 보기면 깊이 색) · 적설 표(많이 쌓인 곳부터, 산지는 ▲) · 관측 시각 */
 function snowLegend() {
-  if (!snowOn()) return "";
-  return `<div class="snlg">
-    ${snowOnly() ? `<div class="snsc">${SNOW_ST.map((t, i) => `<span><b style="background:${SNOW_COL[i]}"></b>${t}</span>`).join("")}<span>cm 쌓인 눈</span></div>` : ""}
-    ${["snow", "mix"].map(k => `<div class="sw" data-sk="${k}" title="눈 오는 곳 — 강수 면을 이 색 단계로(위 세로 띠가 그 눈금) · 오른쪽 클릭으로 색 바꾸기"><b class="snk${k === "mix" ? " m" : ""}"></b>${k === "snow" ? "눈" : "눈/비"}</div>`).join("")}</div>`;
+  if (!snowOnly()) return "";                             // 눈 · 눈/비 색은 비 띠 옆 세로 띠가 보여 준다(12-10)
+  return `<div class="snlg"><div class="snsc">${SNOW_SC_CM()}<span>cm 쌓인 눈</span></div></div>`;
 }
+const SNOW_SC_CM = () => SNOW_ST.map((t, i) => `<span><b style="background:${SNOW_COL[i]}"></b>${t}</span>`).join("");
 /* 왼쪽 위 화면 단추(#mode) — 지금 오는 것(동네예보 실황 강수형태)을 한눈에.
    비만 · 아무것도 없음 🌧️ · 눈만 🌨️ · 비와 눈이 함께(또는 비/눈) 🌧️ 에 ❄ 배지. 폭염 화면은 ☀️ */
 function snowNow() {
@@ -275,6 +287,8 @@ function snowTable(pick) {
 }
 const MT_NOTE = 500;
 /* 범례 항목 오른쪽 클릭 — 눈 · 비/눈 색 고르기(이 브라우저에 기억) */
+// 띠를 누르면 색 고르기(오른쪽 클릭과 같다)
+document.addEventListener("click", ev => { const t = ev.target.closest?.("#legend .lcol.sn"); if (t) { ev.stopPropagation(); snowColPop(ev); } }, true);
 function snowColPop(ev) {
   const k = ev.target.closest("[data-sk]")?.dataset.sk, pop = $("lg-pop");
   if (!k) return;

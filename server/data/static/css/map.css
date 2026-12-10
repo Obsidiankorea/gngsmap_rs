@@ -365,8 +365,17 @@ body.tools-auto.moving #tools { opacity: 1; pointer-events: auto; }
 /* 눈 · 눈/비 색 단계(강수 면과 같은 칸 수) — 눈 오는 곳은 강수량을 이 색으로 */
 /* 눈 올 때 — 비 · 눈 · 눈/비 세로 띠를 나란히(각자 눈금) */
 #legend .lcols { display: flex; gap: 4px; align-items: flex-start; margin-bottom: 8px; } #legend .lcols .rows { margin-bottom: 2px; }
-#legend .lcol .lh { font-size: 12px; font-weight: 700; margin-bottom: 4px; } #legend .lcol .lmx { margin-top: 10px; font-size: 11px; color: var(--ink-3); }
-#legend .ticks.sn { width: 30px; font-size: 13px; } #legend .band.sn { width: 22px; }
+#legend .lcol .lh { font-size: 12px; font-weight: 700; margin-bottom: 4px; white-space: nowrap; }
+/* 눈 올 때는 눈금 글자를 띠 안에(칸 가운데) — 세 띠가 좁게 나란히. 비만이면 예전처럼 띠 밖 */
+#legend .rows.in { position: relative; gap: 0; } #legend .rows.in .band { width: 36px; }
+#legend .rows.in .ticks { position: absolute; left: 0; top: 0; bottom: 0; width: 36px; pointer-events: none; font-size: 11px; font-weight: 700; }
+#legend .rows.in .ticks span { left: 0; right: 0; text-align: center; transform: translateY(calc(50% - var(--ch) / 2)); color: #fff;
+  text-shadow: 0 0 2px rgba(0,0,0,.9), 0 0 4px rgba(0,0,0,.6); }
+#legend .lcol.sn { cursor: pointer; overflow: hidden; transition: max-width .3s ease, opacity .3s ease, transform .3s ease; max-width: 60px; }
+#legend .lcol.sn .band { width: 36px; }
+#legend .lcol.sn.enter { animation: lgIn .38s cubic-bezier(.2,.8,.2,1) both; } #legend .lcol.sn.enter + .lcol.sn.enter { animation-delay: .08s; }
+#legend .lcol.sn.leave { max-width: 0; opacity: 0; transform: translateY(14px); }
+@keyframes lgIn { from { max-width: 0; opacity: 0; transform: translateY(14px); } to { max-width: 60px; opacity: 1; transform: none; } }
 #legend .snr { display: inline-flex; border-radius: 3px; overflow: hidden; border: 1px solid var(--line); } #legend .snr i { width: 7px; height: 11px; }
 /* 칸이 이미 눈 색 단계로 칠해졌으면 덮지 않고 테두리만 */
 #wsnow .sna.edge { fill: none; stroke-width: 1.6; stroke-linejoin: round; } #wsnow .sna.edge.snow { stroke: var(--sn-snow, #F2D23C); } #wsnow .sna.edge.mix { stroke: var(--sn-mix, #14C9A8); }
