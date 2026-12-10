@@ -342,7 +342,7 @@ body.tools-auto.moving #tools { opacity: 1; pointer-events: auto; }
 /* 눈금 숫자는 칸의 **아래 끝**(그 값부터 이 색)에 맞춘다 */
 #legend .ticks { position: relative; width: 44px; font-size: 15px; font-weight: 600; }
 #legend .ticks span { position: absolute; left: 0; transform: translateY(50%); line-height: 1; }
-#wsnow .sna { stroke: none; pointer-events: none; } #wsnow .sna.snow { fill: var(--sn-snow, #3DDC84); opacity: .74; } #wsnow .sna.mix { fill: var(--sn-mix, #D56BFF); opacity: .66; } #wsnow .sna.dim, #wsnow .snf.dim, #wsnow .snp.dim { opacity: .35; }
+#wsnow .sna { stroke: none; pointer-events: none; } #wsnow .sna.snow { fill: var(--sn-snow, #3DDC84); opacity: .74; } #wsnow .sna.mix { fill: var(--sn-mix, #14C2B8); opacity: .66; } #wsnow .sna.dim, #wsnow .snf.dim, #wsnow .snp.dim { opacity: .35; }
 #wsnow .snf { stroke: none; opacity: .78; pointer-events: none; }
 
 #wsnow .snp.z circle { fill: var(--panel); stroke: #8DB6E6; stroke-width: 1.4; }
@@ -361,11 +361,11 @@ body.tools-auto.moving #tools { opacity: 1; pointer-events: auto; }
 #legend .snk { width: 18px; height: 12px; border-radius: 3px; border: 1px solid var(--line); background: var(--sn-snow, #3DDC84); }
 #legend [data-sk] { cursor: context-menu; }
 #legend .snb { font: 700 11px var(--sans); color: #fff; background: #06101F; border: 1px solid var(--sn-snow, #3DDC84); border-radius: 6px; padding: 0 5px; }
-#legend .snk.m { background: var(--sn-mix, #D56BFF); }
+#legend .snk.m { background: var(--sn-mix, #14C2B8); }
 /* 눈 · 눈/비 색 단계(강수 면과 같은 칸 수) — 눈 오는 곳은 강수량을 이 색으로 */
 #legend .snr { display: inline-flex; border-radius: 3px; overflow: hidden; border: 1px solid var(--line); } #legend .snr i { width: 7px; height: 11px; }
 /* 칸이 이미 눈 색 단계로 칠해졌으면 덮지 않고 테두리만 */
-#wsnow .sna.edge { fill: none; stroke-width: 1.6; stroke-linejoin: round; } #wsnow .sna.edge.snow { stroke: var(--sn-snow, #3DDC84); } #wsnow .sna.edge.mix { stroke: var(--sn-mix, #D56BFF); }
+#wsnow .sna.edge { fill: none; stroke-width: 1.6; stroke-linejoin: round; } #wsnow .sna.edge.snow { stroke: var(--sn-snow, #3DDC84); } #wsnow .sna.edge.mix { stroke: var(--sn-mix, #14C2B8); }
 #legend .snlg table { border-collapse: collapse; font: 600 12.5px var(--sans); color: var(--ink-2); }
 #legend .snlg th { font-weight: 600; color: var(--ink-3); text-align: left; padding: 1px 8px 1px 0; }
 #legend .snlg td { padding: 1px 8px 1px 0; font-variant-numeric: tabular-nums; } #legend .snlg td:first-child { color: var(--ink); }
