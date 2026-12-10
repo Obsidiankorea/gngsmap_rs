@@ -429,10 +429,11 @@ function offscreen(gr) {
   const steps = stepsOf(kind), fac = factor(), css = colsOf(kind), sa = seaA();
   const pm = snowPtyMask(gr.grid, gr.h, gr.w);           // 눈 · 눈/비 오는 읍면동 칸 — 그 칸은 초록 · 보라 단계로(06f)
   const key = gr.ck + "|" + steps.join(",") + "|" + fac + "|" + css.join(",") + "|" + document.documentElement.dataset.theme + "|" + sa + "|" + (pm ? pm.key : "");
-  if (OFF.has(key)) return OFF.get(key);
+  if (OFF.has(key)) { if (pm) snowScales(gr, pm, fac); return OFF.get(key); }   // 범례 눈금은 지금 그림에 맞춘다
   const { h, w, u, grid } = gr;
   const table = lut(steps, fac, css), land = landMask(grid, h, w);
-  const tabs = pm ? [table, lut(steps, fac, snowRamp("snow", css)), lut(steps, fac, snowRamp("mix", css))] : null;
+  const sc = pm ? snowScales(gr, pm, fac) : null;      // 눈 · 눈/비 자기 눈금(그 칸 최댓값에 맞춤)
+  const tabs = pm ? [table, sc.snow ? lut(sc.snow.steps, fac, sc.snow.cols) : table, sc.mix ? lut(sc.mix.steps, fac, sc.mix.cols) : table] : null;
   const img = document.createElement("canvas"); img.width = w; img.height = h;
   const ic = img.getContext("2d"), id = ic.createImageData(w, h), px = new Uint32Array(id.data.buffer);
   const miss = document.createElement("canvas"); miss.width = w; miss.height = h;
@@ -541,8 +542,10 @@ function buildLegend() {
   const x4b = kind !== "obs15" ? "" : kma
     ? `<button id="b-x4" class="on" disabled title="기상청 레이더 색은 시간당(㎜/h) 자라 15분 값을 ×4 로 본다 — 청색으로 돌리면 고를 수 있다">×4 환산</button>`
     : `<button id="b-x4" class="${x4 ? "on" : ""}" title="15분 값을 ×4 — 시간당 기세로 60분치·특보 기준과 같은 자로 본다">${x4 ? "×4 환산" : "그대로"}</button>`;
+  const rainRows = `<div class="rows"><div class="band" title="${tip}" style="height:${bh}px">${cells}</div><div class="ticks">${ticks}</div></div>`;
+  const sn = snowCols(bh);                               // 눈 올 때 — 비 띠 옆에 눈 · 눈/비 세로 띠(각자 눈금)
   lg.innerHTML = `<div class="lt">${unit}${x4b}</div>
-    <div class="rows"><div class="band" title="${tip}" style="height:${bh}px">${cells}</div><div class="ticks">${ticks}</div></div>
+    ${sn ? `<div class="lcols"><div class="lcol"><div class="lh">비</div>${rainRows}</div>${sn}</div>` : rainRows}
     ${PAL !== "blue" && !kma ? `<div class="note">기상청 색을 아직 못 받았다 — 예측 분포 그림을 한 번 받으면 생긴다. 지금은 청색</div>` : ""}
     ${ACCK.has(kind) && (!CASE || accFix()) ? `<div class="note" title="${accFix() ? `눈금을 ${scTop()}㎜ 끝으로 고정했다(${ACC_FIXED_NOTE[scTop()]})${SLIDE_SC ? " — 화면 재생에서 이 화면만" : " — 화면 모두 같이"}. ` : "누적 눈금은 자료 크기에 맞춰 자동으로 고른다 — 경남 시군 최대 중 가장 큰 값이 끝 눈금 근처에 오게. 갱신해서 커지면 곧바로, 작아지면 다 들 때 바뀐다. "}범례를 오른쪽 클릭하면 색(청색 · 기상청 색 · 다양한 색조)과 눈금(자동 · 30 · 60 · 150 · 300 · 800㎜)을 고른다">${accFix() ? `고정 눈금 ${scTop()}㎜${SLIDE_SC ? " · 이 화면" : ""}` : richOn() ? `자동 눈금 · 끝 ${st.at(-1)}` : "자동 눈금"}${ACC_HI[kind] != null && !CASE ? ` · 최대 ${(+ACC_HI[kind]).toFixed(ACC_HI[kind] >= 100 ? 0 : 1)}㎜` : ""}</div>` : ""}
     <div class="sw"><b class="h"></b>결측(땅)</div>

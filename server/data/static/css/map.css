@@ -363,6 +363,10 @@ body.tools-auto.moving #tools { opacity: 1; pointer-events: auto; }
 #legend .snb { font: 700 11px var(--sans); color: #fff; background: #06101F; border: 1px solid var(--sn-snow, #F2D23C); border-radius: 6px; padding: 0 5px; }
 #legend .snk.m { background: var(--sn-mix, #14C9A8); }
 /* 눈 · 눈/비 색 단계(강수 면과 같은 칸 수) — 눈 오는 곳은 강수량을 이 색으로 */
+/* 눈 올 때 — 비 · 눈 · 눈/비 세로 띠를 나란히(각자 눈금) */
+#legend .lcols { display: flex; gap: 4px; align-items: flex-start; margin-bottom: 8px; } #legend .lcols .rows { margin-bottom: 2px; }
+#legend .lcol .lh { font-size: 12px; font-weight: 700; margin-bottom: 4px; } #legend .lcol .lmx { margin-top: 10px; font-size: 11px; color: var(--ink-3); }
+#legend .ticks.sn { width: 30px; font-size: 13px; } #legend .band.sn { width: 22px; }
 #legend .snr { display: inline-flex; border-radius: 3px; overflow: hidden; border: 1px solid var(--line); } #legend .snr i { width: 7px; height: 11px; }
 /* 칸이 이미 눈 색 단계로 칠해졌으면 덮지 않고 테두리만 */
 #wsnow .sna.edge { fill: none; stroke-width: 1.6; stroke-linejoin: round; } #wsnow .sna.edge.snow { stroke: var(--sn-snow, #F2D23C); } #wsnow .sna.edge.mix { stroke: var(--sn-mix, #14C9A8); }

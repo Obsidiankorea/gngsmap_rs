@@ -55,9 +55,51 @@ function hslHex(h, s, l) {
   const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
   return "#" + [r, g, b].map(v => Math.round((v + m) * 255).toString(16).padStart(2, "0")).join("");
 }
-function snowRamp(k, css) {
-  const [h, s0] = rgbHsl(hexRgb(SNOW_C[k] || SNOW_DEF[k])), s = Math.max(0.45, Math.min(0.8, s0));
-  return css.map(c => { const l = rgbHsl(rgbOf(c))[2]; return hslHex(h, l < 0.12 || l > 0.92 ? s * 0.7 : s, l); });
+/* 눈 · 눈/비 색 단계 — 자기 눈금(snowScales)의 칸 수만큼, 기준색 색조로 어둡게 → 밝게(밝은 테마는 반대). 칸끼리 밝기 차를 크게 둬 구분되게.
+   ⚠️ 12-10 전에는 비 파랑의 밝기를 따라가 적은 양(4~9㎜)이 한두 칸에 몰려 거창 · 함양이 한 색처럼 보였다 */
+function snowRamp(k, n) {
+  const [h, s0] = rgbHsl(hexRgb(SNOW_C[k] || SNOW_DEF[k])), s = Math.max(0.6, Math.min(0.9, s0));
+  const dark = rgbHsl(rgbOf("var(--land)"))[2] < 0.5;
+  const [l0, l1] = dark ? [0.26, 0.82] : [0.86, 0.3];
+  return Array.from({ length: n }, (_, i) => hslHex(h, s, l0 + (l1 - l0) * (n > 1 ? i / (n - 1) : 1)));
+}
+/* 눈 · 눈/비 자기 눈금 — 그 칸들의 최댓값(hi)이 끝 눈금 안에 드는 가장 작은 자(비 누적 자동 눈금과 같은 생각).
+   그래서 4~9㎜ 눈도, 많이 오는 눈도 일곱 칸에 고루 퍼진다. 단위는 강수량(㎜, 녹은 물) — 쌓인 눈(cm)은 지점 배지 */
+const SNOW_LADDER = [
+  [0.1, 0.5, 1, 2, 3, 4, 5],
+  [0.1, 1, 2, 4, 6, 8, 10],
+  [0.1, 1, 3, 5, 10, 15, 20],
+  [0.1, 2, 5, 10, 15, 20, 30],
+  [0.1, 5, 10, 20, 30, 45, 60],
+  [0.1, 10, 20, 40, 60, 90, 120],
+  [0.1, 20, 50, 80, 120, 180, 250],
+];
+let SNOW_SC = {};                                         // { snow: {steps, cols, hi}, mix: … } — 지도에 그 종류가 있을 때만
+function snowScales(gr, pm, fac) {
+  const hi = [0, 0, 0], has = [false, false, false], { u } = gr, m = pm.m;
+  for (let i = 0; i < u.length; i++) { const k = m[i]; if (k) { has[k] = true; const v = u[i]; if (v !== MISSING && v > hi[k]) hi[k] = v; } }
+  const out = {};
+  [["snow", 1], ["mix", 2]].forEach(([k, i]) => {
+    if (!has[i]) return;
+    const mm = hi[i] * fac / 10, steps = SNOW_LADDER.find(st => mm <= st.at(-1) * 1.1) || SNOW_LADDER.at(-1);
+    out[k] = { steps, cols: snowRamp(k, steps.length), hi: mm };
+  });
+  const was = JSON.stringify(SNOW_SC);
+  SNOW_SC = out;
+  if (JSON.stringify(out) !== was) setTimeout(buildLegend, 0);   // 범례 세로 띠를 새 눈금으로
+  return out;
+}
+/* 범례 — 비 띠 옆에 눈 · 눈/비 세로 띠(같은 높이 · 자기 눈금). 눈 층이 켜져 있고 지도에 그 종류가 있을 때만 */
+function snowCols(bh) {
+  if (!snowOn() || snowOnly()) return "";
+  return ["snow", "mix"].filter(k => SNOW_SC[k]).map(k => {
+    const { steps, cols, hi } = SNOW_SC[k], ch = bh / steps.length;
+    return `<div class="lcol" data-sk="${k}" title="${k === "snow" ? "눈" : "눈/비"} 오는 곳 강수량(㎜) — 자기 눈금(최대 ${hi.toFixed(1)}㎜에 맞춤) · 오른쪽 클릭으로 색 바꾸기">
+      <div class="lh">${k === "snow" ? "눈" : "눈/비"}</div>
+      <div class="rows"><div class="band sn" style="height:${bh}px">${cols.map(c => `<i style="background:${c}"></i>`).join("")}</div>
+      <div class="ticks sn">${steps.map((v, i) => `<span style="bottom:${(i * ch).toFixed(1)}px">${v}</span>`).join("")}</div></div>
+      <div class="lmx">최대 ${hi.toFixed(1)}</div></div>`;
+  }).join("");
 }
 /* 격자 칸마다 0 = 비(파랑) · 1 = 눈 · 2 = 눈/비 — 읍면동 칸 지도(MEMD)로. 눈 층이 꺼졌거나 '눈만 보기'면 null(파랑 그대로) */
 const PTYM = new Map();
@@ -149,8 +191,7 @@ function snowLegend() {
   if (!snowOn()) return "";
   return `<div class="snlg">
     ${snowOnly() ? `<div class="snsc">${SNOW_ST.map((t, i) => `<span><b style="background:${SNOW_COL[i]}"></b>${t}</span>`).join("")}<span>cm 쌓인 눈</span></div>` : ""}
-    ${["snow", "mix"].map(k => `<div class="sw" data-sk="${k}" title="눈 오는 곳은 강수량을 이 색 단계로(옅으면 적고 짙으면 많다) — 오른쪽 클릭으로 색 바꾸기">${snowOnly()
-      ? `<b class="snk${k === "mix" ? " m" : ""}"></b>` : `<span class="snr">${snowRamp(k, colsOf(kind)).map(c => `<i style="background:${c}"></i>`).join("")}</span>`}${k === "snow" ? "눈" : "눈/비"}</div>`).join("")}</div>`;
+    ${["snow", "mix"].map(k => `<div class="sw" data-sk="${k}" title="눈 오는 곳 — 강수 면을 이 색 단계로(위 세로 띠가 그 눈금) · 오른쪽 클릭으로 색 바꾸기"><b class="snk${k === "mix" ? " m" : ""}"></b>${k === "snow" ? "눈" : "눈/비"}</div>`).join("")}</div>`;
 }
 /* 왼쪽 위 화면 단추(#mode) — 지금 오는 것(동네예보 실황 강수형태)을 한눈에.
    비만 · 아무것도 없음 🌧️ · 눈만 🌨️ · 비와 눈이 함께(또는 비/눈) 🌧️ 에 ❄ 배지. 폭염 화면은 ☀️ */
