@@ -12,10 +12,18 @@
 //!   지난 날은 그 날이 끝난 뒤에 받아 둔 것이 있으면 다시 받지 않는다.
 //! - 실패는 '자료 없음'으로 저장하지 않는다(collect_log 에 실패로만). 계정 · 값은 글에 내지 않는다.
 
-use std::{path::Path, time::Duration};
+use std::{
+    collections::BTreeSet,
+    path::Path,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use anyhow::{Context, Result, anyhow, bail};
-use chrono::{Duration as CDuration, NaiveDateTime, Timelike};
+use chrono::{Duration as CDuration, NaiveDate, NaiveDateTime, Timelike};
 use rusqlite::params;
 use serde_json::Value;
 
@@ -422,6 +430,69 @@ fn tracing_warn(s: &str) {
     eprintln!("[스방] {s}");
 }
 
+/// 지난 기간 조회(`/api/rain?src=bangjae&end=…`)가 이 PC 에 없는 날을 부탁한 것 — 수집 고리가 짬짬이(5초마다) 하루씩 받는다
+static WANT: Mutex<BTreeSet<NaiveDate>> = Mutex::new(BTreeSet::new());
+/// 지난 날 부탁을 한 번에 몇 날까지 쌓아 두나(스방에 몰아 부르지 않게)
+const WANT_MAX: usize = 40;
+/// 스방 수집 고리가 도나(`GN_BANGJAE=1` 로 켜진 행망 PC 만) — 안 돌면 부탁해도 받을 곳이 없다
+static RUNNING: AtomicBool = AtomicBool::new(false);
+
+pub fn running() -> bool {
+    RUNNING.load(Ordering::Relaxed)
+}
+
+/// 이 날들의 지점 시간강우를 받아 달라 — 고리가 돌 때만 쌓는다. 쌓았으면 true(화면은 '받는 중'으로 다시 묻는다)
+pub fn want_days(days: impl IntoIterator<Item = NaiveDate>) -> bool {
+    if !running() {
+        return false;
+    }
+    let mut w = WANT.lock().unwrap_or_else(|e| e.into_inner());
+    let before = w.len();
+    for d in days {
+        if w.len() >= WANT_MAX {
+            break;
+        }
+        w.insert(d);
+    }
+    w.len() > before || !w.is_empty()
+}
+
+/// 하루치 지점 시간강우(dt096) → bangjae_hourly. 넣은 칸 수
+async fn fetch_day(c: &mut Client, state: &Path, d: NaiveDate) -> Result<usize> {
+    let r = c
+        .get(
+            "/dt096/list",
+            &[
+                ("orgCode", String::new()),
+                ("rtuMbdy", "total".into()),
+                ("toDate", d.format("%Y%m%d").to_string()),
+                ("toTime", "23".into()),
+            ],
+        )
+        .await?;
+    let stations = parse_dt096(&r);
+    let at = chrono::Local::now()
+        .naive_local()
+        .format("%Y-%m-%d %H:%M")
+        .to_string();
+    let day = d.format("%Y-%m-%d").to_string();
+    let mut st = Store::open(state)?;
+    let tx = st.con.transaction()?;
+    let mut cells = 0;
+    for (stn, name, sigun, mm) in &stations {
+        for (h, v) in mm.iter().enumerate() {
+            let Some(v) = v else { continue };
+            tx.execute(
+                "INSERT OR REPLACE INTO bangjae_hourly(tm, stn, name, sigun, mm, fetched_at) VALUES(?,?,?,?,?,?)",
+                params![format!("{day} {h:02}:00"), stn, name, sigun, v, at],
+            )?;
+            cells += 1;
+        }
+    }
+    tx.commit()?;
+    Ok(cells)
+}
+
 /// 바퀴 — 켤 때 한 번, 그 뒤 10분마다(파이썬 판 bangjae 600초). 결과는 collect_log 'bangjae'
 pub async fn run_loop(conf: Conf, state: std::path::PathBuf) {
     let mut c = match Client::new(conf) {
@@ -431,6 +502,7 @@ pub async fn run_loop(conf: Conf, state: std::path::PathBuf) {
             return;
         }
     };
+    RUNNING.store(true, Ordering::Relaxed);
     loop {
         let now = chrono::Local::now().naive_local();
         let at = now.format("%Y-%m-%d %H:%M").to_string();
@@ -441,7 +513,16 @@ pub async fn run_loop(conf: Conf, state: std::path::PathBuf) {
         if let Ok(st) = Store::open(&state) {
             let _ = st.log_collect("bangjae", ok, &at, &detail);
         }
-        tokio::time::sleep(Duration::from_secs(600)).await;
+        // 다음 바퀴까지 10분 — 그 사이 5초마다 지난 날 부탁(want_days)을 하루씩 받는다
+        for _ in 0..120 {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            let next = WANT.lock().unwrap_or_else(|e| e.into_inner()).pop_first();
+            let Some(d) = next else { continue };
+            match fetch_day(&mut c, &state, d).await {
+                Ok(n) => eprintln!("[스방] 지난 날 {d} 시간강우 {n}칸"),
+                Err(e) => tracing_warn(&format!("지난 날 {d} 시간강우 실패: {e}")),
+            }
+        }
     }
 }
 

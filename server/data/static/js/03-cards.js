@@ -110,7 +110,8 @@ function rangePop(open, at = "sub") {
   pop.innerHTML = `<div class="g">누적 구간</div>` + RNG_OPTS.map((o, i) =>
     `<button data-i="${i}" class="${rngOn(o) ? "on" : ""}" style="--i:${i}">${o[2]}</button>`).join("")
     + `<div class="sep"></div><div class="dt${dOn ? " on" : ""}">날짜 지정 ${datePick("acc-date")}<button type="button" class="go" data-a="date">부터</button>
-         <small>${dOn ? `지금 ${accSpan().label} · ` : ""}그날 그 시각부터 지금까지(${ACC_DATE_DAYS}일 앞까지)</small></div>`;
+         <small>${dOn ? `지금 ${accSpan().label} · ` : ""}그날 그 시각부터 지금까지(${ACC_DATE_DAYS}일 앞까지)</small></div>
+         <div class="sep"></div><button type="button" data-a="past">지난 기간 조회… <small>(언제부터 언제까지 · ${PAST_DAYS}일 앞까지)</small></button>`;
   if (at === "ttl") {                            // 제목 안 구간 글자 바로 아래(.ttl-wrap 기준)
     const wr = pop.parentElement, w = wr.getBoundingClientRect(), r = ($("lname").querySelector(".rngk") || $("lname")).getBoundingClientRect();
     const z = w.width / (wr.offsetWidth || w.width) || 1;   // 화면 맞춤으로 커진 만큼 되돌린다
@@ -123,6 +124,7 @@ function rangePop(open, at = "sub") {
   for (const b of pop.querySelectorAll("button")) b.onclick = ev => {
     ev.stopPropagation();
     if (b.dataset.a === "date") { const d = datePicked("acc-date"); rangePop(false); setRange("date", null, d); return; }
+    if (b.dataset.a === "past") { rangePop(false); openPast(); return; }
     const [f, h] = RNG_OPTS[+b.dataset.i];
     rangePop(false); setRange(f, h);
   };

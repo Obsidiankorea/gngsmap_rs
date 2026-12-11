@@ -2796,3 +2796,23 @@ body.bv #bv-b::after { animation: bvGlow 1.4s .9s ease-out; }
 #sj .lsl { margin: 2px 0; padding-left: 18px; } #sj .lsl li { margin: 1px 0; }
 #sj .lsrc { font-size: 10.5px; color: var(--ink-3); }
 #sj .lsph { margin-top: 6px; } #sj .lsph summary { cursor: pointer; font-size: 11.5px; color: var(--ink-2); }
+
+/* 지난 기간 조회(js/03c-past.js) — 설정창과 같은 꼴 */
+#past { position: fixed; inset: 0; z-index: 21; display: flex; align-items: center; justify-content: center; background: rgba(4, 8, 14, .55); }
+#past[hidden] { display: none; }
+#past .box { width: 760px; max-width: calc(100vw - 32px); max-height: calc(100vh - 40px); display: flex; flex-direction: column; gap: 8px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 80px rgba(0,0,0,.45); padding: 18px 22px 20px; }
+#past .top { display: flex; align-items: center; }
+#past .top b { font-size: 18px; }
+#past .sp { flex: 1; }
+#past .top button { background: transparent; border: 0; color: var(--ink-2); font-size: 20px; cursor: pointer; }
+#past .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; }
+#past select, #past .go { font: inherit; font-size: 13px; color: var(--ink); background: var(--raised, transparent); border: 1px solid var(--line); border-radius: 7px; padding: 3px 8px; }
+#past .go { border-color: var(--accent); cursor: pointer; font-weight: 600; }
+#past .note { font-size: 11.5px; color: var(--ink-3); line-height: 1.5; }
+#past .tbl { overflow: auto; min-height: 120px; border-top: 1px solid var(--line); }
+#past table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+#past th, #past td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+#past th { position: sticky; top: 0; background: var(--panel); color: var(--ink-2); font-weight: 600; }
+#past .n { text-align: right; font-variant-numeric: tabular-nums; }
+#past tr.dead { opacity: .45; }
