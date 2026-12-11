@@ -118,6 +118,107 @@ impl Origin {
     }
 }
 
+/// 지도 관측소 점(`/api/grid/stations`) — 서버 답을 받아 경남 AWS 줄을 이 PC 스방 표로 채운다(gridcalc::fill_gn).
+/// 서버는 스방에 못 닿아 경남 AWS 216곳이 늘 '값 없음'이었다. 못 받거나 못 채우면 None(그냥 넘긴다)
+async fn stations_here(o: &Origin, state: &std::path::Path, path_q: &str) -> Option<Response> {
+    let url = format!("{}{path_q}", o.base);
+    let res = o
+        .client
+        .get(&url)
+        .header(HeaderName::from_static("x-gn-key"), o.key.clone())
+        .timeout(std::time::Duration::from_secs(30))
+        .send()
+        .await
+        .ok()
+        .filter(|r| r.status().is_success())?;
+    let mut v: serde_json::Value = serde_json::from_slice(&res.bytes().await.ok()?).ok()?;
+    let db = state.join("gnweather.db");
+    let v = tokio::task::spawn_blocking(move || -> anyhow::Result<serde_json::Value> {
+        let con =
+            rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        con.busy_timeout(std::time::Duration::from_secs(5))?;
+        crate::gridcalc::fill_gn(&con, &mut v)?;
+        Ok(v)
+    })
+    .await
+    .ok()?;
+    match v {
+        Ok(v) => Some(crate::ported::json(&v)),
+        Err(e) => {
+            tracing::warn!(error = %e, "지도 관측소 경남 AWS 를 못 채웠다 — 서버 답 그대로");
+            None
+        }
+    }
+}
+
+/// AWS 면(aws · aws60)과 그 시군 통계 — 서버 관측소 답에 이 PC 스방을 채워 이 PC 에서 IDW 로 다시 그린다.
+/// 서버 면은 기상청 55곳만으로 그려져 오른쪽 카드(경남 AWS 위주)와 숫자 · 모양이 달랐다. 합성(test) · 재현(case)은 서버 그대로
+async fn aws_surface_here(
+    o: &Origin,
+    state: &std::path::Path,
+    path: &str,
+    query: Option<&str>,
+) -> Option<Response> {
+    let pairs: Vec<(String, String)> = form_urlencoded::parse(query.unwrap_or("").as_bytes())
+        .into_owned()
+        .collect();
+    let (layer, sigun) = match path {
+        "/api/grid/aws" => ("aws".to_owned(), false),
+        "/api/grid/aws60" => ("aws60".to_owned(), false),
+        "/api/grid/sigun" => (
+            pairs
+                .iter()
+                .find(|(k, _)| k == "layer")
+                .map(|(_, v)| v.clone())
+                .filter(|l| l == "aws" || l == "aws60")?,
+            true,
+        ),
+        _ => return None,
+    };
+    if pairs.iter().any(|(k, _)| k == "test" || k == "case") {
+        return None;
+    }
+    // Serializer 는 Send 가 아니다 — await 전에 글로 끝낸다
+    let q = {
+        let mut q = form_urlencoded::Serializer::new(String::new());
+        q.append_pair("layer", &layer);
+        for (k, v) in pairs.iter().filter(|(k, _)| k != "layer") {
+            q.append_pair(k, v);
+        }
+        q.finish()
+    };
+    let url = format!("{}/api/grid/stations?{q}", o.base);
+    let res = o
+        .client
+        .get(&url)
+        .header(HeaderName::from_static("x-gn-key"), o.key.clone())
+        .timeout(std::time::Duration::from_secs(30))
+        .send()
+        .await
+        .ok()
+        .filter(|r| r.status().is_success())?;
+    let mut v: serde_json::Value = serde_json::from_slice(&res.bytes().await.ok()?).ok()?;
+    let db = state.join("gnweather.db");
+    let r = tokio::task::spawn_blocking(move || -> anyhow::Result<Option<Response>> {
+        let con =
+            rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        con.busy_timeout(std::time::Duration::from_secs(5))?;
+        if !crate::gridcalc::fill_gn(&con, &mut v)? {
+            return Ok(None); // 채운 경남 AWS 가 없다 — 서버 면과 같다
+        }
+        crate::gridcalc::aws_local(&layer, &v, sigun)
+    })
+    .await
+    .ok()?;
+    match r {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::warn!(error = %e, "AWS 면을 이 PC 에서 못 그렸다 — 서버 면 그대로");
+            None
+        }
+    }
+}
+
 /// 스방 화면의 기상청 56개소 칸 — 같은 물음을 `src=kma` 로 서버에 묻는다(이 PC 는 기상청 자료를 쌓지 않는다). 못 받으면 None
 async fn kma_rows(o: &Origin, query: Option<&str>) -> Option<serde_json::Value> {
     let q = crate::rain::kma_query(query)?;
@@ -282,6 +383,17 @@ async fn relay(State(o): State<Origin>, req: Request) -> Response {
         .to_owned();
     if let Some(st) = &o.local
         && let Some(r) = bangjae_here(&o, st, req.uri().path(), req.uri().query()).await
+    {
+        return r;
+    }
+    if let Some(st) = &o.local
+        && req.uri().path() == "/api/grid/stations"
+        && let Some(r) = stations_here(&o, st, &path_q).await
+    {
+        return r;
+    }
+    if let Some(st) = &o.local
+        && let Some(r) = aws_surface_here(&o, st, req.uri().path(), req.uri().query()).await
     {
         return r;
     }

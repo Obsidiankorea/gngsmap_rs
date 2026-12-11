@@ -910,6 +910,61 @@ fn gn_hourly(cx: &Cx, want: &[String]) -> Res<HashMap<String, Vec<Option<f64>>>>
     Ok(out)
 }
 
+/// 받는 곳 모드(행망 PC, origin.rs) — 서버가 준 `/api/grid/stations` 답의 경남 AWS 줄(org gn)을 이 PC 스방 표로 채운다.
+/// 서버(gisang.day)는 스방(내부망)에 못 닿아 그 줄이 늘 'none' 이다. 정시 칸 = 답의 `from` 부터 src 의 'N시간 합' 만큼
+/// (station_sums 와 같은 want). 경남 AWS 는 매분 자료가 없어 정시 칸만 — 진행 중 칸은 기상청 줄에만 붙는다.
+/// 채운 줄이 하나라도 있으면 true. 칸을 못 읽으면(모양이 다름) 아무것도 바꾸지 않는다
+pub(crate) fn fill_gn(con: &Connection, v: &mut Value) -> anyhow::Result<bool> {
+    let Some(from) = v["from"].as_str().and_then(|f| dt12(f).ok()) else {
+        return Ok(false);
+    };
+    let src = v["src"].as_str().unwrap_or_default().to_owned();
+    let Some(n) = src
+        .split("시간 합")
+        .next()
+        .and_then(|h| h.rsplit(' ').next())
+        .and_then(|h| h.parse::<i64>().ok())
+        .filter(|n| (1..=24 * 40).contains(n))
+    else {
+        return Ok(false);
+    };
+    let want: Vec<String> = (0..n)
+        .map(|i| (from + Duration::hours(i)).format("%Y%m%d%H%M").to_string())
+        .collect();
+    let cx = Cx::new(FsPath::new(""), con);
+    let gn = gn_hourly(&cx, &want)?;
+    if gn.is_empty() {
+        return Ok(false);
+    }
+    let mut any = false;
+    for r in v["rows"].as_array_mut().into_iter().flatten() {
+        if r["org"].as_str() != Some("gn") || r["q"].as_str() == Some("off") {
+            continue;
+        }
+        let Some(got) = r["stn"].as_str().and_then(|s| gn.get(s)) else {
+            continue;
+        };
+        let ok: Vec<f64> = got.iter().flatten().copied().collect();
+        if ok.is_empty() {
+            r["v"] = Value::Null;
+            r["q"] = json!("missing");
+        } else {
+            r["v"] = json!(round_n(py::sum(ok.iter().copied()), 1));
+            r["q"] = json!(if ok.len() as i64 == n { "ok" } else { "part" });
+            r["miss"] = json!(n - ok.len() as i64);
+        }
+        any = true;
+    }
+    if any && !src.contains("경남 AWS") {
+        v["src"] = json!(src.replacen(
+            "기상청 정시자료",
+            "기상청 정시자료 + 경남 AWS(스방 · 이 PC)",
+            1
+        ));
+    }
+    Ok(any)
+}
+
 /// 파이썬 판 gridview._station_sums — 정시들(want)의 관측소 정시 강수량 합(+ '지금' 칸 tail)
 fn station_sums(
     cx: &Cx,
@@ -2060,11 +2115,19 @@ pub async fn computed_layer(
             since.as_deref(),
         )?;
         let arr = match fr.arr {
-            Arr::Data(a) => a,
+            Arr::Data(ref a) => a.clone(),
             Arr::File(store, ref key) => cx.load(store, key)?.or_pass()?,
         };
+        grid_response(&fr, &arr)
+    })
+    .await
+}
+
+/// 격자 응답 — gzip 한 u16 칸 + 머리(x-grid-*). 계산 층 · 받는 곳 모드의 AWS 면(aws_local)이 같이 쓴다
+fn grid_response(fr: &Frame, arr: &[f64]) -> Res<Response> {
+    {
         let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(6));
-        gz.write_all(&gridnum::encode(&arr))?;
+        gz.write_all(&gridnum::encode(arr))?;
         let body = gz.finish()?;
         let b = fr.grid.bbox();
         let mut res = (
@@ -2107,8 +2170,142 @@ pub async fn computed_layer(
             hd.insert("x-grid-test", HeaderValue::from_static("1"));
         }
         Ok(res)
-    })
-    .await
+    }
+}
+
+/// 받는 곳 모드(행망 PC, origin.rs) — AWS 면(aws · aws60)을 서버 관측소 답(`st` = /api/grid/stations, fill_gn 으로
+/// 경남 AWS 를 채운 것)으로 이 PC 에서 다시 그린다(서버와 같은 IDW — emdwin). `sigun` 이면 시군 통계 JSON(/api/grid/sigun),
+/// 아니면 격자 응답(/api/grid/{layer}). 값 있는 관측소가 없으면 None(서버 답을 그대로)
+pub(crate) fn aws_local(layer: &str, st: &Value, sigun: bool) -> anyhow::Result<Option<Response>> {
+    let Some(m) = st.as_object() else {
+        return Ok(None);
+    };
+    let Ok(pts) = emdwin::station_pts(m, &["ok", "part"]) else {
+        return Ok(None);
+    };
+    let Some(arr) = emdwin::idw_surface(&pts) else {
+        return Ok(None);
+    };
+    let mut f = fields(vec![
+        ("grid", json!("hr")),
+        ("tm", st["tm"].clone()),
+        ("n", json!(pts.len())),
+        ("n_gn", json!(emdwin::n_gn(&pts))),
+    ]);
+    if layer == "aws" {
+        f.insert("from".into(), st["from"].clone());
+    }
+    if let Some(l) = st.get("live").filter(|l| !l.is_null()) {
+        f.insert("live".into(), l.clone());
+    }
+    if sigun {
+        let mut out = f;
+        out.insert("layer".into(), json!(layer));
+        out.insert(
+            "rows".into(),
+            json!(gridnum::sigun_stats(&gridnum::as_hr(Grid::Hr, arr))),
+        );
+        return Ok(Some(ported::json(&Value::Object(out))));
+    }
+    let fr = Frame {
+        grid: Grid::Hr,
+        fields: f,
+        arr: Arr::Data(Vec::new()),
+    };
+    Ok(Some(grid_response(&fr, &arr)?))
+}
+
+#[cfg(test)]
+mod origin_tests {
+    use rusqlite::Connection;
+    use serde_json::{Value, json};
+
+    use super::{aws_local, fill_gn, kma_gn_base};
+
+    /// 서버(스방 없음)가 준 꼴의 관측소 답 — 경남 AWS 는 모두 none, 기상청 몇 곳만 값
+    fn server_answer() -> Value {
+        let rows: Vec<Value> = kma_gn_base()
+            .unwrap()
+            .into_iter()
+            .enumerate()
+            .map(|(i, mut b)| {
+                let gn = b["org"] == "gn";
+                b.insert("v".into(), if gn { Value::Null } else { json!(i as f64) });
+                b.insert("q".into(), json!(if gn { "none" } else { "ok" }));
+                Value::Object(b)
+            })
+            .collect();
+        json!({"tm": "202612112203", "from": "202612110100", "live": "202612112203", "status": "ok",
+               "src": "기상청 정시자료 3시간 합 + 03:00~22:03(매분)", "rows": rows})
+    }
+
+    #[test]
+    fn 받는_곳_모드_경남_aws_는_이_pc_스방으로_채운다() {
+        let site = &crate::sites::gn_sites()[0];
+        let (name, sigun) = (
+            site["name"].as_str().unwrap(),
+            site["sigun"].as_str().unwrap(),
+        );
+        let con = Connection::open_in_memory().unwrap();
+        con.execute_batch("CREATE TABLE bangjae_hourly(tm TEXT, stn TEXT, name TEXT, sigun TEXT, mm REAL, fetched_at TEXT);")
+            .unwrap();
+        // 기상청 칸 01 · 02 · 03시 = 스방 00 · 01 · 02시(한 칸 밀림). 02시 칸은 비워 둔다 → part, miss 1
+        for (tm, mm) in [("2026-12-11 00:00", 1.5), ("2026-12-11 01:00", 2.0)] {
+            con.execute(
+                "INSERT INTO bangjae_hourly VALUES(?1,'X1',?2,?3,?4,'2026-12-11 03:00')",
+                rusqlite::params![tm, name, sigun, mm],
+            )
+            .unwrap();
+        }
+        let mut v = server_answer();
+        assert!(fill_gn(&con, &mut v).unwrap());
+        let r = v["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["stn"] == site["stn"])
+            .unwrap();
+        assert_eq!(
+            (r["v"].as_f64(), r["q"].as_str(), r["miss"].as_i64()),
+            (Some(3.5), Some("part"), Some(1))
+        );
+        assert!(v["src"].as_str().unwrap().contains("경남 AWS"));
+        // 스방 자료가 없는 경남 지점은 그대로 none — 관측값이 아닌 것을 0 으로 만들지 않는다
+        let none = v["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["org"] == "gn" && r["q"] == "none")
+            .count();
+        assert_eq!(none, crate::sites::gn_sites().len() - 1);
+
+        // 면 — 기상청 + 채운 경남 1곳으로 IDW. 시군 통계 n 은 실제 쓴 관측소 수
+        let s = aws_local("aws", &v, true).unwrap().unwrap();
+        assert_eq!(s.status(), 200);
+        let g = aws_local("aws", &v, false).unwrap().unwrap();
+        assert_eq!(g.headers()["x-grid-from"], "202612110100");
+        assert_eq!(g.headers()["x-grid-live"], "202612112203");
+        let n: usize = g.headers()["x-grid-n"].to_str().unwrap().parse().unwrap();
+        let kma = v["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["org"] == "kma")
+            .count();
+        assert_eq!(n, kma + 1);
+    }
+
+    #[test]
+    fn 시간_수를_못_읽으면_손대지_않는다() {
+        let con = Connection::open_in_memory().unwrap();
+        con.execute_batch("CREATE TABLE bangjae_hourly(tm TEXT, stn TEXT, name TEXT, sigun TEXT, mm REAL, fetched_at TEXT);")
+            .unwrap();
+        let mut v = server_answer();
+        v["src"] = json!("");
+        let before = v.clone();
+        assert!(!fill_gn(&con, &mut v).unwrap());
+        assert_eq!(v, before);
+    }
 }
 
 #[cfg(test)]

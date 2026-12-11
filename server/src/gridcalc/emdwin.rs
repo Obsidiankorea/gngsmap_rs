@@ -139,7 +139,7 @@ fn aws_frame(cx: &Cx, hours: i64) -> Res<Option<Vec<f64>>> {
 }
 
 /// 관측소 줄(`rows`) 중 q 가 ok · part(또는 `only` 하나)이고 값이 있는 것 → (x, y, v)
-fn station_pts(st: &Map<String, Value>, qs: &[&str]) -> Res<Vec<(f64, f64, f64)>> {
+pub(super) fn station_pts(st: &Map<String, Value>, qs: &[&str]) -> Res<Vec<(f64, f64, f64)>> {
     let mut pts = Vec::new();
     for s in st.get("rows").and_then(Value::as_array).or_pass()? {
         if qs.contains(&s["q"].as_str().unwrap_or_default())
