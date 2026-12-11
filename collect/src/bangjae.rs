@@ -434,6 +434,9 @@ fn tracing_warn(s: &str) {
 static WANT: Mutex<BTreeSet<NaiveDate>> = Mutex::new(BTreeSet::new());
 /// 지난 날 부탁을 한 번에 몇 날까지 쌓아 두나(스방에 몰아 부르지 않게)
 const WANT_MAX: usize = 40;
+/// 이번에 켠 뒤 지난 날 부탁으로 이미 받은(받는 중인) 날 — 다시 부탁하지 않는다(같은 날을 두 번 받거나,
+/// 스방에도 빈 시각이 있는 날을 물을 때마다 다시 받지 않게)
+static DONE: Mutex<BTreeSet<NaiveDate>> = Mutex::new(BTreeSet::new());
 /// 스방 수집 고리가 도나(`GN_BANGJAE=1` 로 켜진 행망 PC 만) — 안 돌면 부탁해도 받을 곳이 없다
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
@@ -446,15 +449,17 @@ pub fn want_days(days: impl IntoIterator<Item = NaiveDate>) -> bool {
     if !running() {
         return false;
     }
+    let done = DONE.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let mut w = WANT.lock().unwrap_or_else(|e| e.into_inner());
-    let before = w.len();
     for d in days {
         if w.len() >= WANT_MAX {
             break;
         }
-        w.insert(d);
+        if !done.contains(&d) {
+            w.insert(d);
+        }
     }
-    w.len() > before || !w.is_empty()
+    !w.is_empty()
 }
 
 /// 하루치 지점 시간강우(dt096) → bangjae_hourly. 넣은 칸 수
@@ -518,6 +523,7 @@ pub async fn run_loop(conf: Conf, state: std::path::PathBuf) {
             tokio::time::sleep(Duration::from_secs(5)).await;
             let next = WANT.lock().unwrap_or_else(|e| e.into_inner()).pop_first();
             let Some(d) = next else { continue };
+            DONE.lock().unwrap_or_else(|e| e.into_inner()).insert(d);
             match fetch_day(&mut c, &state, d).await {
                 Ok(n) => eprintln!("[스방] 지난 날 {d} 시간강우 {n}칸"),
                 Err(e) => tracing_warn(&format!("지난 날 {d} 시간강우 실패: {e}")),

@@ -44,6 +44,8 @@ pub async fn handle(
             return Ok(None);
         }
         // 지난 기간 조회 — 그 끝 정시까지 있는 그대로(진행 중 칸 · 깊이 늘리기 · 채우기 없이)
+        // 끝을 주었으면(지금 정시여도) 진행 중 칸을 붙이지 않는다
+        let tail = tail && end.is_none();
         let Ok(end) = past_end(end, clock::now()) else {
             return Ok(None);
         };
@@ -97,8 +99,8 @@ pub async fn handle(
     .await
 }
 
-/// 지난 기간 조회는 며칠 앞까지(서버 obs_hourly 보관 30일 남짓)
-const END_DAYS: i64 = 35;
+/// 지난 기간 조회는 며칠 앞까지 — 서버 obs_hourly 보관(30일)에 맞춘다. 화면(03c-past.js PAST_DAYS)은 30일
+const END_DAYS: i64 = 31;
 
 /// (hours, src=bangjae 인가, tail, end) — end = 지난 기간 조회의 마지막 정시 'YYYYMMDDHH'(없으면 지금)
 fn params(q: Option<&str>) -> Option<(i64, bool, bool, Option<NaiveDateTime>)> {
@@ -509,6 +511,7 @@ pub(crate) fn bangjae_local(
         return Ok(None);
     };
     let now = clock::now();
+    let tail = tail && end.is_none(); // 끝을 주었으면(지금 정시여도) 진행 중 칸 없이
     let Ok(end) = past_end(end, now) else {
         return Ok(None);
     };
@@ -525,7 +528,9 @@ pub(crate) fn bangjae_local(
     Ok(out)
 }
 
-/// 이 기간 가운데 이 PC 에 다 받아 두지 않은 지난 날 — 그 날이 끝난 뒤에 받은 줄이 하나도 없으면(수집기와 같은 잣대).
+/// 이 기간 가운데 이 PC 에 다 받아 두지 않은 지난 날 — 그 날이 끝난 뒤에 받은 줄이 하나도 없거나(수집기와 같은 잣대),
+/// 24시 가운데 빈 시각이 있으면(옛 보관 정리가 그날 앞부분만 잘라 낸 날 등). 스방에도 빈 시각이 있는 날을 거듭 받지 않는 것은
+/// 수집 쪽(gn_collect::bangjae DONE)이 막는다.
 /// 오늘은 수집 고리가 10분마다 받으니 뺀다. 스방 칸 '그 시 끝' 이라 정시 칸 하나 앞(-1시간)의 날을 본다
 fn days_wanted(
     con: &Connection,
@@ -540,19 +545,19 @@ fn days_wanted(
         .collect();
     days.dedup();
     let mut st = con.prepare(
-        "SELECT COUNT(*) FROM bangjae_hourly WHERE tm BETWEEN ?1 AND ?2 AND fetched_at >= ?3",
+        "SELECT SUM(fetched_at >= ?3), COUNT(DISTINCT tm) FROM bangjae_hourly WHERE tm BETWEEN ?1 AND ?2",
     )?;
     let mut out = vec![];
     for d in days {
-        let n: i64 = st.query_row(
+        let (late, hours): (Option<i64>, i64) = st.query_row(
             rusqlite::params![
                 d.format("%Y-%m-%d 00:00").to_string(),
                 d.format("%Y-%m-%d 23:59").to_string(),
                 (d + Duration::days(1)).format("%Y-%m-%d 00:00").to_string(),
             ],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        if n == 0 {
+        if late.unwrap_or(0) == 0 || hours < 24 {
             out.push(d);
         }
     }
@@ -581,6 +586,7 @@ mod tests {
             Ok(Some(t("2026-12-01 06:00")))
         );
         assert_eq!(past_end(Some(t("2026-10-01 06:00")), now), Err(()));
+        assert_eq!(past_end(Some(t("2026-11-09 06:00")), now), Err(())); // 31일 넘게 앞 — 서버 기상청 보관 밖
     }
 
     #[test]
@@ -588,13 +594,24 @@ mod tests {
         let con = Connection::open_in_memory().unwrap();
         con.execute_batch(
             "CREATE TABLE bangjae_hourly(tm TEXT, stn TEXT, name TEXT, sigun TEXT, mm REAL, fetched_at TEXT);
-             INSERT INTO bangjae_hourly VALUES('2026-12-02 05:00','1','a','창원',0,'2026-12-03 00:10');
              INSERT INTO bangjae_hourly VALUES('2026-12-03 05:00','1','a','창원',0,'2026-12-03 12:00');",
         )
         .unwrap();
+        let ins = |day: &str, from: u32| {
+            for h in from..24 {
+                con.execute(
+                    "INSERT INTO bangjae_hourly VALUES(?1,'1','a','창원',0,?2)",
+                    rusqlite::params![format!("{day} {h:02}:00"), "2026-12-05 00:10"],
+                )
+                .unwrap();
+            }
+        };
+        ins("2026-11-30", 0); // 다 받음
+        ins("2026-12-02", 0); // 다 받음
+        ins("2026-12-01", 5); // 그날이 끝난 뒤 받았지만 앞 5시간이 빈다(옛 정리가 잘라 낸 날)
         let d = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
-        // 12-01 23시 ~ 12-04 06시 칸 → 스방 날 12-01 · 02 · 03 · 04. 02 는 다 받음, 03 은 그날 안에 받아 덜 찼다, 04 는 오늘
-        let want = days_wanted(&con, 56, t("2026-12-04 06:00"), d("2026-12-04")).unwrap();
+        // 11-30 23시 ~ 12-04 06시 칸 → 스방 날 11-30 · 12-01 · 02 · 03 · 04. 03 은 그날 안에 받아 덜 찼다, 04 는 오늘
+        let want = days_wanted(&con, 80, t("2026-12-04 06:00"), d("2026-12-04")).unwrap();
         assert_eq!(want, vec![d("2026-12-01"), d("2026-12-03")]);
     }
 
