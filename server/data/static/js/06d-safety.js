@@ -239,6 +239,35 @@ function safetyAt(mx, my) {
   const f = OV.has("flood") && GL_OK ? GL.queryRenderedFeatures([mx, my], { layers: ["flood"] })[0] : null;
   return f ? { flood: SAF_FL[f.properties.i] } : null;
 }
+/* 저수지 계측 글 → 단계 띠. 「(현수위) 201.35m, 관심: 207.3m 이하, 주의: 208.7m 이하, 경계: 209.8m 이하, 심각: 209.8m 초과 (한국농어촌공사: 경남 진주.산청지사)」
+   관심 ≤A < 주의 ≤B < 경계 ≤C < 심각. 하천 수위 띠(.rvb)와 같은 꼴 — ▼ 가 지금 수위. 꼴이 다르면 null(글 그대로) */
+function resParse(cn) {
+  const t = String(cn || ""), num = k => { const m = t.match(new RegExp(k + "\\s*:\\s*(-?[\\d.]+)\\s*m")); return m ? +m[1] : null; };
+  const vm = t.match(/\(현수위\)\s*(-?[\d.]+)\s*m/);
+  const cuts = ["관심", "주의", "경계"].map(num);
+  if (!vm || cuts.some(x => x == null || !isFinite(x))) return null;
+  const who = (t.match(/\(([^()]*)\)\s*$/) || [])[1] || "";
+  return { v: +vm[1], cuts, who: who.replace(/^한국농어촌공사\s*:\s*/, "농어촌공사 ") };
+}
+function resGauge(cn) {
+  const r = resParse(cn);
+  if (!r) return null;
+  const [a, b, c] = r.cuts, v = r.v, span = Math.max(c - a, 0.5);
+  const lo = Math.min(v, a - span), hi = Math.max(v, c + span * 0.35), pc = x => ((x - lo) / (hi - lo) * 100).toFixed(1);
+  const st = v <= a ? 1 : v <= b ? 2 : v <= c ? 3 : 4, NM = ["", "관심", "주의", "경계", "심각"];
+  const segs = [[lo, a, 1], [a, b, 2], [b, c, 3], [c, hi, 4]].map(([x, y, i]) => `<i style="flex:${Math.max(y - x, 0)};background:${SAF_C[i]}${i === 1 ? ";opacity:.45" : ""}"></i>`).join("");
+  let last = -99;
+  const labs = [a, b, c].filter(x => { const p = +pc(x), ok = p - last >= 9; if (ok) last = p; return ok; });
+  const gap = st < 4 ? r.cuts[st - 1] - v : v - c;
+  const nx = st === 4 ? `심각 수위를 ${gap.toFixed(2)} m 넘음` : gap < 0.005 ? `${NM[st + 1]} 수위에 닿음` : `${NM[st + 1]}까지 ${gap.toFixed(2)} m`;
+  const band = (n, txt, i) => `<span><i class="dt" style="background:${SAF_C[i]}"></i>${n} ${txt}</span>`;
+  return {
+    who: r.who,
+    html: `<div class="d"><b>현수위 ${v} m</b> · <b style="color:${SAF_C[st]}">${NM[st]} 구간</b> · ${nx}</div>`
+      + `<div class="rvb"><u style="left:${pc(v)}%"></u><div class="b">${segs}</div>${labs.map(x => `<span style="left:${pc(x)}%">${x}</span>`).join("")}</div>`
+      + `<div class="d rsk">${band("관심", `≤${a}`, 1)}${band("주의", `≤${b}`, 2)}${band("경계", `≤${c}`, 3)}${band("심각", `>${c}`, 4)}</div>`,
+  };
+}
 function safetyTip(h) {
   if (h.vuln) {
     const v = h.vuln;
@@ -248,9 +277,10 @@ function safetyTip(h) {
       + `<div class="d">경상남도 지정현황 2026-05-01(공공데이터포털) — 자리는 지번을 좌표로 바꾼 것이라 필지 가운데쯤이다</div>`;
   }
   if (h.res) {
-    const s = h.res;
+    const s = h.res, g = resGauge(s.cn);
     return `<b>${escH(s.name)}</b> · ${s.on ? `<b style="color:${SAF_C[s.lv]}">${escH(s.lvn)} 발령 중</b>` : s.old ? `${escH(s.lvn)} 발령 기록 — 해제 없이 ${s.days}일 지남` : `${escH(s.lvn)} 해제`}`
-      + `<div class="d">${s.sigun || ""} · 위험저수지 계측기 · ${escH(s.at)} 기준</div>${s.cn ? `<div class="d">${escH(s.cn)}</div>` : ""}`
+      + (g ? g.html : s.cn ? `<div class="d">${escH(s.cn)}</div>` : "")
+      + `<div class="d">${s.sigun || ""} · 위험저수지 계측기 · ${escH(s.at)} 기준${g?.who ? ` · ${escH(g.who)}` : ""}</div>`
       + `<div class="d">계측기 고장 등으로 잘못 잴 수 있다 — 해제 기록 없이 72시간 넘은 발령은 지금 발령으로 보지 않는다(산사태 예보와 같은 규칙)</div>`;
   }
   const f = h.flood, d = String(f.d || "").replace(/(\d{4})(\d\d)(\d\d)/g, "$1.$2.$3");

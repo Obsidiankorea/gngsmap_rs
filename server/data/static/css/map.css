@@ -1005,6 +1005,9 @@ body.al-idle #layers > .ly-ic, body.al-idle #ly-act { opacity: 0; pointer-events
 .rvb .b i { min-width: 0; }
 .rvb u { position: absolute; top: 0; width: 0; height: 0; margin-left: -5px; border: 5px solid transparent; border-bottom: 0; border-top: 7px solid var(--ink); }
 .rvb span { position: absolute; top: 18px; transform: translateX(-50%); font: 600 10.5px var(--mono); color: var(--ink-3); }
+.rsk { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.rsk span { white-space: nowrap; }
+.rsk .dt { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 3px; vertical-align: 0; }
 /* 조위 — 해안 표식 · 클릭 팝업(게이지 + 물결) */
 #over .td rect { fill: color-mix(in oklab, var(--panel) 90%, transparent); stroke-width: 1.5; }
 #over .td text { fill: var(--ink); font-family: var(--sans); text-anchor: middle; dominant-baseline: central; }
