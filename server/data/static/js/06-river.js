@@ -147,13 +147,42 @@ function riverTip(s) {
       + `<div class="d">${thr ? "" : "홍수통제소 제원에 기준 수위가 없는 지점 · "}${s.q != null ? `유량 ${s.q} ㎥/s` : ""}${rvTrend(s.d1h, " m", 0.02)}</div>`
       + `<div class="d">${s.sigun ? s.sigun + " · " : ""}${escH(s.agency)} · ${at}</div>${rvSpark(s.hist, st >= 0 ? RV_C[st] : "var(--ink-3)")}`;
   }
-  const lim = s.lim != null && s.v != null ? ` (${s.kind === "dam" ? "홍수기 제한수위" : "관리수위"} ${s.lim} − ${(s.lim - s.v).toFixed(1)} m)` : "";
-  const out = s.out == null ? "방류 값 없음" : `방류 ${s.out} ㎥/s`;
-  const kind = s.kind === "dam" ? "댐" : "보";
-  return `<b>${escH(s.name)} ${out}</b>${s.rise ? " · ▲ 방류 늘어나는 중" : ""}`
-    + `<div class="d">${kind} 수위 EL ${s.v ?? "—"} m${lim}</div>`
-    + `<div class="d">유입 ${s.inf ?? "—"} ㎥/s${s.owl != null ? ` · 하류수위 ${s.owl} m` : ""}${rvTrend(s.d1h, " ㎥/s", 1)}</div>`
-    + `<div class="d">${s.up ? "낙동강 위쪽 — 경남으로 흘러든다" : s.sigun || ""} · ${escH(s.agency)} · ${at}</div>${rvSpark(s.hist, "var(--rv-dam)")}`;
+  return damTip(s, at);
+}
+/* 댐 · 보 — 줄 표 + 같은 눈금 막대(방류 · 유입), 수위 막대에 제한(관리)수위 선.
+   차오르는지는 유입 − 방류로(저수량 변화 = 들어온 물 − 나간 물): 차면 수위 막대 물결이 오른쪽, 빠지면 왼쪽으로 흐른다.
+   방류가 늘어나는 중(rise)이면 방류 막대도 오른쪽으로 */
+function damFlow(s) {
+  if (s.inf == null || s.out == null) return 0;
+  const d = s.inf - s.out, tol = Math.max(3, Math.max(s.inf, s.out) * 0.05);   // 5%(3 ㎥/s) 안은 평형
+  return Math.abs(d) < tol ? 0 : Math.sign(d);
+}
+function damTip(s, at) {
+  const dam = s.kind === "dam", limN = dam ? "홍수기 제한수위" : "관리수위";
+  const fmax = Math.max(s.out ?? 0, s.inf ?? 0) * 1.1 || 1, pc = v => (Math.max(0, Math.min(1, v)) * 100).toFixed(1);
+  const bar = (v, col, mv) => `<div class="dmt"><i class="${mv}" style="width:${pc(v / fmax)}%;background:${col}"></i></div>`;
+  const fl = damFlow(s);
+  let wlBar = "";
+  if (s.v != null && s.lim != null) {                                     // 제한수위 아래 30 m(보는 3 m)부터 — 바닥(EL 0)부터면 늘 가득 차 보인다
+    const lo = Math.min(s.v, s.lim - (dam ? 30 : 3)), hi = Math.max(s.v, s.lim, s.pfh ?? 0) + (dam ? 2 : 0.3);
+    const f = v => (v - lo) / (hi - lo);
+    wlBar = `<div class="dmt"><i class="${fl > 0 ? "dmr" : fl < 0 ? "dmlf" : ""}" style="width:${pc(f(s.v))}%;background:var(--rv-0)"></i>`
+      + `<u style="left:${pc(f(s.lim))}%" title="${limN} ${s.lim} m"></u></div>`;
+  } else if (s.v != null) wlBar = `<div class="dmt"></div>`;
+  const pill = s.rise ? `<span class="dmp up">▲ 방류 늘어나는 중</span>`
+    : fl > 0 ? `<span class="dmp in">수위 차는 중</span>` : fl < 0 ? `<span class="dmp dn">수위 내려가는 중</span>` : "";
+  const row = (k, b, v) => `<tr><th>${k}</th><td>${b}</td><td>${v}</td></tr>`;
+  const n = (v, u) => v == null ? "—" : `${v}${u}`;
+  const d1 = s.d1h == null ? "" : Math.abs(s.d1h) < 1 ? "1시간 방류 변화 없음" : `1시간 방류 ${s.d1h > 0 ? "▲ +" : "▼ "}${s.d1h} ㎥/s`;
+  const gap = s.v == null || s.lim == null ? "" : s.v > s.lim ? `${limN} ${(s.v - s.lim).toFixed(1)} m 넘음` : `${limN}까지 ${(s.lim - s.v).toFixed(1)} m`;
+  return `<b>${escH(s.name)}</b>${pill}`
+    + `<table class="dmtab">`
+    + row("방류", bar(s.out ?? 0, s.rise ? "var(--rv-2)" : "var(--rv-dam)", s.rise ? "dmr" : ""), n(s.out, " ㎥/s"))
+    + row("유입", bar(s.inf ?? 0, "#85B7EB", ""), n(s.inf, " ㎥/s"))
+    + row(dam ? "댐 수위" : "보 수위", wlBar, s.v == null ? "—" : `${s.v}${s.lim != null ? ` / ${s.lim}` : " m"}`)
+    + `</table>`
+    + `<div class="d">${[d1, gap, s.owl != null ? `하류수위 ${s.owl} m` : ""].filter(Boolean).join(" · ")}</div>`
+    + `<div class="d">${s.lim != null ? `<i class="dml"></i>${limN} · ` : ""}${s.up ? "낙동강 위쪽 — 경남으로 흘러든다" : s.sigun || ""} · ${escH(s.agency)} · ${at}</div>`;
 }
 function renderRiverLegend() {
   const box = $("ly-river");

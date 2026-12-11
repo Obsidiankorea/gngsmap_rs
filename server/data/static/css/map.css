@@ -980,6 +980,26 @@ body.al-idle #layers > .ly-ic, body.al-idle #ly-act { opacity: 0; pointer-events
 #prefs .offnm small { color: var(--ink-3); margin-left: 6px; }
 /* 하천 · 댐 · 보(레이어 D) — 수위는 눈금 막대, 댐은 둑, 보는 가로 막대. 색은 수위 단계(--rv-*) */
 :root { --rv-0: #3E9BD9; --rv-1: #D9B93B; --rv-2: #EE8B2B; --rv-3: #E4402D; --rv-4: #9A52E0; --rv-dam: #6C86A3; }
+/* 댐 · 보 툴팁 — 줄 표 + 막대. 물결(mr 오른쪽 · ml 왼쪽)이 차오름 · 빠짐을 보인다 */
+.dmtab { border-collapse: collapse; margin: 6px 0 2px; min-width: 300px; font-size: 12.5px; }
+.dmtab th { font-weight: 400; color: var(--ink-3); text-align: left; padding: 3px 10px 3px 0; white-space: nowrap; }
+.dmtab td:nth-child(2) { width: 150px; }
+.dmtab td:last-child { font: 600 12px var(--mono); text-align: right; padding-left: 10px; white-space: nowrap; }
+.dmt { position: relative; height: 9px; border-radius: 3px; background: rgba(255,255,255,.08); }
+.dmt i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; overflow: hidden; }
+.dmt i.dmr::after, .dmt i.dmlf::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.75), transparent); transform: translateX(-100%); }
+.dmt i.dmr::after { animation: dm-r 3.75s cubic-bezier(.4,0,.2,1) infinite; }
+.dmt i.dmlf::after { animation: dm-l 3.75s cubic-bezier(.4,0,.2,1) infinite; }
+@keyframes dm-r { 0% { transform: translateX(-100%); } 80%, 100% { transform: translateX(250%); } }
+@keyframes dm-l { 0% { transform: translateX(250%); } 80%, 100% { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { .dmt i.dmr::after, .dmt i.dmlf::after { animation: none; } }
+.dmt u { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 2px solid var(--rv-3); }
+.dml { display: inline-block; width: 0; height: 10px; border-left: 2px solid var(--rv-3); margin-right: 4px; vertical-align: -1px; }
+.dmp { font-size: 11.5px; padding: 1px 7px; border-radius: 5px; margin-left: 8px; vertical-align: 2px; }
+.dmp.up { background: rgba(238,139,43,.18); color: var(--rv-2); }
+.dmp.in { background: rgba(62,155,217,.18); color: var(--rv-0); }
+.dmp.dn { background: rgba(255,255,255,.08); color: var(--ink-3); }
 .rvb { position: relative; height: 31px; margin: 4px 0 2px; min-width: 240px; }
 .rvb .b { position: absolute; left: 0; right: 0; top: 8px; height: 8px; display: flex; gap: 1px; }
 .rvb .b i { min-width: 0; }
