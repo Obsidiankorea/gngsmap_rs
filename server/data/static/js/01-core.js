@@ -664,7 +664,8 @@ function paintHead() {
     : (kind === "aws" || kind === "aws60") && CUR?.n
       ? `AWS ${CUR.n}곳 관측소 값만으로 메운 면(IDW, 가까운 8곳) · ${kind === "aws"
           ? (CUR.live ? "정시 강수량 합 + 정시 뒤 지금까지(매분)" : "정시 강수량 합")
-          : (CUR.live ? "기상청 매분자료 직전 60분 — 경남 AWS 는 정시 자료라 정시 칸에만" : "정시 1시간 강수량")}`
+          : (CUR.live ? (+CUR.ngn ? "기상청 매분자료 직전 60분 + 경남 AWS 직전 정시 1시간(정시 자료)"
+                                  : "기상청 매분자료 직전 60분 — 경남 AWS 는 정시 자료라 정시 칸에만") : "정시 1시간 강수량")}`
     : kind === "acc" && CUR?.live ? `${L.src || ""} + 정시 뒤 ${hm(CUR.live)}까지(일강수 차)` : (L.src || "");
   const b = [];
   const past = isPast();

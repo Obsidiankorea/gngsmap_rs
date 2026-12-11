@@ -45,7 +45,7 @@ async function fetchGrid(key, tm) {
   const hd = n => r.headers.get("X-Grid-" + n);
   const gr = { ck, key, u: new Uint16Array(buf), h, w, grid: r.headers.get("X-Grid"),
                tm: hd("Tm"), tmfc: hd("Tmfc"), capped: hd("Capped"), from: hd("From"),
-               hours: hd("Hours") ? hd("Hours").split(",") : null, n: hd("N"), live: hd("Live") };
+               hours: hd("Hours") ? hd("Hours").split(",") : null, n: hd("N"), ngn: hd("Ngn"), live: hd("Live") };
   if (gr.u.length !== h * w) throw new Error("격자 크기가 맞지 않는다");
   if (GRIDS.size > 200) GRIDS.delete(GRIDS.keys().next().value);
   GRIDS.set(ck, gr);

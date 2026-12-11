@@ -913,20 +913,39 @@ fn gn_hourly(cx: &Cx, want: &[String]) -> Res<HashMap<String, Vec<Option<f64>>>>
 /// 받는 곳 모드(행망 PC, origin.rs) — 서버가 준 `/api/grid/stations` 답의 경남 AWS 줄(org gn)을 이 PC 스방 표로 채운다.
 /// 서버(gisang.day)는 스방(내부망)에 못 닿아 그 줄이 늘 'none' 이다. 정시 칸 = 답의 `from` 부터 src 의 'N시간 합' 만큼
 /// (station_sums 와 같은 want). 경남 AWS 는 매분 자료가 없어 정시 칸만 — 진행 중 칸은 기상청 줄에만 붙는다.
+/// 'AWS 1시간'(aws60 — `from` 없음): 정시를 골랐으면 그 1시간, '지금'(매분 칸 HH:MM)이면 경남은 직전 정시 1시간(HH:00)으로
+/// 채우고 src 에 그렇게 적는다(기상청은 직전 60분 매분).
 /// 채운 줄이 하나라도 있으면 true. 칸을 못 읽으면(모양이 다름) 아무것도 바꾸지 않는다
 pub(crate) fn fill_gn(con: &Connection, v: &mut Value) -> anyhow::Result<bool> {
-    let Some(from) = v["from"].as_str().and_then(|f| dt12(f).ok()) else {
-        return Ok(false);
-    };
     let src = v["src"].as_str().unwrap_or_default().to_owned();
-    let Some(n) = src
-        .split("시간 합")
-        .next()
-        .and_then(|h| h.rsplit(' ').next())
-        .and_then(|h| h.parse::<i64>().ok())
-        .filter(|n| (1..=24 * 40).contains(n))
-    else {
-        return Ok(false);
+    let tm = v["tm"].as_str().and_then(|t| dt12(t).ok());
+    let live = v["live"].as_str().is_some_and(|l| !l.is_empty());
+    let hour_only = v.get("from").is_none_or(Value::is_null);
+    let (from, n) = if hour_only {
+        // aws60 — 정시면 그 시각, 매분 칸이면 그 앞 정시(그 시까지 끝난 1시간)
+        let Some(t) = tm else {
+            return Ok(false);
+        };
+        (t - Duration::minutes(i64::from(t.minute())), 1)
+    } else {
+        let Some(from) = v["from"].as_str().and_then(|f| dt12(f).ok()) else {
+            return Ok(false);
+        };
+        let n = src
+            .split("시간 합")
+            .next()
+            .and_then(|h| h.rsplit(' ').next())
+            .and_then(|h| h.parse::<i64>().ok())
+            // 기상청 값이 하나도 없어 src 가 빈 답 — 진행 중 칸이 없으면 from ~ tm 정시 수
+            .or_else(|| {
+                (!live)
+                    .then(|| tm.map(|t| (t - from).num_hours() + 1))
+                    .flatten()
+            });
+        let Some(n) = n.filter(|n| (1..=24 * 40).contains(n)) else {
+            return Ok(false);
+        };
+        (from, n)
     };
     let want: Vec<String> = (0..n)
         .map(|i| (from + Duration::hours(i)).format("%Y%m%d%H%M").to_string())
@@ -955,7 +974,16 @@ pub(crate) fn fill_gn(con: &Connection, v: &mut Value) -> anyhow::Result<bool> {
         }
         any = true;
     }
-    if any && !src.contains("경남 AWS") {
+    if any && hour_only && tm != Some(from) {
+        // aws60 '지금' — 기상청 매분 60분 + 경남 직전 정시 1시간
+        let head = src.split(" — ").next().unwrap_or_default();
+        v["src"] = json!(format!(
+            "{head} — 경남 AWS 는 직전 정시 {}시 1시간(스방 · 이 PC)",
+            from.format("%H")
+        ));
+    } else if any && src.is_empty() {
+        v["src"] = json!(format!("경남 AWS(스방 · 이 PC) {n}시간 합"));
+    } else if any && !src.contains("경남 AWS") {
         v["src"] = json!(src.replacen(
             "기상청 정시자료",
             "기상청 정시자료 + 경남 AWS(스방 · 이 PC)",
@@ -2156,6 +2184,7 @@ fn grid_response(fr: &Frame, arr: &[f64]) -> Res<Response> {
             ("from", "x-grid-from"),
             ("case", "x-grid-case"),
             ("n", "x-grid-n"),
+            ("n_gn", "x-grid-ngn"),
             ("live", "x-grid-live"),
         ] {
             if let Some(v) = fr.fields.get(k) {
@@ -2293,6 +2322,61 @@ mod origin_tests {
             .filter(|r| r["org"] == "kma")
             .count();
         assert_eq!(n, kma + 1);
+    }
+
+    #[test]
+    fn aws_1시간_층도_경남을_채운다() {
+        let site = &crate::sites::gn_sites()[0];
+        let (name, sigun) = (
+            site["name"].as_str().unwrap(),
+            site["sigun"].as_str().unwrap(),
+        );
+        let con = Connection::open_in_memory().unwrap();
+        con.execute_batch("CREATE TABLE bangjae_hourly(tm TEXT, stn TEXT, name TEXT, sigun TEXT, mm REAL, fetched_at TEXT);")
+            .unwrap();
+        // 기상청 22시 칸 = 스방 21시
+        con.execute(
+            "INSERT INTO bangjae_hourly VALUES('2026-12-11 21:00','X1',?1,?2,4.5,'')",
+            rusqlite::params![name, sigun],
+        )
+        .unwrap();
+        let row = |v: &Value| -> (Option<f64>, Option<String>) {
+            let r = v["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["stn"] == site["stn"])
+                .unwrap();
+            (r["v"].as_f64(), r["q"].as_str().map(str::to_owned))
+        };
+        // 정시를 고른 1시간
+        let mut v = server_answer();
+        v.as_object_mut().unwrap().remove("from");
+        v.as_object_mut().unwrap().remove("live");
+        v["tm"] = json!("202612112200");
+        v["src"] = json!("기상청 정시자료 1시간 합");
+        assert!(fill_gn(&con, &mut v).unwrap());
+        assert_eq!(row(&v), (Some(4.5), Some("ok".into())));
+        assert!(
+            v["src"]
+                .as_str()
+                .unwrap()
+                .contains("경남 AWS(스방 · 이 PC)")
+        );
+        // '지금'(매분 22:37) — 경남은 직전 정시 22시 칸(스방 21시)
+        let mut v = server_answer();
+        v.as_object_mut().unwrap().remove("from");
+        v["tm"] = json!("202612112237");
+        v["live"] = json!("202612112237");
+        v["src"] = json!("기상청 매분자료 22:37 · 직전 60분 — 경남 AWS 는 정시 자료라 정시 칸에만");
+        assert!(fill_gn(&con, &mut v).unwrap());
+        assert_eq!(row(&v), (Some(4.5), Some("ok".into())));
+        assert_eq!(
+            v["src"],
+            "기상청 매분자료 22:37 · 직전 60분 — 경남 AWS 는 직전 정시 22시 1시간(스방 · 이 PC)"
+        );
+        let g = aws_local("aws60", &v, false).unwrap().unwrap();
+        assert!(g.headers().get("x-grid-from").is_none());
     }
 
     #[test]
