@@ -4,6 +4,9 @@
 //! - `GN_ORIGIN` = 서버 주소(https://gisang.day), `GN_ORIGIN_KEY` = 서버 읽기 열쇠(서버의 기계 열쇠 `GN_API_KEY` — PC 공용 키 파일 `GN_SERVER_KEY`).
 //! - 이 PC 의 DB · 수집기 · 바깥 API 는 하나도 켜지 않는다. 오는 요청을 그대로 서버에 묻고(열쇠를 붙여) 답을 돌려준다.
 //! - **읽기만** — 서버의 기계 열쇠는 GET 만 통과하므로 GET · HEAD 밖은 여기서 405.
+//!   예외 하나: 자가 점검 보고(pccheck.rs) — 보고 열쇠(`GN_PC_REPORT_KEY`)가 있으면 켠 뒤 2분, 그 뒤 30분마다
+//!   점검 JSON(숫자 · 상태만, 스방 관측값 없음)을 `POST {GN_ORIGIN}/api/pc/report` 로 보낸다. 밖으로 나가는 쓰기는 이것뿐.
+//!   같은 JSON 을 이 PC 에서 `GET /api/pc/selfcheck` 로 볼 수 있다.
 //! - **이 PC 에서만** — 열쇠를 붙여 주는 다리라 늘 127.0.0.1 에만 연다(`GN_BIND` 가 바깥 주소여도 무시). 이 PC 가 아닌 Host 머리도 막는다.
 //! - 값(열쇠)은 로그 · 오류 글에 내지 않는다.
 
@@ -219,6 +222,87 @@ async fn aws_surface_here(
     }
 }
 
+/// 자가 점검(pccheck) — 이 PC 상태. 스방이 켜져 있으면 스방 수집 · 날마다 채운 시각 · 24시간 칸별 결측까지(값은 없이)
+async fn selfcheck(o: &Origin) -> serde_json::Value {
+    let mut v = crate::pccheck::base(&o.base, o.local.as_deref());
+    if let Some(st) = o.local.clone() {
+        const Q: &str = "src=bangjae&hours=24";
+        let kma = kma_rows(o, Some(Q)).await;
+        let db = st.join("gnweather.db");
+        let got = tokio::task::spawn_blocking(
+            move || -> anyhow::Result<(serde_json::Value, serde_json::Value)> {
+                let con = rusqlite::Connection::open_with_flags(
+                    &db,
+                    rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+                )?;
+                con.busy_timeout(std::time::Duration::from_secs(5))?;
+                let d = crate::pccheck::db_check(&con, crate::clock::now().date())?;
+                let from = match &kma {
+                    Some(k) if crate::rain::kma_fits_now(k, 24) => "server",
+                    Some(_) => "db(서버 칸 어긋남)",
+                    None => "db(서버 못 받음)",
+                };
+                let r = crate::rain::bangjae_local(&con, Some(Q), kma.as_ref())?
+                    .map_or(serde_json::Value::Null, |r| {
+                        crate::pccheck::rain_check(&r, from)
+                    });
+                Ok((d, r))
+            },
+        )
+        .await;
+        match got {
+            Ok(Ok((d, r))) => {
+                v["bangjae"] = d;
+                v["rain24"] = r;
+            }
+            Ok(Err(e)) => {
+                v["error"] =
+                    serde_json::json!(format!("{e:#}").chars().take(200).collect::<String>());
+            }
+            Err(_) => v["error"] = serde_json::json!("점검이 멈췄다"),
+        }
+    }
+    v["reach"] = crate::pccheck::reach(); // 이번 바퀴 기상청 칸 받기까지 센 뒤
+    crate::pccheck::cap(&mut v);
+    v
+}
+
+/// 자가 점검 보고 고리 — 열쇠가 없으면 한 번 알리고 끝. 켠 뒤 2분, 그 뒤 30분마다. 실패는 다음 바퀴에(열쇠 값은 글에 없다)
+async fn report_loop(o: Origin) {
+    let Some(key) = crate::pccheck::pc_key() else {
+        tracing::info!("자가 점검 보고 꺼짐 — 보고 열쇠(GN_PC_REPORT_KEY)가 없다");
+        return;
+    };
+    let Ok(mut kv) = HeaderValue::from_str(&key) else {
+        tracing::warn!("자가 점검 보고 꺼짐 — 보고 열쇠에 머리에 못 넣는 글자가 있다");
+        return;
+    };
+    kv.set_sensitive(true);
+    let url = format!("{}{}", o.base, crate::pccheck::PATH);
+    tracing::info!(%url, "자가 점검 보고 켜짐 — 2분 뒤, 그 뒤 30분마다");
+    tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+    loop {
+        let v = selfcheck(&o).await;
+        let r = o
+            .client
+            .post(&url)
+            .header(HeaderName::from_static("x-gn-report-key"), kv.clone())
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(v.to_string())
+            .timeout(std::time::Duration::from_secs(30))
+            .send()
+            .await;
+        match r {
+            Ok(r) if r.status().is_success() => tracing::debug!("자가 점검 보고 보냄"),
+            Ok(r) => {
+                tracing::info!(status = %r.status(), "자가 점검 보고를 서버가 받지 않았다 — 다음 바퀴에")
+            }
+            Err(e) => tracing::info!(error = %e, "자가 점검 보고를 못 보냈다 — 다음 바퀴에"),
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(30 * 60)).await;
+    }
+}
+
 /// 스방 화면의 기상청 56개소 칸 — 같은 물음을 `src=kma` 로 서버에 묻는다(이 PC 는 기상청 자료를 쌓지 않는다). 못 받으면 None
 async fn kma_rows(o: &Origin, query: Option<&str>) -> Option<serde_json::Value> {
     let q = crate::rain::kma_query(query)?;
@@ -232,12 +316,17 @@ async fn kma_rows(o: &Origin, query: Option<&str>) -> Option<serde_json::Value> 
         .await;
     // 주소만(열쇠는 머리에만 있어 글에 안 나온다)
     let res = match res {
-        Ok(r) if r.status().is_success() => r,
+        Ok(r) if r.status().is_success() => {
+            crate::pccheck::note_reach(true, "");
+            r
+        }
         Ok(r) => {
+            crate::pccheck::note_reach(false, r.status().as_str());
             tracing::warn!(%url, status = %r.status(), "서버 기상청 칸을 못 받았다 — 이 PC DB 로");
             return None;
         }
         Err(e) => {
+            crate::pccheck::note_reach(false, "연결");
             tracing::warn!(%url, error = %e, "서버 기상청 칸을 못 받았다 — 이 PC DB 로");
             return None;
         }
@@ -318,6 +407,8 @@ pub async fn serve(base: String, key: String) -> anyhow::Result<()> {
         o.local = Some(st);
     }
     o.assets = std::env::var_os("GN_STATIC").map(std::path::PathBuf::from);
+    crate::pccheck::started();
+    tokio::spawn(report_loop(o.clone()));
     let bind = local_bind();
     let listener = tokio::net::TcpListener::bind(bind).await?;
     tracing::info!(%bind, origin = %base, "gn-server — 받는 곳 서버(수집 없음 · 읽기만 · 이 PC 에서만)");
@@ -381,6 +472,10 @@ async fn relay(State(o): State<Origin>, req: Request) -> Response {
         .path_and_query()
         .map_or("/", |p| p.as_str())
         .to_owned();
+    // 자가 점검 — 이 PC 에서만(위 Host 검사 · 127.0.0.1 에만 연다). 보내지 않고 보여 주기만
+    if req.uri().path() == "/api/pc/selfcheck" {
+        return crate::ported::json(&selfcheck(&o).await);
+    }
     if let Some(st) = &o.local
         && let Some(r) = bangjae_here(&o, st, req.uri().path(), req.uri().query()).await
     {

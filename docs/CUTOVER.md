@@ -43,6 +43,7 @@ Rust 판이 **파이썬 판 없이**(`GN_NO_PYTHON=1`) 수집 · 저장 · 표�
 | `GN_REPORT_URL` · `GN_RHWP_REPORT_URL` | `JAENAN_URL`(같은 값 둘 — 없으면 파이썬 판 기본 `http://100.106.116.92:8765`) | 꼭 |
 | `GN_REPORT_TOKEN` | `JAENAN_TOKEN` | 꼭 |
 | `GN_TG_TOKEN` · `GN_TG_CHAT` | `TELEGRAM_BOT_TOKEN` · `TELEGRAM_CHAT_ID` | 꼭(AI 알림 · 하천 알림 · 보고서 보내기) |
+| `GN_PC_REPORT_KEY` | (새 값 — 행망 PC api_keys.txt 의 같은 이름 줄과 같게) | 있으면(행망 PC 자가 점검 보고 `POST /api/pc/report` 받기 — 없으면 보고를 모두 401) |
 | `GN_API_KEY` | `GN_API_KEY`(기계 열쇠 — 보고서 서버 · Hermes 가 `X-GN-Key`) | 꼭 |
 | `GN_LAW_OC` | `LAW_OC` | 있으면(법령 감시) |
 | `GN_SANSATAI_ID` · `GN_SANSATAI_PW` | `SANSATAI_ID` · `SANSATAI_PW` | 있으면(둘 다 — 없으면 공개 위험도만) |

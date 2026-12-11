@@ -466,6 +466,12 @@ fn rain_bangjae(
     })))
 }
 
+/// 자가 점검(origin.rs) — 지금 `hours` 칸에 서버 기상청 답이 맞나(맞으면 그걸 쓰고, 아니면 이 PC DB 로 물러선다)
+pub(crate) fn kma_fits_now(k: &Value, hours: i64) -> bool {
+    let s: Vec<String> = slots(hours, clock::now()).into_iter().map(stamp).collect();
+    kma_fits(k, &s)
+}
+
 /// 서버가 준 기상청 답(`src=kma`)을 스방 칸에 끼워도 되나 — 마지막 정시가 같고 칸 수 · 줄마다 값 수가 모자라지 않을 때만
 fn kma_fits(k: &Value, slots: &[String]) -> bool {
     let n = slots.len();

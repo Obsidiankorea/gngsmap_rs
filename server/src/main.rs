@@ -45,6 +45,7 @@ mod ops;
 mod origin;
 mod outbound;
 mod pages;
+mod pccheck;
 mod ported;
 mod proxy;
 mod py;
@@ -416,6 +417,8 @@ fn router(state: AppState, writes: Option<Arc<write::Writes>>) -> Router {
         )
         // 파이썬 판 메모리 값(state/runtime.json) — runtime.rs. 파일이 없거나 오래되면 넘긴다
         .route("/api/status", any(runtime::status).layer(gzip.clone()))
+        // 행망 PC 자가 점검 보고 읽기(쓰기 POST 는 가장 바깥 층 — pccheck::post_layer)
+        .route("/api/pc/report", axum::routing::get(pccheck::get_route))
         .route("/api/origin", any(runtime::origin).layer(gzip.clone()))
         // 시연(스냅숏) 기능은 없앴다 — 옛 화면 · 북마크가 부르면 410
         .route("/api/snaps", any(demo_gone))
@@ -516,7 +519,10 @@ fn router(state: AppState, writes: Option<Arc<write::Writes>>) -> Router {
     // 쓰기 문은 스위치가 켜졌을 때만 단다 — 꺼져 있으면 위 경로 그대로(쓰기는 read 처리기 · fallback 이 넘긴다)
     let app = match writes {
         Some(w) => app.layer(middleware::from_fn_with_state(
-            write::Gate { app: state, w },
+            write::Gate {
+                app: state.clone(),
+                w,
+            },
             write::gate,
         )),
         None => app,
@@ -527,6 +533,8 @@ fn router(state: AppState, writes: Option<Arc<write::Writes>>) -> Router {
     } else {
         app
     };
+    // 행망 PC 자가 점검 보고(POST /api/pc/report) — 보고 열쇠만 보고 로그인 · 쓰기 문 앞에서 답한다(pccheck.rs)
+    let app = app.layer(middleware::from_fn_with_state(state, pccheck::post_layer));
     // 모든 응답에 돌고 있는 판(`x-gn-version`) — 배포됐는지 바깥에서 볼 수 있게(로그인 없이 /login.html 머리만 봐도 된다)
     app.layer(middleware::from_fn(version_header))
 }

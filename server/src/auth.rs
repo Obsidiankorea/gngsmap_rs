@@ -146,7 +146,7 @@ pub(crate) fn key_ok(headers: &HeaderMap, mine: Option<&str>) -> bool {
 }
 
 /// 일정 시간 견주기(`hmac.compare_digest` 처럼 — 길이는 드러난다)
-fn same(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
