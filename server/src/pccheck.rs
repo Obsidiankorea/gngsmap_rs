@@ -362,9 +362,13 @@ pub(crate) fn db_check(con: &Connection, today: NaiveDate) -> rusqlite::Result<V
             "SELECT ok, ok_at, tried_at, detail FROM collect_log WHERE kind = 'bangjae'",
             [],
             |r| {
-                let d: Option<String> = r.get(3)?;
+                let ok = r.get::<_, i64>(0)? != 0;
+                // 성공 글에는 관측값('최다 함안군 0.9mm')이 든다 — 실패 글만, 그것도 mm 가 없을 때만 싣는다
+                let d: Option<String> = r
+                    .get::<_, Option<String>>(3)?
+                    .filter(|d| !ok && !d.contains("mm"));
                 Ok(json!({
-                    "ok": r.get::<_, i64>(0)? != 0,
+                    "ok": ok,
                     "ok_at": r.get::<_, Option<String>>(1)?,
                     "tried_at": r.get::<_, Option<String>>(2)?,
                     "detail": d.map(|d| d.chars().take(120).collect::<String>()),
@@ -439,7 +443,13 @@ pub(crate) fn base(origin: &str, state: Option<&Path>) -> Value {
         let db = std::fs::metadata(s.join("gnweather.db"))
             .ok()
             .map(|m| m.len());
-        json!({ "path": s.display().to_string(), "real": real, "db_bytes": db })
+        let mut v = json!({ "path": s.display().to_string(), "real": real, "db_bytes": db });
+        if real.as_deref().is_some_and(in_current) {
+            v["warn"] = json!(
+                "state 가 앱 폴더(current) 안 실제 폴더 — 앱 업데이트 때 복사 · 유실될 수 있다"
+            );
+        }
+        v
     });
     json!({
         "pc": pc_name(),
@@ -451,6 +461,12 @@ pub(crate) fn base(origin: &str, state: Option<&Path>) -> Value {
         "reach": reach(),
         "log_tail": log_file().map(|p| log_tail(&p, 30)).unwrap_or_default(),
     })
+}
+
+/// 실제 경로가 Velopack 앱 폴더(…\current\…) 안인가
+fn in_current(real: &str) -> bool {
+    real.split(['\\', '/'])
+        .any(|c| c.eq_ignore_ascii_case("current"))
 }
 
 /// 64KB 안으로 — 넘으면 로그 줄을 앞에서부터 뺀다(그래도 넘으면 로그를 비우고 칸별 결측을 뺀다)
@@ -585,7 +601,7 @@ mod tests {
         con.execute_batch(
             "CREATE TABLE bangjae_hourly(tm TEXT, stn TEXT, name TEXT, sigun TEXT, mm REAL, fetched_at TEXT);
              CREATE TABLE collect_log(kind TEXT PRIMARY KEY, ok_at TEXT, tried_at TEXT, ok INTEGER NOT NULL DEFAULT 0, detail TEXT);
-             INSERT INTO collect_log VALUES('bangjae','2026-12-11 21:50','2026-12-11 22:00',1,'시간강우 216곳');",
+             INSERT INTO collect_log VALUES('bangjae','2026-12-11 21:50','2026-12-11 22:00',1,'최다 함안군 98.7mm · 시간강우 216곳');",
         )
         .unwrap();
         for h in 0..23 {
@@ -614,6 +630,10 @@ mod tests {
         let con = bangjae_db();
         let d = db_check(&con, NaiveDate::from_ymd_opt(2026, 12, 11).unwrap()).unwrap();
         assert_eq!(d["collect"]["ok"], true);
+        assert!(
+            d["collect"]["detail"].is_null(),
+            "성공 글(관측값 든)은 싣지 않는다"
+        );
         assert_eq!(d["latest_tm"], "2026-12-10 22:00");
         let days = d["days"].as_array().unwrap();
         assert_eq!(days.len(), 8);
@@ -657,6 +677,15 @@ mod tests {
             assert!(b.get(k).is_some(), "{k}");
         }
         no_mm(&b);
+    }
+
+    #[test]
+    fn state_가_앱_폴더_안이면_알린다() {
+        assert!(in_current(
+            r"C:\Users\a\AppData\Local\JaenanGisang\current\dashboard\state"
+        ));
+        assert!(!in_current(r"C:\Users\a\AppData\Local\JaenanGisang\state"));
+        assert!(!in_current("/tmp/currently/state"));
     }
 
     #[test]
