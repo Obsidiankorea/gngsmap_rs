@@ -2,7 +2,8 @@
 //!
 //! 보고서 창은 PC 앱(기상재난관리)과 **같은 화면 파일**을 띄운다(jaenan_rs `webui/static` — 서버가 `/ui/…` 로 준다).
 //! 화면이 부르는 것은 `webui/static/web.js` 가 `<뿌리>/api/ui/{이름}` 으로 보낸다 — 여기서 뿌리는 `/rep/`.
-//! 넘기는 것은 넷만: `ui/…`(화면 파일, GET) · `api/ui/ev`(진행 소식, GET) · `api/ui/{이름}`(POST) · `files/{이름}`(만든 파일, GET).
+//! 넘기는 것: `ui/…`(화면 파일, GET) · `api/ui/ev`(진행 소식, GET) · `api/ui/{이름}`(POST) · `files/{이름}`(만든 파일, GET)
+//! · `release/status.json` 과 `release/app/` 의 PC 판 설치 파일(GET — 설정 › PC 판 내려받기, 보고서 서버가 GitHub 릴리즈를 받아 둔 것).
 //! 로그인은 앞 문(nopy gate)이 이미 걸었고, 여기서 한 번 더 본다(`auth::may_read`). 보고서 서버 토큰은 여기서 붙인다(화면은 모른다).
 
 use axum::{
@@ -13,6 +14,14 @@ use axum::{
 };
 
 use crate::{AppState, auth};
+
+/// 설정 › PC 판 내려받기 — 보고서 서버 배포 거울(`/release/app/`)에서 넘겨도 되는 설치 파일
+const PC_FILES: [&str; 4] = [
+    "JaenanGisang-win-Setup.exe",
+    "JaenanGisang-win-Portable.zip",
+    "JaenanGisang-osx-Setup.pkg",
+    "JaenanGisang-osx-Portable.zip",
+];
 
 /// 화면이 보내는 본문 한도 — 인자 몇 개(옵션 · 제목)
 const BODY_MAX: usize = 1024 * 1024;
@@ -34,6 +43,13 @@ fn allowed(method: &Method, rest: &str) -> Option<bool> {
             Some(false)
         }
         (&Method::GET, r) if r.starts_with("files/") && safe(&r[6..]) && !r[6..].contains('/') => {
+            Some(true)
+        }
+        (&Method::GET, "release/status.json") => Some(false),
+        (&Method::GET, r)
+            if r.strip_prefix("release/app/")
+                .is_some_and(|f| PC_FILES.contains(&f)) =>
+        {
             Some(true)
         }
         _ => None,
@@ -143,5 +159,23 @@ mod tests {
         assert_eq!(allowed(&Method::POST, "api/settings"), None);
         assert_eq!(allowed(&Method::GET, "files/../x"), None);
         assert_eq!(allowed(&Method::DELETE, "api/ui/init"), None);
+        assert_eq!(allowed(&Method::GET, "release/status.json"), Some(false));
+        assert_eq!(
+            allowed(&Method::GET, "release/app/JaenanGisang-win-Setup.exe"),
+            Some(true)
+        );
+        assert_eq!(
+            allowed(&Method::GET, "release/app/JaenanGisang-osx-Setup.pkg"),
+            Some(true)
+        );
+        assert_eq!(allowed(&Method::GET, "release/app/releases.win.json"), None);
+        assert_eq!(
+            allowed(&Method::GET, "release/dashboard/gn-dashboard-win.zip"),
+            None
+        );
+        assert_eq!(
+            allowed(&Method::POST, "release/app/JaenanGisang-win-Setup.exe"),
+            None
+        );
     }
 }

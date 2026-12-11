@@ -1348,6 +1348,7 @@ body.al-idle #layers > .ly-ic, body.al-idle #ly-act { opacity: 0; pointer-events
 #prefs .ubtn:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 16%, transparent); }
 #prefs .ubtn.pri { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 24%, transparent); }
 #prefs .ubtn:disabled { opacity: .45; cursor: default; }
+#prefs a.ubtn { display: inline-block; text-decoration: none; }
 
 /* ── 지도 위치(카메라, C) — 끄는 동안만 판 위에 손잡이 막을 깐다(시군 누르기 · 툴팁이 끼지 않게) ── */
 #camgrab { position: absolute; inset: 0; cursor: grab; touch-action: none; outline: 3px dashed color-mix(in oklab, var(--accent) 70%, transparent); outline-offset: -6px; }

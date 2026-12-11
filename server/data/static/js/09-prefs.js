@@ -8,7 +8,7 @@ function prefTabs() {
   let cur = null;
   // 머리글 열 개를 네 탭으로 — 탭이 많아 글자가 꺾이던 것을 묶는다(머리글은 탭 안의 소제목으로 남는다)
   const GROUP = { "재생": "화면", "오른쪽 패널": "화면", "화면": "화면", "특보 알림": "화면", "자료 받는 곳": "자료", "관측소": "자료", "API 절약": "자료",
-                  "AI 답변": "AI", "AI 알림": "AI", "AI 위키": "AI", "연락처 잠금": "AI", "API 키": "시스템", "업데이트": "시스템", "데모": "시스템" };
+                  "AI 답변": "AI", "AI 알림": "AI", "AI 위키": "AI", "연락처 잠금": "AI", "API 키": "시스템", "PC 판": "시스템", "업데이트": "시스템", "데모": "시스템" };
   for (const el of [...box.children]) {
     if (el === top) continue;
     if (el.tagName === "H4") {
@@ -154,6 +154,10 @@ function openPrefs() {
     <div class="row"><span class="note">서버의 <code>config/api_keys.txt</code> 에 쓰고 바로 쓴다(재시작 불필요) — 저장소(git)에는 올라가지 않는다. 값은 다시 보여 주지 않고 끝 네 글자만 보인다.
       비우고 저장하면 그 키를 지운다. 시연 서버에서는 바꾸지 못한다.</span></div>
     <div id="pf-keys"><div class="row"><span class="note">읽는 중…</span></div></div>
+    <h4>PC 판</h4>
+    <div class="row"><span class="note">기상재난관리 PC 앱(보고서 만들기 · 지도) 설치 파일 — 기상 서버(NAS)가 GitHub 릴리즈를 받아 둔 것이라 행망에서도 받는다.
+      설치판은 켤 때마다 새 판을 스스로 받는다. 설치 없이 쓰려면 묶음(zip)을 풀어 쓴다.</span></div>
+    <div id="pf-pc">${pcDlHtml()}</div>
     <h4>업데이트</h4>
     <div class="row"><span class="note">종합 화면 설정 › 업데이트와 같다 — 지도 창만 띄워 둔 화면에서도 여기서 받는다. 배포처는 GitHub 하나.
       이 PC 는 <b>지금 받기</b>(git pull — 이 PC 에서 손댄 파일이 있으면 받지 않는다), 서버(언레이드)는 <b>서버 갱신</b>(1분 안에 서버가 다시 빌드해 띄운다).
@@ -194,6 +198,7 @@ function openPrefs() {
   loadAlert();
   loadSaver();
   loadOrigin();
+  loadPcDl();
   $("prefs").hidden = false;
   $("pf-x").onclick = closePrefs;
   const pickSet = (k, v) => {
@@ -653,3 +658,23 @@ $("prefs").addEventListener("click", async ev => {
 });
 $("prefs").addEventListener("click", ev => { const b = ev.target.closest?.("button[data-upd]"); if (b && !b.disabled) updAct(b.dataset.upd); });
 
+
+/* ── PC 판 내려받기 — gisang.day /rep/release/… = 보고서 서버 배포 거울(jaenan_rs server/src/release.rs). github.com 은 막힐 때 다른 길 ── */
+const PC_DL = { ver: "", at: "", fail: "" };
+const PC_GH = "https://github.com/Obsidiankorea/jaenan-report-release/releases/latest";
+function pcDlHtml() {
+  const a = (n, t, pri) => `<a class="ubtn${pri ? " pri" : ""}" href="/rep/release/app/${n}" download="${n}">${t}</a>`;
+  const ver = PC_DL.ver ? `<code>${escH(PC_DL.ver)}</code> <span class="hint">${escH(PC_DL.at)} 받아 둠</span>`
+    : `<span class="hint">${PC_DL.fail ? escH(PC_DL.fail) : "읽는 중…"}</span>`;
+  return `<div class="row"><span class="k">지금 판</span><span class="uv">${ver}</span></div>
+    <div class="row"><span class="k">윈도</span>${a("JaenanGisang-win-Setup.exe", "설치 파일 (.exe)", 1)}${a("JaenanGisang-win-Portable.zip", "설치 없이 (.zip)")}</div>
+    <div class="row"><span class="k">맥</span>${a("JaenanGisang-osx-Setup.pkg", "설치 파일 (.pkg)", 1)}${a("JaenanGisang-osx-Portable.zip", "설치 없이 (.zip)")}</div>
+    <div class="row"><span class="k"></span><span class="note">안 받아지면 <a href="${PC_GH}" target="_blank" rel="noopener">GitHub 릴리즈</a>에서 받는다. 맥에서 처음 열 때 «확인되지 않은 개발자»가 뜨면 오른쪽 누름 › 열기.</span></div>`;
+}
+async function loadPcDl() {
+  try {
+    const j = await getJson("/rep/release/status.json");
+    PC_DL.ver = j.app || ""; PC_DL.at = j.at || ""; PC_DL.fail = PC_DL.ver ? "" : "아직 받아 둔 판이 없다";
+  } catch (e) { PC_DL.ver = ""; PC_DL.fail = `기상 서버에 물어보지 못했다 — ${e.message}`; }
+  const b = $("pf-pc"); if (b) b.innerHTML = pcDlHtml();
+}

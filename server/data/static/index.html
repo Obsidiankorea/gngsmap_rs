@@ -961,6 +961,7 @@ td.totc .tot { width: auto; display: block; }
   border: 1px solid var(--line); background: var(--raised); color: var(--ink);
 }
 .sbtn:hover { background: var(--panel-2); }
+a.sbtn { display: inline-block; text-decoration: none; }
 .sbtn.primary { border-color: color-mix(in oklab, var(--accent) 45%, var(--line)); background: color-mix(in oklab, var(--accent) 22%, var(--raised)); }
 .sbtn.ghost { background: transparent; color: var(--ink-3); }
 .sbtn.ghost:hover { color: var(--lv-fail); }
@@ -1937,6 +1938,7 @@ body.editing .panel {
         <button type="button" role="tab" data-t="demo" aria-selected="false">데모 시연</button>
         <button type="button" role="tab" data-t="disk" aria-selected="false">저장공간</button>
         <button type="button" role="tab" data-t="up" aria-selected="false">업데이트</button>
+        <button type="button" role="tab" data-t="pc" aria-selected="false">PC 판 받기</button>
       </nav>
 
       <div class="prefs-pane" id="pane-look" role="tabpanel">
@@ -2065,6 +2067,13 @@ body.editing .panel {
           상태로 남는 것보다, 안 받고 이유를 알리는 편이 낫다.</p>
         <div id="pf-srvup"></div>
         <div id="pf-up"></div>
+      </div>
+
+      <div class="prefs-pane" id="pane-pc" role="tabpanel" hidden>
+        <h4>PC 판 받기</h4>
+        <p class="note">기상재난관리 PC 앱(보고서 만들기 · 지도) 설치 파일이다. 기상 서버(NAS)가 GitHub 릴리즈를 받아 둔 것이라 행망에서도 받는다.
+          설치판은 켤 때마다 새 판을 스스로 받는다. 설치 없이 쓰려면 묶음(zip)을 풀어 쓴다.</p>
+        <div id="pf-pc"></div>
       </div>
 
       <div class="prefs-pane" id="pane-disk" role="tabpanel" hidden>
@@ -4351,11 +4360,31 @@ function closePrefs() { prefs.hidden = true; }
 function showPrefsTab(t) {
   document.querySelectorAll("#prefs-rail button").forEach(b =>
     b.setAttribute("aria-selected", String(b.dataset.t === t)));
-  ["look", "layout", "data", "demo", "disk", "up"].forEach(k =>
+  ["look", "layout", "data", "demo", "disk", "up", "pc"].forEach(k =>
     document.getElementById("pane-" + k).hidden = (k !== t));
   if (t === "demo") loadDemoList();
   if (t === "disk") loadUsage();
   if (t === "up") loadUpdate();
+  if (t === "pc") loadPcDl();
+}
+
+/* ── PC 판 받기 — /rep/release/… = 보고서 서버 배포 거울(jaenan_rs server/src/release.rs). github.com 은 막힐 때 다른 길 ── */
+async function loadPcDl() {
+  const box = document.getElementById("pf-pc");
+  const row = (k, v) => `<div class="prefs-row"><span class="lbl">${k}</span><span class="val">${v}</span></div>`;
+  const a = (n, t, pri) => `<a class="sbtn${pri ? " primary" : ""}" href="/rep/release/app/${n}" download="${n}">${t}</a>`;
+  const draw = ver => {
+    box.innerHTML = row("지금 판", ver)
+      + row("윈도", a("JaenanGisang-win-Setup.exe", "설치 파일 (.exe)", 1) + " " + a("JaenanGisang-win-Portable.zip", "설치 없이 (.zip)"))
+      + row("맥", a("JaenanGisang-osx-Setup.pkg", "설치 파일 (.pkg)", 1) + " " + a("JaenanGisang-osx-Portable.zip", "설치 없이 (.zip)"))
+      + row("", `<span class="hint">안 받아지면 <a href="https://github.com/Obsidiankorea/jaenan-report-release/releases/latest" target="_blank" rel="noopener">GitHub 릴리즈</a>에서 받는다.
+          맥에서 처음 열 때 «확인되지 않은 개발자»가 뜨면 오른쪽 누름 › 열기.</span>`);
+  };
+  draw(`<span class="hint">읽는 중…</span>`);
+  try {
+    const j = await getJson("/rep/release/status.json");
+    draw(j.app ? `<code>${esc(j.app)}</code> <span class="hint">${esc(j.at || "")} 받아 둠</span>` : `<span class="hint">아직 받아 둔 판이 없다</span>`);
+  } catch (e) { draw(`<span class="hint">기상 서버에 물어보지 못했다 — ${esc(e.message)}</span>`); }
 }
 
 document.getElementById("prefs-rail").addEventListener("click", e => {
