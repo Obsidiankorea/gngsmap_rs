@@ -240,7 +240,14 @@ pub fn aws_site(name: &str, sigun: &str, kma: bool) -> Option<&'static Value> {
         }
     }
     if hit.is_empty() {
-        return None;
+        // 스방 새 번호(885x)는 이름에 읍 · 면 · 동을 붙여 온다('고전면' · '금남면' — 경남 AWS 목록은 '고전' · '금남').
+        // 그대로 못 찾았을 때만 끝 한 글자를 떼고 다시(두 글자 이상 남을 때)
+        let n = squeeze(name);
+        let cut = ["읍", "면", "동"]
+            .iter()
+            .find_map(|s| n.strip_suffix(s))
+            .filter(|c| c.chars().count() >= 2);
+        return cut.and_then(|c| aws_site(c, sigun, kma));
     }
     let want = if kma { "kma" } else { "gn" };
     let same: Vec<&Value> = hit
@@ -365,6 +372,26 @@ pub fn position(stn: &str, name: &str, sigun: &str) -> Option<Value> {
     };
     let (x, y) = &GEO.emd_pts[sigun][e];
     Some(json!({"x": x, "y": y, "est": true, "emd": e, "src": "emd"}))
+}
+
+#[cfg(test)]
+mod hadong_tests {
+    use super::{aws_site, text};
+
+    #[test]
+    fn 스방이_면을_붙여_와도_경남_지점을_찾는다() {
+        for (n, want) in [("고전면", "고전"), ("금남면", "금남")] {
+            let s = aws_site(n, "하동", false).unwrap_or_else(|| panic!("{n}"));
+            assert_eq!((text(s, "name"), text(s, "org")), (want, "gn"), "{n}");
+        }
+        // 그대로 맞는 이름은 그대로, 없는 이름은 여전히 없다
+        assert_eq!(
+            text(aws_site("고전", "하동", false).unwrap(), "name"),
+            "고전"
+        );
+        assert!(aws_site("없는면", "하동", false).is_none());
+        assert!(aws_site("면", "하동", false).is_none());
+    }
 }
 
 #[cfg(test)]
