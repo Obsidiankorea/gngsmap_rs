@@ -197,7 +197,7 @@ $("stage").addEventListener("mousemove", ev => {
     tip.innerHTML = tideTip(td);
     tip.hidden = false;
     tip.style.left = Math.min(V.W - tip.offsetWidth - 6, x + 16) + "px";
-    tip.style.top = Math.max(6, y - tip.offsetHeight - 12) + "px";
+    tip.style.top = tipTop(tip, y) + "px";
     return;
   }
   if (rv || (sf && (DZ_TIP || !sf.dz))) { // 지구 카드는 옵션(우려지역 지구 패널)으로 끌 수 있다 — 꺼도 누르면 뜬다. 하천 · 댐 · 보 위 — 수위 · 기준 수위 · 1시간 변화 · 방류 / 저수지 계측기 · 침수흔적
@@ -210,7 +210,7 @@ $("stage").addEventListener("mousemove", ev => {
       return;
     }
     tip.style.left = Math.min(V.W - tip.offsetWidth - 6, x + 16) + "px";
-    tip.style.top = Math.max(6, y - tip.offsetHeight - 12) + "px";
+    tip.style.top = tipTop(tip, y) + "px";
     return;
   }
   if (sp) {                              // 관측소 위 — 실측과 그 칸 격자를 나란히
@@ -218,7 +218,7 @@ $("stage").addEventListener("mousemove", ev => {
     tip.innerHTML = stationTip(sp);
     tip.hidden = false;
     tip.style.left = Math.min(V.W - tip.offsetWidth - 6, x + 16) + "px";
-    tip.style.top = Math.max(6, y - tip.offsetHeight - 12) + "px";
+    tip.style.top = tipTop(tip, y) + "px";
     return;
   }
   const hb = META.grids.hr, c = Math.round(gx) - hb.i0, r = Math.round(gy) - hb.j0;
@@ -252,9 +252,23 @@ $("stage").addEventListener("mousemove", ev => {
   tip.hidden = false;
   const tw = tip.offsetWidth, th = tip.offsetHeight;
   tip.style.left = Math.min(V.W - tw - 6, x + 16) + "px";
-  tip.style.top = Math.max(6, y - th - 12) + "px";
+  tip.style.top = tipTop(tip, y) + "px";
 });
 $("stage").addEventListener("mouseleave", () => { $("tip").hidden = true; highlight(null); });
+/* 툴팁 세로 자리 — 마우스 위가 기본. 위에 띄우면 왼쪽 위 머리(#hud — 제목 · 실시간 감시 · 수집 지연 칩)에 가려지거나
+   판 밖으로 나가면 마우스 아래로(left 를 먼저 정한 뒤 부른다) */
+function tipTop(tip, y) {
+  const th = tip.offsetHeight, tw = tip.offsetWidth, up = y - th - 12, down = Math.min(V.H - th - 6, y + 20);
+  if (up < 6) return Math.max(6, down);
+  const hud = $("hud"), st = $("stage");
+  if (hud && st && !hud.hidden) {
+    const h = hud.getBoundingClientRect(), o = st.getBoundingClientRect();
+    const l = (parseFloat(tip.style.left) || 0) + o.left, t = up + o.top;
+    const hit = l < h.right && l + tw > h.left && t < h.bottom && t + th > h.top;
+    if (hit && h.width && h.height) return Math.max(6, down);
+  }
+  return up;
+}
 /* 마우스 자리의 강 · 호수 이름(강 · 호수 레이어를 켰을 때) — 국토지리정보원 하천중심선 · 호수/저수지의 이름 칸. 선이 면보다 먼저 */
 function waterAt(mx, my) {
   if (!OV.has("water") || !GL_OK || !GL.getLayer("river")) return "";

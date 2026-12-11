@@ -249,6 +249,14 @@ function resParse(cn) {
   const who = (t.match(/\(([^()]*)\)\s*$/) || [])[1] || "";
   return { v: +vm[1], cuts, who: who.replace(/^한국농어촌공사\s*:\s*/, "농어촌공사 ") };
 }
+/* 계측 기록이 몇 시간 전인가 — 'YYYY-MM-DD HH:MM'(한국 시각). 못 읽으면 0 */
+function resAgeH(at) {
+  const m = String(at || "").match(/^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)/);
+  if (!m) return 0;
+  const t = Date.UTC(+m[1], m[2] - 1, +m[3], m[4] - 9, +m[5]);
+  return Math.max(0, (Date.now() - t) / 36e5);
+}
+const resAgeTxt = h => h >= 48 ? `${Math.floor(h / 24)}일` : `${Math.floor(h)}시간`;
 function resGauge(cn) {
   const r = resParse(cn);
   if (!r) return null;
@@ -277,11 +285,12 @@ function safetyTip(h) {
       + `<div class="d">경상남도 지정현황 2026-05-01(공공데이터포털) — 자리는 지번을 좌표로 바꾼 것이라 필지 가운데쯤이다</div>`;
   }
   if (h.res) {
-    const s = h.res, g = resGauge(s.cn);
-    return `<b>${escH(s.name)}</b> · ${s.on ? `<b style="color:${SAF_C[s.lv]}">${escH(s.lvn)} 발령 중</b>` : s.old ? `${escH(s.lvn)} 발령 기록 — 해제 없이 ${s.days}일 지남` : `${escH(s.lvn)} 해제`}`
-      + (g ? g.html : s.cn ? `<div class="d">${escH(s.cn)}</div>` : "")
+    const s = h.res, g = resGauge(s.cn), age = resAgeH(s.at), stale = age > 72;
+    return `<div class="rstip${stale ? " stale" : ""}"><b>${escH(s.name)}</b> · ${s.on ? `<b style="color:${SAF_C[s.lv]}">${escH(s.lvn)} 발령 중</b>` : s.old ? `${escH(s.lvn)} 발령 기록 — 해제 없이 ${s.days}일 지남` : `${escH(s.lvn)} 해제`}`
+      + (stale ? `<div class="old">⚠ 오래된 값 — ${resAgeTxt(age)} 전 기록(지금 수위가 아니다)</div>` : "")
+      + (g ? `<div class="gz">${g.html}</div>` : s.cn ? `<div class="d">${escH(s.cn)}</div>` : "")
       + `<div class="d">${s.sigun || ""} · 위험저수지 계측기 · ${escH(s.at)} 기준${g?.who ? ` · ${escH(g.who)}` : ""}</div>`
-      + `<div class="d">계측기 고장 등으로 잘못 잴 수 있다 — 해제 기록 없이 72시간 넘은 발령은 지금 발령으로 보지 않는다(산사태 예보와 같은 규칙)</div>`;
+      + `<div class="d">계측기 고장 등으로 잘못 잴 수 있다 — 해제 기록 없이 72시간 넘은 발령은 지금 발령으로 보지 않는다(산사태 예보와 같은 규칙)</div></div>`;
   }
   const f = h.flood, d = String(f.d || "").replace(/(\d{4})(\d\d)(\d\d)/g, "$1.$2.$3");
   return `<b>침수흔적 · ${escH(f.yr || "")}</b>${f.dep != null ? ` · 침수심 ${f.dep} m` : ""}<div class="d">${escH(f.nm || "")}</div>`
