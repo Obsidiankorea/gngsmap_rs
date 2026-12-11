@@ -118,8 +118,36 @@ impl Origin {
     }
 }
 
+/// 스방 화면의 기상청 56개소 칸 — 같은 물음을 `src=kma` 로 서버에 묻는다(이 PC 는 기상청 자료를 쌓지 않는다). 못 받으면 None
+async fn kma_rows(o: &Origin, query: Option<&str>) -> Option<serde_json::Value> {
+    let q = crate::rain::kma_query(query)?;
+    let url = format!("{}/api/rain?{q}", o.base);
+    let res = o
+        .client
+        .get(&url)
+        .header(HeaderName::from_static("x-gn-key"), o.key.clone())
+        .timeout(std::time::Duration::from_secs(20))
+        .send()
+        .await;
+    // 주소만(열쇠는 머리에만 있어 글에 안 나온다)
+    let res = match res {
+        Ok(r) if r.status().is_success() => r,
+        Ok(r) => {
+            tracing::warn!(%url, status = %r.status(), "서버 기상청 칸을 못 받았다 — 이 PC DB 로");
+            return None;
+        }
+        Err(e) => {
+            tracing::warn!(%url, error = %e, "서버 기상청 칸을 못 받았다 — 이 PC DB 로");
+            return None;
+        }
+    };
+    let b = res.bytes().await.ok()?;
+    serde_json::from_slice(&b).ok()
+}
+
 /// 스방 경로를 이 PC DB 에서 — `/api/bangjae` · `/api/rain?src=bangjae`. 답을 못 만들면 None(서버에 묻는다 — 거기엔 스방이 없어 기상청으로 물러선다)
 async fn bangjae_here(
+    o: &Origin,
     state: &std::path::Path,
     path: &str,
     query: Option<&str>,
@@ -127,6 +155,11 @@ async fn bangjae_here(
     if !matches!(path, "/api/bangjae" | "/api/rain") {
         return None;
     }
+    let kma = if path == "/api/rain" {
+        kma_rows(o, query).await
+    } else {
+        None
+    };
     let (db, path, query) = (
         state.join("gnweather.db"),
         path.to_owned(),
@@ -139,7 +172,7 @@ async fn bangjae_here(
         if path == "/api/bangjae" {
             crate::layers::bangjae_rain(&con)
         } else {
-            crate::rain::bangjae_local(&con, query.as_deref())
+            crate::rain::bangjae_local(&con, query.as_deref(), kma.as_ref())
         }
     })
     .await
@@ -248,7 +281,7 @@ async fn relay(State(o): State<Origin>, req: Request) -> Response {
         .map_or("/", |p| p.as_str())
         .to_owned();
     if let Some(st) = &o.local
-        && let Some(r) = bangjae_here(st, req.uri().path(), req.uri().query()).await
+        && let Some(r) = bangjae_here(&o, st, req.uri().path(), req.uri().query()).await
     {
         return r;
     }

@@ -24,6 +24,9 @@ use crate::store::Store;
 pub const DEFAULT_BASE: &str = "http://112.100.10.186:8080";
 const LAG_MINUTES: i64 = 5;
 const DAYS: i64 = 2;
+/// 지점 시간강우(dt096)를 며칠 거슬러 받나 — 화면 보관 깊이 168시간(7일)을 채우게 8일. 다 받은 지난 날은 다시 받지 않으니(아래) 새로 깐 행망 PC 의 첫 바퀴만 길다.
+/// 스방은 날짜별로 2년 전까지 준다. 시군 평균(list3) 기간은 그대로 DAYS
+const HOURLY_DAYS: i64 = 8;
 const SHORT: [&str; 18] = [
     "창원", "진주", "통영", "사천", "김해", "밀양", "거제", "양산", "의령", "함안", "창녕", "고성",
     "남해", "하동", "산청", "함양", "거창", "합천",
@@ -342,7 +345,7 @@ pub async fn collect(c: &mut Client, state: &Path, now: NaiveDateTime) -> Result
     }
     // 지난 날 · 오늘 시간강우
     let mut days = vec![];
-    for i in (0..DAYS).rev() {
+    for i in (0..HOURLY_DAYS).rev() {
         let d = (now - CDuration::days(i)).date();
         let name = d.format("%Y-%m-%d").to_string();
         if i > 0 {

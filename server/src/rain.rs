@@ -60,7 +60,7 @@ pub async fn handle(
         };
         let now = clock::now();
         let out = if bangjae {
-            rain_bangjae(con, hours, now, tail, &off)?
+            rain_bangjae(con, hours, now, tail, &off, None)?
         } else {
             Some(rain_kma(con, hours, now, tail, &off)?)
         };
@@ -277,6 +277,7 @@ fn rain_bangjae(
     now: NaiveDateTime,
     tail: bool,
     off: &Off,
+    kma: Option<&Value>,
 ) -> rusqlite::Result<Option<Value>> {
     let slot_t = slots(hours, now);
     let slots: Vec<String> = slot_t.iter().copied().map(stamp).collect();
@@ -374,8 +375,13 @@ fn rain_bangjae(
         }));
     }
 
-    // 기상청 지점은 스방이 아니라 기상청 값(obs_hourly · 매분 보강)으로
-    let k = rain_kma(con, hours, now, tail, off)?;
+    // 기상청 지점은 스방이 아니라 기상청 값(obs_hourly · 매분 보강)으로.
+    // 행망 PC 받는 곳 모드는 기상청 자료를 이 PC DB 에 쌓지 않는다 — 서버(gisang.day)가 준 같은 칸의 기상청 답을 쓰고,
+    // 못 받았거나 칸이 안 맞으면(서버와 이 PC 의 정시가 어긋남) 이 PC DB 로 물러선다
+    let k = match kma.filter(|k| kma_fits(k, &slots)) {
+        Some(k) => k.clone(),
+        None => rain_kma(con, hours, now, tail, off)?,
+    };
     let kp = k["minute_tm"].as_str().is_some_and(|t| !t.is_empty());
     for r in k["rows"].as_array().into_iter().flatten() {
         let full: Vec<Option<f64>> = r["d"]
@@ -427,11 +433,43 @@ fn rain_bangjae(
     })))
 }
 
+/// 서버가 준 기상청 답(`src=kma`)을 스방 칸에 끼워도 되나 — 마지막 정시가 같고 칸 수 · 줄마다 값 수가 모자라지 않을 때만
+fn kma_fits(k: &Value, slots: &[String]) -> bool {
+    let n = slots.len();
+    let (Some(last), Some(labels), Some(rows)) =
+        (slots.last(), k["labels"].as_array(), k["rows"].as_array())
+    else {
+        return false;
+    };
+    k["base_hour"].as_str() == last.get(11..16)
+        && labels.len() >= n
+        && !rows.is_empty()
+        && rows
+            .iter()
+            .all(|r| r["d"].as_array().is_some_and(|d| d.len() >= n))
+}
+
+/// 스방 물음(`src=bangjae`)이면 같은 물음을 기상청(`src=kma`)으로 바꾼 쿼리 — 받는 곳 모드가 서버에 기상청 칸을 물을 때(origin.rs)
+pub(crate) fn kma_query(query: Option<&str>) -> Option<String> {
+    let (_, bangjae, _) = params(query)?;
+    if !bangjae {
+        return None;
+    }
+    Some(
+        query?
+            .split('&')
+            .map(|kv| if kv == "src=bangjae" { "src=kma" } else { kv })
+            .collect::<Vec<_>>()
+            .join("&"),
+    )
+}
+
 /// PC 대시보드 'gisang.day 에서 받기' + 스방(origin.rs) — `/api/rain?src=bangjae` 만 이 PC DB 에서 답한다(나머지는 서버로).
-/// 스방 요청이 아니거나 답을 못 만들면 None(서버에 묻는다)
+/// `kma` = 서버에 물은 같은 칸의 기상청 답(못 받았으면 None — 이 PC DB 로). 스방 요청이 아니거나 답을 못 만들면 None(서버에 묻는다)
 pub(crate) fn bangjae_local(
     con: &Connection,
     query: Option<&str>,
+    kma: Option<&Value>,
 ) -> anyhow::Result<Option<Value>> {
     let Some((hours, true, tail)) = params(query) else {
         return Ok(None);
@@ -439,12 +477,51 @@ pub(crate) fn bangjae_local(
     let Some(off) = Off::load(con)? else {
         return Ok(None);
     };
-    Ok(rain_bangjae(con, hours, clock::now(), tail, &off)?)
+    Ok(rain_bangjae(con, hours, clock::now(), tail, &off, kma)?)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::params;
+    use super::{kma_fits, kma_query, params};
+    use serde_json::json;
+
+    #[test]
+    fn 스방_물음만_기상청으로_바꾼다() {
+        assert_eq!(
+            kma_query(Some("hours=72&src=bangjae")).as_deref(),
+            Some("hours=72&src=kma")
+        );
+        assert_eq!(
+            kma_query(Some("src=bangjae&tail=0&hours=12")).as_deref(),
+            Some("src=kma&tail=0&hours=12")
+        );
+        // 기상청 물음 · 잘못된 물음 · 물음 없음은 서버에 따로 묻지 않는다
+        assert_eq!(kma_query(Some("hours=72&src=kma")), None);
+        assert_eq!(kma_query(Some("hours=72")), None);
+        assert_eq!(kma_query(Some("hours=0&src=bangjae")), None);
+        assert_eq!(kma_query(None), None);
+    }
+
+    #[test]
+    fn 서버_기상청_답은_칸이_맞을_때만_쓴다() {
+        let slots: Vec<String> = ["2026-12-11 18:00", "2026-12-11 19:00"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let ok = json!({"base_hour": "19:00", "labels": ["18", "19", "19:43"],
+            "rows": [{"d": [0.0, 1.5, 0.5]}, {"d": [null, 0.0]}]});
+        assert!(kma_fits(&ok, &slots));
+        let mut late = ok.clone();
+        late["base_hour"] = json!("20:00"); // 서버가 한 정시 앞섰다 — 칸이 밀린다
+        assert!(!kma_fits(&late, &slots));
+        let mut short = ok.clone();
+        short["rows"][1]["d"] = json!([0.0]);
+        assert!(!kma_fits(&short, &slots));
+        let mut empty = ok.clone();
+        empty["rows"] = json!([]);
+        assert!(!kma_fits(&empty, &slots));
+        assert!(!kma_fits(&json!({"detail": "오류"}), &slots));
+    }
 
     #[test]
     fn query() {
