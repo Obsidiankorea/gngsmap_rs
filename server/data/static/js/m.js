@@ -491,7 +491,7 @@ $("b-set").onclick = setSheet;
 $("b-menu").onclick = () => { drawer.classList.add("on"); dim.classList.add("on"); recentDraw(); };
 drawer.addEventListener("click", e => {
   const g = e.target.closest("[data-go]")?.dataset.go, rid = e.target.closest("[data-rid]")?.dataset.rid;
-  if (rid) { closeAll(); openRepPage(); return repSheet(rid); }
+  if (rid) { closeAll(); openRepPage(); return repDet(rid); }
   if (!g) return;
   closeAll();
   if (g === "rep") openRepPage();
@@ -532,7 +532,7 @@ function repList() {
   const list = REP.d.reports.filter(r => !q || repName(r).includes(q) || (r.desc || "").includes(q));
   const groups = [...(REP.d.groups || [])];
   for (const r of list) { const g = r.group || r.home || "기타"; if (!groups.includes(g)) groups.push(g); }
-  const card = r => `<div class="rcd" data-r="${esc(r.id)}">${esc(repName(r))}<small>${esc(r.group || r.home || "")}</small><button class="star${fav.includes(r.id) ? " on" : ""}" data-star="${esc(r.id)}" aria-label="즐겨찾기">★</button></div>`;
+  const card = r => `<div class="rcd" data-r="${esc(r.id)}"><span>${esc(repName(r))}</span><button class="star${fav.includes(r.id) ? " on" : ""}" data-star="${esc(r.id)}" aria-label="즐겨찾기">★</button><i>›</i></div>`;
   const favs = list.filter(r => fav.includes(r.id));
   el.innerHTML = (favs.length ? `<div class="grp">★ 즐겨찾기</div><div class="rg">${favs.map(card).join("")}</div>` : "")
     + groups.map(g => { const a = list.filter(r => (r.group || r.home || "기타") === g); return a.length ? `<div class="grp">${esc(g)}</div><div class="rg">${a.map(card).join("")}</div>` : ""; }).join("")
@@ -541,44 +541,87 @@ function repList() {
 $("r-list").addEventListener("click", e => {
   const s = e.target.closest("[data-star]");
   if (s) { const id = s.dataset.star, f = lsArr("gn-m-fav"); lsSet("gn-m-fav", f.includes(id) ? f.filter(x => x !== id) : [...f, id]); return repList(); }
-  const c = e.target.closest("[data-r]"); if (c) repSheet(c.dataset.r);
+  const c = e.target.closest("[data-r]"); if (c) repDet(c.dataset.r);
 });
 function recentDraw() {
   const rc = lsArr("gn-m-recent").slice(0, 3), by = new Map((REP.d?.reports || []).map(r => [r.id, r]));
   $("rep-recent").innerHTML = rc.filter(id => by.has(id)).map(id => `<a class="rc" data-rid="${esc(id)}">최근 · ${esc(repName(by.get(id)))}</a>`).join("");
 }
-function repSheet(id) {
-  const r = REP.d?.reports.find(x => x.id === id); if (!r) return;
-  const hasTm = (r.opts || []).some(o => o.key === "tm"), now = new Date();
-  const quick = !r.compose && !r.brief && !r.broken;
-  openSheet(`<h3>${esc(repName(r))}</h3>${r.desc ? `<p class="hint">${esc(r.desc)}</p>` : ""}
-    ${hasTm ? `<div class="row2"><div><label>기준 날짜</label><input type="date" id="rt-d" value="${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}"></div><div><label>기준 시각</label><input type="time" id="rt-t" value="${hm(now)}"></div></div>` : ""}
-    ${quick ? `<button class="btn" id="r-run">바로 만들기 → 한글 파일 받기</button><p class="hint" id="r-st">옵션은 기본값으로 만듭니다(기준 일시만 고침). 옵션을 바꾸려면 아래 보고서 앱에서.</p>`
-      : `<p class="hint">${r.broken ? "지금 만들 수 없는 보고서입니다." : "작성 내용이 필요한 보고서라 보고서 앱에서 만듭니다."}</p>`}
-    <button class="btn sub" id="r-app">보고서 앱에서 열기(옵션 전부)</button>`);
-  lsSet("gn-m-recent", [id, ...lsArr("gn-m-recent").filter(x => x !== id)].slice(0, 5));
-  sheet.onclick = async e => {
-    if (e.target.closest("[data-x]")) return closeAll();
-    if (e.target.id === "r-app") { location.href = "/rep/ui/index.html"; return; }
-    if (e.target.id !== "r-run") return;
-    const b = e.target, stEl = $("r-st"), t0 = Date.now();
-    const opts = {};
-    if (hasTm) { const dv = $("rt-d").value.replaceAll("-", ""), tv = $("rt-t").value.replace(":", ""); if (dv && tv) opts.tm = dv + tv; }
-    b.disabled = true;
-    const tick = setInterval(() => { stEl.textContent = `만드는 중… ${Math.round((Date.now() - t0) / 1000)}초 (보통 1분 안팎)`; }, 1000);
-    try {
-      const res = await fetch("/api/reports/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, opts, tg: false, dl: true }) });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `오류 ${res.status}`);
-      const blob = await res.blob(), cd = res.headers.get("Content-Disposition") || "";
-      const m = /filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="?([^";]+)"?/i.exec(cd);
-      const name = m ? decodeURIComponent(m[1]) : `${id}.hwp`, a = document.createElement("a");
-      a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-      stEl.textContent = `받았습니다 — ${name}`;
-    } catch (err) { stEl.textContent = `만들지 못했습니다 — ${err.message}`; }
-    clearInterval(tick); b.disabled = false;
-  };
+/* 보고서 페이지 — 위 작은 견본(옆으로 넘김, 누르면 크게) · 기준 일시 · 옵션(접힘, PC 지도 화면과 같은 기억 'gn-rep') · 아래 [만들기 → 받기] */
+const repPref = () => { try { return JSON.parse(localStorage.getItem("gn-rep") || "{}"); } catch { return {}; } };
+const repVals = r => ({ ...Object.fromEntries((r.opts || []).map(o => [o.key, o.default])), ...(repPref().opts?.[r.id] || {}) });
+const repDt = v => (v && String(v).length >= 12 ? `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}T${v.slice(8, 10)}:${v.slice(10, 12)}` : "");
+const nowDt = () => { const n = new Date(); return `${n.getFullYear()}-${p2(n.getMonth() + 1)}-${p2(n.getDate())}T${hm(n)}`; };
+function mField(o, v) {
+  const k = o.kind, key = esc(o.key), lab = esc(o.label || o.key);
+  if (k === "bool") return `<label class="ck"><input type="checkbox" data-k="${key}"${v ? " checked" : ""}> ${lab}</label>`;
+  if (k === "multi") return `<fieldset><legend>${lab}</legend>${(o.values || []).map(([x, t]) => `<label><input type="checkbox" data-k="${key}" value="${esc(x)}"${(v || []).includes(x) ? " checked" : ""}> ${esc(t)}</label>`).join("")}</fieldset>`;
+  const inp = k === "choice" ? `<select data-k="${key}">${(o.values || []).map(([x, t]) => `<option value="${esc(x)}"${x === v ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>`
+    : k === "int" ? `<input data-k="${key}" type="number" inputmode="numeric" min="${o.min}" max="${o.max}" step="1" value="${esc(String(v ?? ""))}">`
+    : k === "datetime" ? `<input data-k="${key}" type="datetime-local" value="${esc(repDt(v) || (o.key === "tm" ? nowDt() : ""))}">`
+    : `<input data-k="${key}" type="text" maxlength="${o.max || 60}" value="${esc(v ?? "")}">`;
+  return `<label>${lab}${k === "int" ? ` <span class="hint">${o.min}~${o.max}</span>` : ""}</label>${inp}`;
 }
+function mRead(r) {
+  const box = $("rd-body"), out = {};
+  for (const o of r.opts || []) {
+    const q = `[data-k="${CSS.escape(o.key)}"]`;
+    if (o.kind === "multi") { out[o.key] = [...box.querySelectorAll(q + ":checked")].map(x => x.value); if (!out[o.key].length) throw new Error(`${o.label} — 하나 이상 골라 주세요`); continue; }
+    const el = box.querySelector(q); if (!el) continue;
+    if (o.kind === "bool") out[o.key] = el.checked;
+    else if (o.kind === "int") { const n = Number(el.value); if (!Number.isInteger(n) || n < o.min || n > o.max) throw new Error(`${o.label} — ${o.min}~${o.max} 사이로`); out[o.key] = n; }
+    else if (o.kind === "datetime") out[o.key] = el.value.replace(/\D/g, "").slice(0, 12);
+    else out[o.key] = el.value.trim();
+  }
+  return out;
+}
+let RDID = null;
+function repDet(id) {
+  const r = REP.d?.reports.find(x => x.id === id); if (!r) return;
+  RDID = id;
+  lsSet("gn-m-recent", [id, ...lsArr("gn-m-recent").filter(x => x !== id)].slice(0, 5));
+  const sp = r.spl, quick = !r.compose && !r.brief && !r.broken, v = repVals(r), opts = r.opts || [];
+  const big = u => `<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="" loading="lazy"></a>`;
+  const pics = sp?.pages ? Array.from({ length: Math.min(sp.pages, 6) }, (_, i) => big(`/api/reports/sample/${encodeURIComponent(id)}/${i + 1}.png`))
+    : sp && /^(png|gif|jpg)$/.test(sp.ext) ? [big(`/api/reports/sample/${encodeURIComponent(id)}`)]
+    : r.thumb ? [big(`/img/reports/${encodeURIComponent(id)}.png`)] : [];
+  const top = opts.filter(o => o.kind === "datetime"), rest = opts.filter(o => o.kind !== "datetime");
+  $("rd-t").textContent = repName(r);
+  $("rd-body").innerHTML = `<div class="rpv">${pics.join("") || `<div class="none">견본 그림이 없습니다</div>`}</div>
+    <p class="hint">${pics.length ? `견본${sp?.case ? ` — ${esc(sp.case)}` : ""} · 누르면 크게` : ""}</p>
+    ${r.desc ? `<p style="font-size:13.5px;margin:6px 0 0;color:var(--sub)">${esc(r.desc)}</p>` : ""}
+    ${quick ? top.map(o => mField(o, v[o.key])).join("")
+      + (rest.length ? `<details><summary>옵션 ${rest.length}개 <span class="hint">— 안 열면 지난번(또는 기본) 값</span></summary>${rest.map(o => mField(o, v[o.key])).join("")}</details>` : "")
+      : `<p class="hint" style="margin-top:12px;font-size:13px">${r.broken ? "지금 만들 수 없는 보고서입니다." : "작성 내용(문구 고르기 등)이 필요한 보고서라 PC 보고서 앱에서 만듭니다."}</p>`}`;
+  $("rd-foot").innerHTML = quick ? `<button class="btn" id="rd-run">만들기 → 한글 받기</button><p class="hint" id="rd-st">보통 1분 안팎 · 받은 파일은 휴대폰 '다운로드'에</p>`
+    : `<button class="btn sub" id="rd-app">보고서 앱에서 열기</button>`;
+  $("rdet").classList.add("on");
+}
+$("rd-back").onclick = () => $("rdet").classList.remove("on");
+$("rd-foot").addEventListener("click", async e => {
+  if (e.target.id === "rd-app") { location.href = "/rep/ui/index.html"; return; }
+  if (e.target.id !== "rd-run") return;
+  const id = RDID, r = REP.d?.reports.find(x => x.id === id); if (!r) return;
+  const b = e.target, st = $("rd-st"), t0 = Date.now();
+  let vals; try { vals = mRead(r); } catch (er) { st.textContent = er.message; st.style.color = "var(--warn)"; return; }
+  st.style.color = "";
+  try { const p = repPref(); localStorage.setItem("gn-rep", JSON.stringify({ ...p, opts: { ...(p.opts || {}), [id]: vals } })); } catch {}
+  const same = (a, c) => JSON.stringify(a ?? "") === JSON.stringify(c ?? "");
+  const opts = Object.fromEntries((r.opts || []).filter(o => o.key === "tm" ? vals.tm : !same(vals[o.key], o.default)).map(o => [o.key, vals[o.key]]));
+  b.disabled = true;
+  const tick = setInterval(() => { b.textContent = `만드는 중… ${Math.round((Date.now() - t0) / 1000)}초`; }, 1000);
+  try {
+    const res = await fetch("/api/reports/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, opts, tg: false, dl: true }) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `오류 ${res.status}`);
+    const blob = await res.blob(), cd = res.headers.get("Content-Disposition") || "";
+    const m = /filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="?([^";]+)"?/i.exec(cd);
+    const name = m ? decodeURIComponent(m[1]) : `${id}.hwp`, a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    st.textContent = `받았습니다 — ${name}`;
+  } catch (err) { st.textContent = `만들지 못했습니다 — ${err.message}`; st.style.color = "var(--warn)"; }
+  clearInterval(tick); b.disabled = false; b.textContent = "만들기 → 한글 받기";
+});
 
 /* ── 시작 ── */
 async function boot() {
@@ -591,7 +634,9 @@ async function boot() {
   buildGeo();
   paint();
   loadAll();
-  loadRep();
+  // ?rep — 보고서 목록으로, ?rep=<id> — 그 보고서 페이지로 바로
+  const rq = new URLSearchParams(location.search).get("rep");
+  loadRep().then(() => { if (rq !== null) { openRepPage(); if (rq) repDet(rq); } });
   // 실황이면 2분마다(화면이 보일 때만)
   setInterval(() => { if (!P.past && !document.hidden && !sheet.classList.contains("on")) loadAll(); }, 120e3);
   addEventListener("resize", () => { V = null; drawMap(); });

@@ -64,9 +64,18 @@ button{font:inherit;color:inherit}
 .page .ph button{background:none;border:0;font-size:24px;padding:0 6px;cursor:pointer}
 .page .pb{overflow:auto;padding:0 12px calc(env(safe-area-inset-bottom) + 20px);flex:1}
 .srch{width:100%;padding:10px 12px;border-radius:11px;border:1px solid var(--line);background:#1d2a38;color:var(--tx);font-size:15px;margin-bottom:6px}
-.grp{margin:14px 0 6px;font-size:12px;color:var(--sub)}.rg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.rcd{position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 26px 10px 10px;font-size:13.5px;cursor:pointer;min-height:56px}
-.rcd small{display:block;color:var(--sub);font-size:11px;margin-top:3px}.rcd .star{position:absolute;right:6px;top:6px;font-size:15px;color:#556;background:none;border:0;padding:0;cursor:pointer}.rcd .star.on{color:#f1c40f}
+/* 보고서 — 제목만 한 줄씩 → 누르면 보고서 페이지(작은 견본 · 기준 일시 · 옵션 · 만들기) */
+.grp{margin:14px 0 4px;font-size:12px;color:var(--sub)}.rg{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.rcd{display:flex;align-items:center;gap:8px;padding:13px 12px;font-size:15px;cursor:pointer;border-top:1px solid var(--line)}.rcd:first-child{border-top:0}.rcd:active{background:#1f3347}
+.rcd span{flex:1;min-width:0}.rcd i{color:var(--sub);font-style:normal}.rcd .star{font-size:16px;color:#445;background:none;border:0;padding:0 4px;cursor:pointer}.rcd .star.on{color:#f1c40f}
+.rpv{display:flex;gap:8px;overflow-x:auto;padding:4px 0 6px;scroll-snap-type:x mandatory}.rpv a{flex:none;scroll-snap-align:start}
+.rpv img{height:200px;width:auto;max-width:78vw;object-fit:contain;border-radius:8px;border:1px solid var(--line);background:#fff;display:block}
+.rpv .none{height:120px;width:100%;display:grid;place-items:center;border:1px dashed var(--line);border-radius:10px;color:var(--sub);font-size:13px}
+.fm label{display:block;font-size:12.5px;color:var(--sub);margin:10px 0 4px}.fm label.ck{display:flex;gap:8px;align-items:center;color:var(--tx);font-size:14px}
+.fm input:not([type=checkbox]),.fm select{width:100%;padding:9px 10px;border-radius:9px;border:1px solid var(--line);background:#1d2a38;color:var(--tx);font-size:15px}
+.fm details{margin-top:12px;background:var(--card);border:1px solid var(--line);border-radius:11px;padding:8px 12px}.fm summary{font-size:14px;cursor:pointer;padding:4px 0}
+.fm fieldset{border:0;padding:0;margin:10px 0 0}.fm legend{font-size:12.5px;color:var(--sub);padding:0;margin-bottom:4px}.fm fieldset label{display:inline-flex;gap:5px;align-items:center;margin:0 12px 6px 0;color:var(--tx);font-size:14px}
+.rfoot{padding:8px 12px calc(env(safe-area-inset-bottom) + 12px);border-top:1px solid var(--line);background:var(--bg)}.rfoot .btn{margin-top:0}.rfoot .hint{margin:6px 2px 0;font-size:12.5px}
 .sheet{position:fixed;left:0;right:0;bottom:0;background:#132030;border-radius:16px 16px 0 0;z-index:11;transform:translateY(104%);transition:.22s;padding:14px 14px calc(env(safe-area-inset-bottom) + 18px);max-height:86%;overflow:auto;border-top:1px solid var(--line)}
 .sheet.on{transform:none}.sheet h3{margin:0 0 10px;font-size:16px}.sheet .x{float:right;background:none;border:0;color:var(--sub);font-size:13px;cursor:pointer}
 .sheet label{display:block;font-size:12.5px;color:var(--sub);margin:8px 0 4px}
@@ -98,6 +107,11 @@ button{font:inherit;color:inherit}
 <section class="page" id="rpage" aria-label="보고서">
   <div class="ph"><button id="r-back" aria-label="뒤로">‹</button>보고서</div>
   <div class="pb"><input class="srch" id="r-q" type="search" placeholder="보고서 찾기 — 예: 호우, 태풍, 일일"><div id="r-list"><p class="hint">불러오는 중…</p></div></div>
+</section>
+<section class="page" id="rdet" aria-label="보고서 만들기">
+  <div class="ph"><button id="rd-back" aria-label="뒤로">‹</button><span id="rd-t" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span></div>
+  <div class="pb fm" id="rd-body"></div>
+  <div class="rfoot" id="rd-foot"></div>
 </section>
 <div class="sheet" id="sheet"></div>
 <div class="toast" id="toast"></div>
