@@ -7,8 +7,8 @@ tags: [화면, 모바일]
 
 휴대폰(세로 바형)용 화면. 파일은 `server/data/static/m.html` + `js/m.js` 둘뿐이고 서버 코드는 없다 — 종합 화면과 같은 `/api` 를 쓴다.
 
-- **들어오기**: 휴대폰(폭 760px 이하 · 터치)으로 `/`(→ 307 `map.html`, 머리의 짧은 스크립트)를 열면 `m.html` 로 넘어간다. 서랍의 「PC 화면으로」(`/?desktop=1`)를 누르면 서버도 먼저 본다 — `/` · `/map.html`(쿼리 없을 때)에 User-Agent 가 휴대폰(Mobi · iPhone, iPad 빼고)이면 307 `/m.html`(`pages::phone`). 「PC 화면으로」는 쿠키 `gn_desktop=1` 로도 기억(m.html 을 열면 지움).
-  그 휴대폰은 PC 화면을 계속 보고(`localStorage gn-desktop`), `m.html` 을 다시 열면 풀린다. 쿼리가 붙은 주소(`?case=` 등)는 넘기지 않는다.
+- **들어오기**: 휴대폰으로 `/` 나 `/map.html`(쿼리 없을 때)을 열면 서버가 User-Agent(Mobi · iPhone, iPad 빼고)를 보고 307 `/m.html`(`pages::phone`).
+  `map.html` 머리의 짧은 스크립트(폭 760px 이하 · 터치)도 한 번 더 본다. 서랍의 「PC 화면으로」(`/?desktop=1`)를 누르면 그 휴대폰은 PC 화면을 계속 본다(`localStorage gn-desktop` + 쿠키 `gn_desktop=1` — 서버가 쿠키를 본다), `m.html` 을 다시 열면 둘 다 풀린다. 쿼리가 붙은 주소(`?case=` 등)는 넘기지 않는다.
 - **지도**: 500m 격자(`/api/grid/acc|obs60|obs15`) — 탭 누적 · 60분 · 15분, ＋/－/⤢ · 두 손가락 · 휠 확대, 끌어 이동, 누르면 그 칸 값과 시군.
   칸이 22px 넘게 커지면 칸마다 값을 적는다. 시군 경계는 `gyeongnam.topo.json`(좌표 = 격자 칸 번호), 바다 칸은 옅게(`mask_sigun`).
 - **시군 기간 누적 차트**: `/api/rain`(경남 AWS → 비면 기상청) 시군마다 최대 지점, 최근 1시간 · 예측 6시간(`/api/forecast`) 빗금, 관제순/많은 순.
