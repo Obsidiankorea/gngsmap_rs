@@ -1,14 +1,4 @@
 <meta charset="utf-8">
-<script>
-/* 휴대폰(좁고 터치)으로 열면 모바일 화면(m.html)으로 — ?desktop=1 로 오면 이 휴대폰은 PC 화면을 계속 본다(m.html 을 열면 풀린다).
-   사례(?case=) · 점검 주소(?tm= 등 쿼리가 있는 주소)는 그대로 */
-(() => { try {
-  const q = new URLSearchParams(location.search);
-  if (q.get("desktop") === "1") { localStorage.setItem("gn-desktop", "1"); return; }
-  if (location.search || localStorage.getItem("gn-desktop") === "1") return;
-  if (matchMedia("(max-width: 760px) and (pointer: coarse)").matches) location.replace("/m.html");
-} catch {} })();
-</script>
 <title>경남 기상 대시보드</title>
 <!-- 웹앱 창(--app)으로 띄우면 이 아이콘이 창·작업표시줄에 뜬다.
      비바람 — 구름과 바람에 눕은 빗줄기. 16px 에서도 읽히게 군더더기를 뺐다.

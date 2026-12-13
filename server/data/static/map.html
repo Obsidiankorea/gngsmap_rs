@@ -1,5 +1,15 @@
 <!doctype html>
 <meta charset="utf-8">
+<script>
+/* 휴대폰(좁고 터치)으로 열면 모바일 화면(m.html)으로 — ?desktop=1 로 오면 이 휴대폰은 PC 화면을 계속 본다(m.html 을 열면 풀린다).
+   사례(?case=) · 점검 주소(?tm= 등 쿼리가 있는 주소)는 그대로 */
+(() => { try {
+  const q = new URLSearchParams(location.search);
+  if (q.get("desktop") === "1") { localStorage.setItem("gn-desktop", "1"); return; }
+  if (location.search || localStorage.getItem("gn-desktop") === "1") return;
+  if (matchMedia("(max-width: 760px) and (pointer: coarse)").matches) location.replace("/m.html");
+} catch {} })();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>경남 강수 지도</title>
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iNyIgZmlsbD0iIzBFMTcyMyIvPjxwYXRoIGQ9Ik0xMCAxOC42YTQuNyA0LjcgMCAwIDEgLjUtOS4zNSA2LjQgNi40IDAgMCAxIDEyLjIgMS41IDQuNiA0LjYgMCAwIDEtLjIgOS4xSDEweiIgZmlsbD0iI0UzRUNGNiIvPjxnIHN0cm9rZT0iIzJGQTNEQyIgc3Ryb2tlLXdpZHRoPSIyLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCI+PHBhdGggZD0iTTEyLjQgMjIuNCA5LjIgMjcuNCIvPjxwYXRoIGQ9Ik0xNy42IDIyLjQgMTQuNCAyNy40Ii8+PHBhdGggZD0iTTIyLjggMjIuNCAxOS42IDI3LjQiLz48L2c+PC9zdmc+">
