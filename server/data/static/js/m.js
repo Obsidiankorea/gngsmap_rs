@@ -1,0 +1,599 @@
+"use strict";
+/* 모바일 화면(m.html) — 종합 화면과 같은 /api 를 쓴다. 서버 코드 없음.
+   위: 격자 지도(누적 · 60분 · 15분 — 확대 · 이동 · 누르면 그 칸 값), 아래: 칸(順은 ⚙ 화면 구성에서)
+   - chart: 시군 기간 누적(관제순/많은 순, 최근 1시간 · 예측 6시간 빗금). 시군을 누르면 양상 꺾은선 + 다우지점별 값, 다시 누르면 닫힘
+   - h60 · m15: 시군별 60분 · 15분 강수(격자 시군 최대) + 최근 양상 작은 꺾은선
+   - alert: 기상특보
+   지난 때: 누적 차트는 /api/rain?end= , 지도 누적은 60분 격자를 시간마다 받아 더한다(서버 누적 층은 늘 '지금까지'라서). */
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const p2 = n => String(n).padStart(2, "0");
+const ymdh = d => `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}${p2(d.getHours())}`;
+const ymdhm = d => ymdh(d) + p2(d.getMinutes());
+const tmDate = s => new Date(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8), +s.slice(8, 10), +(s.slice(10, 12) || 0));
+const hm = d => `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+const md = d => `${d.getMonth() + 1}.${d.getDate()}.`;
+const f1 = v => v == null ? "—" : (+v).toFixed(1);
+const HOUR = 3600e3;
+
+async function getJson(u) {
+  const r = await fetch(u, { cache: "no-cache" });
+  if (r.status === 401 || r.redirected && /login\.html/.test(r.url)) { toLogin(); throw new Error("로그인이 필요합니다"); }
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `HTTP ${r.status}`);
+  return r.json();
+}
+const toLogin = () => location.replace("/login.html?next=" + encodeURIComponent("/m.html"));
+function toast(t, ms = 2600) { const e = $("toast"); e.textContent = t; e.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => { e.style.display = "none"; }, ms); }
+
+/* ── 설정(이 휴대폰에만) ── */
+const PARTS = { chart: "시군 기간 누적 차트", h60: "시군별 60분 강수량", m15: "시군별 15분 강수량", alert: "기상특보" };
+const DEF = { order: ["chart", "h60", "m15", "alert"], on: { chart: true, h60: true, m15: true, alert: true }, mh: 32, sort: "관제순", fc: true, h1: true, mode: "h60", H: 12 };
+let S = (() => { try { const s = JSON.parse(localStorage.getItem("gn-m") || "{}"); return { ...DEF, ...s, on: { ...DEF.on, ...(s.on || {}) } }; } catch { return { ...DEF }; } })();
+S.order = [...new Set([...(S.order || []).filter(k => PARTS[k]), ...DEF.order])];
+const save = () => { try { localStorage.setItem("gn-m", JSON.stringify(S)); } catch {} };
+try { localStorage.removeItem("gn-desktop"); } catch {}          // 모바일 주소로 왔다 = 모바일로 보겠다
+
+/* 기간 — 실황: 지난 H시간(정시 + 지금 칸). 지난 때: from ~ to(정시) */
+const P = { past: false, H: S.H, from: null, to: null };
+// '오늘 0시부터'는 지금 시각까지의 시간 수
+const span = () => P.past ? Math.max(1, Math.round((P.to - P.from) / HOUR)) : P.H === "today" ? Math.max(1, new Date().getHours() + 1) : P.H;
+
+/* ── 지도 틀 ── */
+let META, TOPO, GEO, MSIG, HB, PATHS = null, LABELS = [];
+const SIGID = new Map();          // 칸 시군 번호 → 이름
+const ORDER = () => GEO.sigun.filter(s => s.kind === "gn").map(s => s.name);
+
+/* 색 — 7 단계(0.1㎜ 밑은 칠하지 않는다) */
+const COLS = ["#9AD0FF", "#3F8CFF", "#1FBF6A", "#F1C40F", "#F39C12", "#E74C3C", "#B03AD6"];
+const STEPS = { h60: [0.1, 1, 5, 10, 20, 30, 50], m15: [0.1, 0.5, 2, 5, 8, 12, 18] };
+const LADDER = [[0.1, 1, 2, 4, 7, 10, 15], [0.1, 2, 5, 10, 15, 20, 30], [0.1, 5, 10, 20, 30, 45, 60], [0.1, 10, 20, 40, 60, 90, 120],
+  [0.1, 20, 50, 80, 120, 180, 250], [1, 30, 80, 150, 250, 350, 500], [1, 50, 150, 300, 450, 600, 800]];
+const colOf = (v, st) => { let k = -1; for (let i = 0; i < st.length; i++) if (v >= st[i]) k = i; return k < 0 ? null : COLS[k]; };
+
+/* ── 자료 ── */
+// ?sig=창원 — 그 시군을 펼친 채로 연다(링크로 보내기)
+const D = { rain: null, rainErr: "", fc: null, grid: null, gridErr: "", now: {}, trend: {}, alerts: null, open: new URLSearchParams(location.search).get("sig"), stn: null, tm: null };
+
+async function loadRain() {
+  const H = span(), q = P.past ? `hours=${H}&end=${ymdh(P.to)}` : `hours=${H}`;
+  try {
+    let j = await getJson(`/api/rain?${q}&src=bangjae`), fell = false;
+    if (!(j.rows || []).length) { j = await getJson(`/api/rain?${q}&src=kma`); fell = true; }
+    j.fell = fell; D.rain = j; D.rainErr = "";
+  } catch (e) { D.rain = null; D.rainErr = e.message; }
+  if (!P.past) { try { D.fc = await getJson("/api/forecast?hours=6"); } catch { D.fc = null; } } else D.fc = null;
+}
+
+/* 격자 한 장 — Uint16(0.1㎜), 행은 남→북 */
+async function fetchGrid(key, params) {
+  const r = await fetch(`/api/grid/${key}?${new URLSearchParams(params)}`, { cache: "no-cache" });
+  if (r.status === 401) { toLogin(); throw new Error("로그인이 필요합니다"); }
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `HTTP ${r.status}`);
+  const buf = await r.arrayBuffer(), [h, w] = (r.headers.get("X-Grid-Shape") || "0,0").split(",").map(Number);
+  const g = { u: new Uint16Array(buf), h, w, grid: r.headers.get("X-Grid"), tm: r.headers.get("X-Grid-Tm") };
+  if (g.u.length !== h * w) throw new Error("격자 크기가 맞지 않습니다");
+  return g;
+}
+async function loadGrid() {
+  const H = span();
+  D.gridErr = "";
+  try {
+    if (S.mode === "acc" && !P.past) {
+      D.grid = await fetchGrid("acc", { hours: H, since: "hours" });
+    } else if (S.mode === "acc") {
+      // 지난 때 누적 — 60분 격자를 정시마다 받아 더한다(사흘 안, 48시간까지)
+      if (H > 48) throw new Error("지난 때 누적 지도는 48시간까지입니다 — 차트는 그대로 봅니다");
+      const tms = Array.from({ length: H }, (_, i) => ymdh(new Date(+P.to - i * HOUR)) + "00");
+      const gs = [];
+      for (let i = 0; i < tms.length; i += 6) gs.push(...await Promise.allSettled(tms.slice(i, i + 6).map(t => fetchGrid("obs60", { tm: t }))));
+      const ok = gs.filter(x => x.status === "fulfilled").map(x => x.value);
+      if (!ok.length) throw new Error("그 기간 60분 격자가 없습니다(격자는 사흘만 둡니다)");
+      const { h, w } = ok[0], u = new Uint16Array(h * w);
+      for (let i = 0; i < u.length; i++) {
+        let s = 0, any = false;
+        for (const g of ok) { const v = g.u[i]; if (v !== 65535) { s += v; any = true; } }
+        u[i] = any ? Math.min(65534, s) : 65535;
+      }
+      D.grid = { u, h, w, grid: ok[0].grid, tm: tms[0], miss: H - ok.length };
+    } else {
+      const key = S.mode === "m15" ? "obs15" : "obs60";
+      D.grid = await fetchGrid(key, P.past ? { tm: ymdh(P.to) + "00" } : {});
+    }
+  } catch (e) { D.grid = null; D.gridErr = e.message; }
+  OFF = null;
+}
+/* 시군별 60분 · 15분 — 지금(또는 지난 때 끝) + 양상(60분: 6시간, 15분: 2시간) */
+async function loadNow(kind) {
+  const layer = kind === "h60" ? "obs60" : "obs15";
+  try {
+    const j = await getJson(`/api/grid/sigun?layer=${layer}${P.past ? `&tm=${ymdh(P.to)}00` : ""}`);
+    D.now[kind] = j;
+    D.trend[kind] = null;
+    loadTrend(kind, j.tm);
+  } catch (e) { D.now[kind] = { err: e.message }; }
+}
+async function loadTrend(kind, tm) {
+  if (!tm || !/^\d{12}$/.test(tm)) return;
+  const step = kind === "h60" ? 60 : 15, n = 7, t0 = tmDate(tm);
+  const tms = Array.from({ length: n - 1 }, (_, i) => ymdhm(new Date(+t0 - (n - 1 - i) * step * 60e3)));
+  const layer = kind === "h60" ? "obs60" : "obs15";
+  const got = await Promise.allSettled(tms.map(t => getJson(`/api/grid/sigun?layer=${layer}&tm=${t}`)));
+  const by = {};
+  got.forEach((g, i) => { for (const r of (g.status === "fulfilled" ? g.value.rows : []) || []) (by[r.sigun] ||= Array(n).fill(null))[i] = r.max; });
+  for (const r of D.now[kind]?.rows || []) (by[r.sigun] ||= Array(n).fill(null))[n - 1] = r.max;
+  D.trend[kind] = by;
+  paintPart(kind);
+}
+async function loadAlerts() { try { D.alerts = (await getJson("/api/alerts")).data || {}; } catch (e) { D.alerts = { err: e.message }; } }
+
+async function loadAll() {
+  $("tm").textContent = "불러오는 중…";
+  const jobs = [loadRain(), loadGrid()];
+  if (S.on.h60) jobs.push(loadNow("h60"));
+  if (S.on.m15) jobs.push(loadNow("m15"));
+  if (S.on.alert && !P.past) jobs.push(loadAlerts());
+  await Promise.all(jobs);
+  D.tm = new Date();
+  paint();
+}
+
+/* ── 그리기: 머리 · 칩 ── */
+function paintHead() {
+  const r = D.rain;
+  $("tm").innerHTML = P.past ? `지난 때<br>${md(P.from)} ${p2(P.from.getHours())}시 ~ ${md(P.to)} ${p2(P.to.getHours())}시`
+    : `${r?.minute_tm || r?.base_hour || hm(D.tm || new Date())} 실황<br><span style="font-size:10.5px">${D.tm ? hm(D.tm) + " 받음" : ""}</span>`;
+  const src = !r ? "자료 —" : r.fell ? "기상청 AWS" : r.src === "bangjae" ? "경남+기상청 AWS" : "기상청 AWS";
+  $("chips").innerHTML = `<button class="chip ${P.past ? "past" : "on"}" data-c="period">${P.past ? "🕘 지난 때" : "● 실황"}</button>
+    <button class="chip on" data-c="period">${P.past ? `${span()}시간` : P.H === "today" ? "오늘 0시부터" : `지난 ${P.H}시간`}</button>
+    <span class="chip">${esc(src)}${r ? ` ${r.count}곳` : ""}</span>${P.past ? `<button class="chip" data-c="live">실황으로 ↺</button>` : ""}`;
+}
+
+/* ── 지도 ── */
+let V = null, OFF = null;               // 보기(칸 → 화면) · 칠한 그림
+function mapHtml() {
+  const M = { acc: "누적", h60: "60분", m15: "15분" };
+  return `<div class="map" id="map" style="height:${Math.round(innerHeight * S.mh / 100)}px"><canvas id="cv"></canvas>
+    <span class="ttl" id="m-ttl"></span>
+    <div class="zb"><button data-z="in" aria-label="확대">＋</button><button data-z="out" aria-label="축소">－</button><button data-z="fit" aria-label="전체">⤢</button></div>
+    <div class="lg" id="m-lg"></div>
+    <div class="tabs">${Object.entries(M).map(([k, t]) => `<button data-mm="${k}" class="${k === S.mode ? "on" : ""}">${t}</button>`).join("")}</div>
+    <div class="tip" id="m-tip" hidden></div><div class="msg" id="m-msg" hidden></div></div>`;
+}
+function stepsNow() {
+  if (S.mode !== "acc") return STEPS[S.mode];
+  let hi = 0;
+  const g = D.grid;
+  if (g) for (let i = 0; i < g.u.length; i++) { const v = g.u[i]; if (v !== 65535 && MSIG[i] && v > hi) hi = v; }
+  hi /= 10;
+  return LADDER.find(l => hi <= l[6] * 1.25) || LADDER[6];
+}
+function offscreen() {
+  const g = D.grid;
+  if (!g || g.grid !== "hr" || g.w !== HB.w || g.h !== HB.h) return null;
+  if (OFF) return OFF;
+  const st = stepsNow(), rgb = COLS.map(c => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]);
+  const th = st.map(x => x * 10 - 1e-6);
+  const c = document.createElement("canvas"); c.width = g.w; c.height = g.h;
+  const cx = c.getContext("2d"), id = cx.createImageData(g.w, g.h), px = id.data;
+  for (let r = 0; r < g.h; r++) for (let col = 0; col < g.w; col++) {
+    const i = r * g.w + col, v = g.u[i];
+    if (v === 65535 || v < th[0]) continue;
+    let k = 0; while (k + 1 < th.length && v >= th[k + 1]) k++;
+    const o = ((g.h - 1 - r) * g.w + col) * 4;
+    px[o] = rgb[k][0]; px[o + 1] = rgb[k][1]; px[o + 2] = rgb[k][2]; px[o + 3] = MSIG[i] ? 235 : 90;   // 바다는 옅게
+  }
+  cx.putImageData(id, 0, 0);
+  OFF = { c, st };
+  return OFF;
+}
+function buildGeo() {
+  // 시군 경계 — topojson 좌표 = 500m 격자 칸 번호(열, 행 남→북). 그림 칸 = (열 - i0 + .5, h - .5 - (행 - j0))
+  const fs = topojson.feature(TOPO, TOPO.objects.sigun).features;
+  const X = x => x - HB.i0 + 0.5, Y = y => HB.h - 0.5 - (y - HB.j0);
+  PATHS = new Path2D();
+  for (const f of fs) {
+    const polys = f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates;
+    for (const poly of polys) for (const ring of poly) ring.forEach(([x, y], i) => i ? PATHS.lineTo(X(x), Y(y)) : PATHS.moveTo(X(x), Y(y)));
+    const p = f.properties || {};
+    if (p.kind === "gn" && p.lx != null) LABELS.push({ n: p.sigun, x: X(p.lx), y: Y(p.ly) });
+  }
+}
+function fitView() {
+  const m = $("map"); if (!m) return;
+  const W = m.clientWidth, H = m.clientHeight;
+  // 경남 땅만 꽉 차게(부산 · 울산 둘레 칸은 조금 잘려도 된다)
+  const bx = [20, HB.w - 10], by = [20, HB.h - 30];
+  const s = Math.min(W / (bx[1] - bx[0]), (H - 30) / (by[1] - by[0]));
+  V = { s, s0: s, ox: (W - (bx[1] - bx[0]) * s) / 2 - bx[0] * s, oy: (H - 30 - (by[1] - by[0]) * s) / 2 - by[0] * s, W, H };
+}
+function drawMap() {
+  const cv = $("cv"), m = $("map");
+  if (!cv || !HB) return;
+  const dpr = devicePixelRatio || 1, W = m.clientWidth, H = m.clientHeight;
+  if (!V || V.W !== W || V.H !== H) fitView();
+  cv.width = W * dpr; cv.height = H * dpr;
+  const x = cv.getContext("2d");
+  x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  x.fillStyle = "#0a121b"; x.fillRect(0, 0, W, H);
+  x.setTransform(dpr * V.s, 0, 0, dpr * V.s, dpr * V.ox, dpr * V.oy);
+  const o = offscreen();
+  if (o) { x.imageSmoothingEnabled = false; x.drawImage(o.c, 0, 0); }
+  if (PATHS) { x.strokeStyle = "rgba(220,235,250,.55)"; x.lineWidth = 1.1 / V.s; x.stroke(PATHS); }
+  x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // 칸 값 — 칸이 22px 넘게 크면
+  const g = D.grid;
+  if (g && o && V.s >= 22) {
+    x.font = `${Math.min(13, V.s * 0.42)}px sans-serif`; x.textAlign = "center"; x.textBaseline = "middle";
+    const c0 = Math.max(0, Math.floor(-V.ox / V.s)), c1 = Math.min(g.w - 1, Math.ceil((W - V.ox) / V.s));
+    const r0 = Math.max(0, Math.floor(-V.oy / V.s)), r1 = Math.min(g.h - 1, Math.ceil((H - V.oy) / V.s));
+    for (let ry = r0; ry <= r1; ry++) for (let c = c0; c <= c1; c++) {
+      const v = g.u[(g.h - 1 - ry) * g.w + c];
+      if (v === 65535 || v < 1) continue;
+      x.fillStyle = "#fff"; x.strokeStyle = "#000a"; x.lineWidth = 2.5;
+      const t = (v / 10).toFixed(1), px = V.ox + (c + 0.5) * V.s, py = V.oy + (ry + 0.5) * V.s;
+      x.strokeText(t, px, py); x.fillText(t, px, py);
+    }
+  }
+  // 시군 이름
+  x.font = "600 11px sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
+  for (const l of LABELS) {
+    const px = V.ox + l.x * V.s, py = V.oy + l.y * V.s;
+    if (px < -20 || py < -10 || px > W + 20 || py > H + 10) continue;
+    x.lineWidth = 3; x.strokeStyle = "#0a121bcc"; x.strokeText(l.n, px, py); x.fillStyle = "#e3ecf6"; x.fillText(l.n, px, py);
+  }
+  // 제목 · 범례 · 알림
+  const M = { acc: P.past ? `${span()}시간 누적(60분 격자 합)` : `${P.H === "today" ? "오늘 0시부터" : `${span()}시간`} 누적`, h60: "60분 강수량", m15: "15분 강수량" };
+  const gt = g?.tm && /^\d{12}$/.test(g.tm) ? ` · ${hm(tmDate(g.tm))}` : "";
+  $("m-ttl").textContent = `격자 500m · ${M[S.mode]}${gt}${g?.miss ? ` · 빈 시각 ${g.miss}` : ""}`;
+  const st = o?.st || stepsNow();
+  $("m-lg").innerHTML = st.map((v, i) => `<i style="background:${COLS[i]}"></i>${v}`).join(" ") + " ㎜";
+  const msg = $("m-msg");
+  msg.hidden = !!o;
+  if (!o) msg.textContent = D.gridErr ? `지도를 못 받았습니다 — ${D.gridErr}` : g ? "이 격자 모양은 아직 그리지 않습니다" : "불러오는 중…";
+}
+function cellAt(px, py) {
+  const g = D.grid; if (!g || !V) return null;
+  const c = Math.floor((px - V.ox) / V.s), ry = Math.floor((py - V.oy) / V.s);
+  if (c < 0 || ry < 0 || c >= g.w || ry >= g.h) return null;
+  const i = (g.h - 1 - ry) * g.w + c;
+  return { v: g.u[i], sig: SIGID.get(MSIG[i]) };
+}
+function zoomAt(f, px, py) {
+  const s = Math.max(V.s0, Math.min(V.s0 * 40, V.s * f)), k = s / V.s;
+  V.ox = px - (px - V.ox) * k; V.oy = py - (py - V.oy) * k; V.s = s;
+  drawMap();
+}
+function bindMap() {
+  const m = $("map"); if (!m) return;
+  const pts = new Map(); let moved = 0, pinch = null, last = null;
+  m.onclick = e => {
+    const z = e.target.dataset.z, mm = e.target.dataset.mm;
+    if (mm) { S.mode = mm; save(); D.grid = null; OFF = null; m.querySelectorAll("[data-mm]").forEach(b => b.classList.toggle("on", b.dataset.mm === mm)); drawMap(); loadGrid().then(drawMap); return; }
+    if (z === "fit") { fitView(); drawMap(); }
+    else if (z) zoomAt(z === "in" ? 2 : 0.5, V.W / 2, V.H / 2);
+  };
+  m.addEventListener("wheel", e => { e.preventDefault(); const r = m.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+  m.addEventListener("pointerdown", e => {
+    if (e.target.closest("button")) return;
+    m.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); moved = 0;
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]) }; }
+    last = [e.clientX, e.clientY];
+  });
+  m.addEventListener("pointermove", e => {
+    if (!pts.has(e.pointerId)) return;
+    const r = m.getBoundingClientRect();
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 2 && pinch) {
+      const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      zoomAt(d / pinch.d, (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top); pinch.d = d; moved = 99; return;
+    }
+    if (pts.size === 1 && last) {
+      const dx = e.clientX - last[0], dy = e.clientY - last[1];
+      moved += Math.abs(dx) + Math.abs(dy); last = [e.clientX, e.clientY];
+      if (moved > 6) { V.ox += dx; V.oy += dy; drawMap(); $("m-tip").hidden = true; }
+    }
+  });
+  const up = e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (pts.size < 2) pinch = null;
+    if (!pts.size && moved <= 6 && e.type === "pointerup") {
+      const r = m.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, c = cellAt(px, py), tip = $("m-tip");
+      if (!c || c.v === 65535) { tip.hidden = true; return; }
+      tip.innerHTML = `${c.sig ? `<b>${esc(c.sig)}</b> ` : ""}${(c.v / 10).toFixed(1)}㎜`;
+      tip.style.left = px + "px"; tip.style.top = py + "px"; tip.hidden = false;
+    }
+  };
+  m.addEventListener("pointerup", up); m.addEventListener("pointercancel", up);
+}
+
+/* ── 칸: 시군 기간 누적 차트 ── */
+const live = r => r.bad < r.d.length;
+function sigRows() {
+  const r = D.rain; if (!r) return [];
+  const by = {};
+  for (const s of r.rows) (by[s.sigun] ||= []).push(s);
+  const FC = Object.fromEntries((D.fc?.sigun || []).map(s => [s.sigun, s]));
+  const fcSum = d => (d || []).slice(0, 6).reduce((a, v) => a + (+v || 0), 0);
+  let rows = ORDER().filter(s => by[s]).map((s, i) => {
+    const st = by[s].slice().sort((a, b) => (live(b) - live(a)) || (b.sum - a.sum))[0];
+    const lastv = st.d.length ? +st.d[st.d.length - 1] || 0 : 0;
+    const h1 = Math.min(st.sum || 0, !P.past && st.m60 != null ? +st.m60 : lastv);
+    return { n: s, i, st, sum: +st.sum || 0, h1, fc: P.past ? 0 : fcSum(FC[s]?.d), fcd: (FC[s]?.d || []).slice(0, 6) };
+  });
+  if (S.sort === "많은 순") rows = rows.sort((a, b) => b.sum - a.sum || a.i - b.i);
+  return rows;
+}
+function chartHtml() {
+  const r = D.rain;
+  if (!r) return `<div class="card"><h3>시군 기간 누적</h3><p class="err">${esc(D.rainErr || "불러오는 중…")}</p></div>`;
+  const rows = sigRows(), fcOn = S.fc && !P.past;
+  const mx = Math.max(1, ...rows.map(x => x.sum + (fcOn ? x.fc : 0)));
+  const tgl = (k, on, t) => `<button data-t="${k}" class="${on ? "on" : ""}">${t}</button>`;
+  return `<div class="card" id="p-chart"><h3>시군 기간 누적 <small>${esc(P.past ? `${md(P.from)} ${p2(P.from.getHours())}시 ~ ${md(P.to)} ${p2(P.to.getHours())}시` : `지난 ${span()}시간`)} · 다우지점(시군 최대)${fcOn ? " + 예측 6시간" : ""}</small></h3>
+  <div class="tg">${tgl("sort", S.sort === "관제순", "관제순")}${tgl("sortm", S.sort === "많은 순", "많은 순")}${P.past ? "" : tgl("fc", S.fc, "예측 보이기")}${tgl("h1", S.h1, "최근 1시간 빗금")}</div>
+  ${rows.map(x => {
+    const a = S.h1 ? x.sum - x.h1 : x.sum;
+    return `<div class="hb${D.open === x.n ? " op" : ""}" data-sg="${esc(x.n)}"><span>${esc(x.n)}</span><div class="bar">
+      <i style="width:${a / mx * 100}%;background:var(--acc)"></i>${S.h1 && x.h1 > 0 ? `<i class="hatch" style="width:${x.h1 / mx * 100}%;background-color:#5EC3EE"></i>` : ""}${fcOn && x.fc > 0 ? `<i class="hatch" style="width:${x.fc / mx * 100}%;background-color:#E67E22aa"></i>` : ""}</div>
+      <span class="v">${f1(x.sum)}${fcOn && x.fc >= 0.1 ? ` <small>+${f1(x.fc)}</small>` : ""}</span></div>${D.open === x.n ? detailHtml(x) : ""}`;
+  }).join("")}
+  <div class="lgd"><span><i style="background:var(--acc)"></i>실측</span>${S.h1 ? `<span><i class="hatch" style="background-color:#5EC3EE"></i>최근 1시간</span>` : ""}${fcOn ? `<span><i class="hatch" style="background-color:#E67E22aa"></i>예측 6시간</span>` : ""}<span>㎜ · 시군을 누르면 양상 · 다우지점</span></div>
+  ${r.missing ? `<p class="hint">빈 시각 ${r.missing}개</p>` : ""}</div>`;
+}
+function detailHtml(x) {
+  const all = D.rain.rows.filter(s => s.sigun === x.n).sort((a, b) => (live(b) - live(a)) || (b.sum - a.sum));
+  const cur = all.find(s => s.stn === D.stn) || x.st;
+  const d = cur.d.map(v => +v || 0), labels = D.rain.labels || [];
+  const cum = []; d.reduce((a, v, i) => (cum[i] = a + v), 0);
+  const fcOn = !P.past && S.fc, F = []; let f = cum.at(-1) || 0;
+  if (fcOn) for (const v of x.fcd) { f += +v || 0; F.push(f); }
+  const allv = [...cum, ...F], mx = Math.max(1, ...allv) * 1.12, W = 340, Hh = 120, n = allv.length;
+  const X = i => 10 + i * (W - 20) / Math.max(1, n - 1), Y = v => Hh - 14 - v / mx * (Hh - 30);
+  const bm = Math.max(0.1, ...d), bw = Math.max(1.5, (W - 20) / Math.max(1, n) * 0.6);
+  const path = (arr, k0) => arr.map((v, i) => `${i ? "L" : "M"}${X(i + k0).toFixed(1)},${Y(v).toFixed(1)}`).join("");
+  const nowI = cum.length - 1;
+  const tick = [0, Math.floor(nowI / 2), nowI].filter((v, i, a) => a.indexOf(v) === i);
+  const smx = Math.max(0.1, ...all.map(s => +s.sum || 0));
+  return `<div class="det"><div class="hint">${esc(cur.name)} — 누적 꺾은선(파랑)${fcOn ? " + 예측(주황 점선, 시군)" : ""} · 막대 = 1시간 강수</div>
+  <svg viewBox="0 0 ${W} ${Hh}"><line x1="10" x2="${W - 10}" y1="${Hh - 14}" y2="${Hh - 14}" stroke="#263445"/>
+   ${d.map((v, i) => v > 0 ? `<rect x="${(X(i) - bw / 2).toFixed(1)}" y="${(Hh - 14 - v / bm * 34).toFixed(1)}" width="${bw.toFixed(1)}" height="${(v / bm * 34).toFixed(1)}" fill="#3f8cff66"/>` : "").join("")}
+   <path d="${path(cum, 0)}" fill="none" stroke="#4da3ff" stroke-width="2"/>
+   ${F.length ? `<path d="${path([cum.at(-1) || 0, ...F], nowI)}" fill="none" stroke="#E67E22" stroke-width="2" stroke-dasharray="4 3"/><text x="${W - 10}" y="${Y(F.at(-1)) - 4}" font-size="9" fill="#E67E22" text-anchor="end">${f1(F.at(-1))}</text>` : ""}
+   <line x1="${X(nowI)}" x2="${X(nowI)}" y1="6" y2="${Hh - 14}" stroke="#8aa0b4" stroke-dasharray="2 2"/>
+   <text x="${X(nowI) - 3}" y="${Y(cum.at(-1) || 0) - 5}" font-size="9.5" fill="#9ad0ff" text-anchor="end">${f1(cum.at(-1))}</text>
+   ${tick.map(i => `<text x="${X(i)}" y="${Hh - 2}" font-size="9" fill="#8aa0b4" text-anchor="${i === 0 ? "start" : i === nowI ? "end" : "middle"}">${esc(labels[i] ?? "")}</text>`).join("")}</svg>
+  <div class="hint" style="margin:6px 0 3px">${esc(x.n)} 다우지점별 누적(㎜) · 누르면 그 지점 꺾은선</div>
+  ${all.map(s => `<div class="st${s.stn === cur.stn ? " on" : ""}" data-stn="${esc(s.stn)}"><span>${esc(s.name)}${s.org === "gn" ? "" : "<small class=hint> 기상청</small>"}</span><div class="bar"><i style="width:${(+s.sum || 0) / smx * 100}%"></i></div><span class="v">${live(s) ? f1(s.sum) : "—"}</span></div>`).join("")}</div>`;
+}
+
+/* ── 칸: 시군별 60분 · 15분 ── */
+function nowHtml(kind) {
+  const k60 = kind === "h60", j = D.now[kind], name = k60 ? "60분" : "15분";
+  if (!j) return `<div class="card" id="p-${kind}"><h3>시군별 ${name} 강수량</h3><p class="hint">불러오는 중…</p></div>`;
+  if (j.err) return `<div class="card" id="p-${kind}"><h3>시군별 ${name} 강수량</h3><p class="err">${esc(j.err)}</p></div>`;
+  const st = STEPS[kind], gn = new Set(ORDER());
+  const rows = (j.rows || []).filter(r => gn.has(r.sigun)).map(r => ({ n: r.sigun, v: +r.max || 0, tr: D.trend[kind]?.[r.sigun] })).sort((a, b) => b.v - a.v);
+  const mx = Math.max(k60 ? 5 : 2, ...rows.map(r => r.v));
+  const sp = tr => {
+    if (!tr) return "";
+    const v = tr.map(x => x == null ? null : +x), m = Math.max(0.5, ...v.filter(x => x != null));
+    const pts = v.map((x, i) => x == null ? null : `${(2 + i * 10).toFixed(0)},${(16 - x / m * 13).toFixed(1)}`).filter(Boolean);
+    return `<svg viewBox="0 0 64 18"><polyline points="${pts.join(" ")}" fill="none" stroke="#9ad0ff" stroke-width="1.4"/>${v.at(-1) != null ? `<circle cx="62" cy="${(16 - v.at(-1) / m * 13).toFixed(1)}" r="2" fill="#fff"/>` : ""}</svg>`;
+  };
+  const t = j.tm && /^\d{12}$/.test(j.tm) ? hm(tmDate(j.tm)) : "";
+  return `<div class="card" id="p-${kind}"><h3>시군별 ${name} 강수량 <small>${t} · 격자 시군 최대 · 많은 순 · 오른쪽 = 최근 ${k60 ? "6시간" : "1시간 30분"} 양상</small></h3>
+  ${rows.map(r => { const c = colOf(r.v, st) || "#2a3b4f"; return `<div class="sr"><span>${esc(r.n)}</span><div class="bar"><i style="width:${r.v / mx * 100}%;background:${c}"></i></div><span class="v">${f1(r.v)}</span>${sp(r.tr) || '<span class="hint">…</span>'}</div>`; }).join("")}
+  <div class="lgd"><span>㎜/${name}</span><span>지도 「${name}」 탭 = 같은 값의 격자</span></div></div>`;
+}
+function alertHtml() {
+  if (P.past) return "";
+  const a = D.alerts;
+  if (!a) return `<div class="card" id="p-alert"><h3>기상특보</h3><p class="hint">불러오는 중…</p></div>`;
+  if (a.err) return `<div class="card" id="p-alert"><h3>기상특보</h3><p class="err">${esc(a.err)}</p></div>`;
+  const gs = a.groups || [];
+  return `<div class="card" id="p-alert"><h3>기상특보 <small>${gs.length ? `${gs.length}건` : "없음"}</small></h3>
+  ${gs.map(g => `<div class="al"><b>${esc(g.name)}</b><span>${esc(((g.sea ? g.regions : g.siguns?.length ? g.siguns : g.regions) || []).join(" · ") || "—")}</span></div>`).join("") || '<p class="hint">경남에 내려진 특보가 없습니다</p>'}
+  ${(a.pending || []).length ? `<p class="hint">예비특보 ${a.pending.length}건</p>` : ""}</div>`;
+}
+const PART_HTML = { chart: chartHtml, h60: () => nowHtml("h60"), m15: () => nowHtml("m15"), alert: alertHtml };
+function paintPart(k) { const e = $("p-" + k); if (e && S.on[k]) e.outerHTML = PART_HTML[k](); }
+
+function paint() {
+  paintHead();
+  const sy = $("scroll").scrollTop;
+  $("body").innerHTML = mapHtml() + S.order.filter(k => S.on[k]).map(k => PART_HTML[k]()).join("");
+  V = null; bindMap(); drawMap();
+  $("scroll").scrollTop = sy;
+}
+
+/* 차트 누름 — 시군 펼침 · 지점 고르기 · 토글 */
+$("body").addEventListener("click", e => {
+  const t = e.target.closest("[data-t]");
+  if (t) {
+    const k = t.dataset.t;
+    if (k === "sort") S.sort = "관제순"; else if (k === "sortm") S.sort = "많은 순"; else S[k] = !S[k];
+    save(); return paintPart("chart");
+  }
+  const st = e.target.closest("[data-stn]");
+  if (st) { D.stn = st.dataset.stn; return paintPart("chart"); }
+  const sg = e.target.closest("[data-sg]");
+  if (sg) { D.open = D.open === sg.dataset.sg ? null : sg.dataset.sg; D.stn = null; paintPart("chart"); }
+});
+$("chips").addEventListener("click", e => {
+  const c = e.target.closest("[data-c]")?.dataset.c;
+  if (c === "period") periodSheet();
+  if (c === "live") { P.past = false; loadAll(); }
+});
+
+/* ── 시트 · 서랍 · 보고서 페이지 ── */
+const sheet = $("sheet"), dim = $("dim"), drawer = $("drawer");
+function openSheet(html) { sheet.innerHTML = `<button class="x" data-x>닫기 ✕</button>` + html; sheet.classList.add("on"); dim.classList.add("on"); }
+function closeAll() { sheet.classList.remove("on"); drawer.classList.remove("on"); dim.classList.remove("on"); }
+dim.onclick = closeAll;
+sheet.addEventListener("click", e => { if (e.target.closest("[data-x]")) closeAll(); });
+
+function periodSheet() {
+  const now = new Date(), to = P.to || new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours());
+  const from = P.from || new Date(+to - 12 * HOUR);
+  const loc = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:00`;
+  let past = P.past;
+  const draw = () => openSheet(`<h3>날짜 · 기간</h3>
+    <div class="seg"><button data-pm="0" class="${past ? "" : "on"}">실황</button><button data-pm="1" class="${past ? "on" : ""}">지난 때</button></div>
+    ${past ? `<div class="row2"><div><label>시작</label><input type="datetime-local" step="3600" id="pf" value="${loc(from)}"></div><div><label>끝</label><input type="datetime-local" step="3600" id="pt" value="${loc(to)}"></div></div>
+      <div class="seg" style="margin-top:8px">${[6, 12, 24, 48].map(h => `<button data-ph="${h}">끝에서 ${h}시간</button>`).join("")}</div>
+      <p class="hint">정시 단위 · 한 번에 192시간(8일)까지 · 지도 누적은 48시간까지(60분 격자 합, 사흘 안)</p>`
+      : `<label>기간</label><div class="seg">${[1, 3, 6, 12, 24, 48].map(h => `<button data-h="${h}" class="${P.H === h ? "on" : ""}">${h}시간</button>`).join("")}<button data-h="today" class="${P.H === "today" ? "on" : ""}">오늘 0시부터</button></div>`}
+    <button class="btn" id="p-ok">보기</button>`);
+  draw();
+  sheet.onclick = e => {
+    if (e.target.closest("[data-x]")) return closeAll();
+    const pm = e.target.closest("[data-pm]"); if (pm) { past = pm.dataset.pm === "1"; return draw(); }
+    const h = e.target.closest("[data-h]"); if (h) { sheet.querySelectorAll("[data-h]").forEach(b => b.classList.toggle("on", b === h)); sheet.dataset.h = h.dataset.h; return; }
+    const ph = e.target.closest("[data-ph]"); if (ph) { const t = new Date($("pt").value); $("pf").value = loc(new Date(+t - ph.dataset.ph * HOUR)); return; }
+    if (e.target.id === "p-ok") {
+      if (past) {
+        const f = new Date($("pf").value), t = new Date($("pt").value);
+        f.setMinutes(0, 0, 0); t.setMinutes(0, 0, 0);
+        const H = Math.round((t - f) / HOUR);
+        if (!(H >= 1)) return toast("끝이 시작보다 늦어야 합니다");
+        if (H > 192) return toast("한 번에 192시간(8일)까지입니다");
+        if (t > now) return toast("끝이 지금보다 늦습니다 — 실황을 고르세요");
+        Object.assign(P, { past: true, from: f, to: t });
+      } else {
+        const hv = sheet.dataset.h || P.H;
+        P.past = false; P.H = hv === "today" ? "today" : +hv;
+        S.H = P.H; save();
+      }
+      delete sheet.dataset.h; closeAll(); loadAll();
+    }
+  };
+}
+
+function setSheet() {
+  const draw = () => openSheet(`<h3>화면 구성</h3>
+    <label>지도 높이(화면의)</label><div class="seg">${[25, 32, 40, 50].map(v => `<button data-mh="${v}" class="${S.mh === v ? "on" : ""}">${v}%</button>`).join("")}</div>
+    <label>칸 순서 · 보이기</label>${S.order.map((k, i) => `<div class="ord"><input type="checkbox" data-on="${k}" ${S.on[k] ? "checked" : ""}><span>${PARTS[k]}</span><button data-up="${i}" ${i ? "" : "disabled"}>▲</button><button data-dn="${i}" ${i < S.order.length - 1 ? "" : "disabled"}>▼</button></div>`).join("")}
+    <p class="hint">이 휴대폰에만 저장됩니다.</p><button class="btn" data-x>닫기</button>`);
+  draw();
+  sheet.onclick = e => {
+    if (e.target.closest("[data-x]")) { closeAll(); return loadAll(); }
+    const t = e.target, d = t.dataset;
+    if (d.mh) S.mh = +d.mh;
+    else if (d.on) S.on[d.on] = t.checked;
+    else if (d.up) { const i = +d.up; [S.order[i - 1], S.order[i]] = [S.order[i], S.order[i - 1]]; }
+    else if (d.dn) { const i = +d.dn; [S.order[i + 1], S.order[i]] = [S.order[i], S.order[i + 1]]; }
+    else return;
+    save(); draw();
+  };
+}
+$("b-set").onclick = setSheet;
+$("b-menu").onclick = () => { drawer.classList.add("on"); dim.classList.add("on"); recentDraw(); };
+drawer.addEventListener("click", e => {
+  const g = e.target.closest("[data-go]")?.dataset.go, rid = e.target.closest("[data-rid]")?.dataset.rid;
+  if (rid) { closeAll(); openRepPage(); return repSheet(rid); }
+  if (!g) return;
+  closeAll();
+  if (g === "rep") openRepPage();
+  else if (g === "period") periodSheet();
+  else if (g === "set") setSheet();
+  else if (g === "reload") loadAll();
+  else if (g === "pc") location.href = "/?desktop=1";
+});
+// 왼쪽 끝에서 오른쪽으로 밀면 서랍, 서랍을 왼쪽으로 밀면 닫힘
+{
+  let sx = null;
+  $("edge").addEventListener("touchstart", e => { sx = e.touches[0].clientX; }, { passive: true });
+  $("edge").addEventListener("touchmove", e => { if (sx != null && e.touches[0].clientX - sx > 40) { sx = null; $("b-menu").onclick(); } }, { passive: true });
+  let dx = null;
+  drawer.addEventListener("touchstart", e => { dx = e.touches[0].clientX; }, { passive: true });
+  drawer.addEventListener("touchmove", e => { if (dx != null && dx - e.touches[0].clientX > 50) { dx = null; closeAll(); } }, { passive: true });
+}
+
+/* 보고서 페이지 — 찾기 · 즐겨찾기 · 묶음. 누르면 기준 일시 → 바로 만들기(한글 받기) 또는 보고서 앱 */
+const REP = { d: null, err: "" };
+const lsArr = k => { try { return JSON.parse(localStorage.getItem(k) || "[]"); } catch { return []; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+async function loadRep() {
+  try { REP.d = await getJson("/api/reports"); REP.err = ""; } catch (e) { REP.err = e.message; }
+  $("rep-n").textContent = REP.d ? `${REP.d.reports.length}종` : "";
+}
+function openRepPage() {
+  $("rpage").classList.add("on");
+  if (!REP.d) loadRep().then(repList); else repList();
+}
+$("r-back").onclick = () => $("rpage").classList.remove("on");
+$("r-q").oninput = repList;
+const repName = r => r.name || r.id;
+function repList() {
+  const el = $("r-list");
+  if (!REP.d) { el.innerHTML = `<p class="err">${esc(REP.err || "불러오는 중…")}</p>`; return; }
+  const q = $("r-q").value.trim(), fav = lsArr("gn-m-fav");
+  const list = REP.d.reports.filter(r => !q || repName(r).includes(q) || (r.desc || "").includes(q));
+  const groups = [...(REP.d.groups || [])];
+  for (const r of list) { const g = r.group || r.home || "기타"; if (!groups.includes(g)) groups.push(g); }
+  const card = r => `<div class="rcd" data-r="${esc(r.id)}">${esc(repName(r))}<small>${esc(r.group || r.home || "")}</small><button class="star${fav.includes(r.id) ? " on" : ""}" data-star="${esc(r.id)}" aria-label="즐겨찾기">★</button></div>`;
+  const favs = list.filter(r => fav.includes(r.id));
+  el.innerHTML = (favs.length ? `<div class="grp">★ 즐겨찾기</div><div class="rg">${favs.map(card).join("")}</div>` : "")
+    + groups.map(g => { const a = list.filter(r => (r.group || r.home || "기타") === g); return a.length ? `<div class="grp">${esc(g)}</div><div class="rg">${a.map(card).join("")}</div>` : ""; }).join("")
+    || `<p class="hint">「${esc(q)}」 보고서가 없습니다</p>`;
+}
+$("r-list").addEventListener("click", e => {
+  const s = e.target.closest("[data-star]");
+  if (s) { const id = s.dataset.star, f = lsArr("gn-m-fav"); lsSet("gn-m-fav", f.includes(id) ? f.filter(x => x !== id) : [...f, id]); return repList(); }
+  const c = e.target.closest("[data-r]"); if (c) repSheet(c.dataset.r);
+});
+function recentDraw() {
+  const rc = lsArr("gn-m-recent").slice(0, 3), by = new Map((REP.d?.reports || []).map(r => [r.id, r]));
+  $("rep-recent").innerHTML = rc.filter(id => by.has(id)).map(id => `<a class="rc" data-rid="${esc(id)}">최근 · ${esc(repName(by.get(id)))}</a>`).join("");
+}
+function repSheet(id) {
+  const r = REP.d?.reports.find(x => x.id === id); if (!r) return;
+  const hasTm = (r.opts || []).some(o => o.key === "tm"), now = new Date();
+  const quick = !r.compose && !r.brief && !r.broken;
+  openSheet(`<h3>${esc(repName(r))}</h3>${r.desc ? `<p class="hint">${esc(r.desc)}</p>` : ""}
+    ${hasTm ? `<div class="row2"><div><label>기준 날짜</label><input type="date" id="rt-d" value="${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}"></div><div><label>기준 시각</label><input type="time" id="rt-t" value="${hm(now)}"></div></div>` : ""}
+    ${quick ? `<button class="btn" id="r-run">바로 만들기 → 한글 파일 받기</button><p class="hint" id="r-st">옵션은 기본값으로 만듭니다(기준 일시만 고침). 옵션을 바꾸려면 아래 보고서 앱에서.</p>`
+      : `<p class="hint">${r.broken ? "지금 만들 수 없는 보고서입니다." : "작성 내용이 필요한 보고서라 보고서 앱에서 만듭니다."}</p>`}
+    <button class="btn sub" id="r-app">보고서 앱에서 열기(옵션 전부)</button>`);
+  lsSet("gn-m-recent", [id, ...lsArr("gn-m-recent").filter(x => x !== id)].slice(0, 5));
+  sheet.onclick = async e => {
+    if (e.target.closest("[data-x]")) return closeAll();
+    if (e.target.id === "r-app") { location.href = "/rep/ui/index.html"; return; }
+    if (e.target.id !== "r-run") return;
+    const b = e.target, stEl = $("r-st"), t0 = Date.now();
+    const opts = {};
+    if (hasTm) { const dv = $("rt-d").value.replaceAll("-", ""), tv = $("rt-t").value.replace(":", ""); if (dv && tv) opts.tm = dv + tv; }
+    b.disabled = true;
+    const tick = setInterval(() => { stEl.textContent = `만드는 중… ${Math.round((Date.now() - t0) / 1000)}초 (보통 1분 안팎)`; }, 1000);
+    try {
+      const res = await fetch("/api/reports/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, opts, tg: false, dl: true }) });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `오류 ${res.status}`);
+      const blob = await res.blob(), cd = res.headers.get("Content-Disposition") || "";
+      const m = /filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="?([^";]+)"?/i.exec(cd);
+      const name = m ? decodeURIComponent(m[1]) : `${id}.hwp`, a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      stEl.textContent = `받았습니다 — ${name}`;
+    } catch (err) { stEl.textContent = `만들지 못했습니다 — ${err.message}`; }
+    clearInterval(tick); b.disabled = false;
+  };
+}
+
+/* ── 시작 ── */
+async function boot() {
+  try {
+    [META, TOPO, GEO] = await Promise.all([getJson("/api/grid/meta"), getJson("/api/grid/geo/gyeongnam.topo.json"), getJson("/api/grid/geo/grids.json")]);
+    MSIG = new Uint8Array(await (await fetch("/api/grid/geo/mask_sigun.u8.gz")).arrayBuffer());
+  } catch (e) { $("body").innerHTML = `<div class="card"><p class="err">시작하지 못했습니다 — ${esc(e.message)}</p><p><a href="/login.html?next=%2Fm.html" style="color:var(--acc)">로그인</a></p></div>`; return; }
+  HB = GEO.hr.bbox;
+  for (const s of GEO.sigun) SIGID.set(s.id, s.name);
+  buildGeo();
+  paint();
+  loadAll();
+  loadRep();
+  // 실황이면 2분마다(화면이 보일 때만)
+  setInterval(() => { if (!P.past && !document.hidden && !sheet.classList.contains("on")) loadAll(); }, 120e3);
+  addEventListener("resize", () => { V = null; drawMap(); });
+}
+boot();
