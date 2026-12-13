@@ -31,7 +31,7 @@ const DEF = { order: ["chart", "h60", "m15", "alert"], on: { chart: true, h60: t
 let S = (() => { try { const s = JSON.parse(localStorage.getItem("gn-m") || "{}"); return { ...DEF, ...s, on: { ...DEF.on, ...(s.on || {}) } }; } catch { return { ...DEF }; } })();
 S.order = [...new Set([...(S.order || []).filter(k => PARTS[k]), ...DEF.order])];
 const save = () => { try { localStorage.setItem("gn-m", JSON.stringify(S)); } catch {} };
-try { localStorage.removeItem("gn-desktop"); } catch {}          // 모바일 주소로 왔다 = 모바일로 보겠다
+try { localStorage.removeItem("gn-desktop"); document.cookie = "gn_desktop=; path=/; max-age=0; SameSite=Lax"; } catch {}          // 모바일 주소로 왔다 = 모바일로 보겠다
 
 /* 기간 — 실황: 지난 H시간(정시 + 지금 칸). 지난 때: from ~ to(정시) */
 const P = { past: false, H: S.H, from: null, to: null };

@@ -5,7 +5,7 @@
    사례(?case=) · 점검 주소(?tm= 등 쿼리가 있는 주소)는 그대로 */
 (() => { try {
   const q = new URLSearchParams(location.search);
-  if (q.get("desktop") === "1") { localStorage.setItem("gn-desktop", "1"); return; }
+  if (q.get("desktop") === "1") { localStorage.setItem("gn-desktop", "1"); document.cookie = "gn_desktop=1; path=/; max-age=31536000; SameSite=Lax"; return; }
   if (location.search || localStorage.getItem("gn-desktop") === "1") return;
   if (matchMedia("(max-width: 760px) and (pointer: coarse)").matches) location.replace("/m.html");
 } catch {} })();

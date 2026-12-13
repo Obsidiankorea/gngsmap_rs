@@ -445,6 +445,17 @@ pub async fn map(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     req: Request,
 ) -> Response {
+    // 휴대폰이 쿼리 없이 지도 화면을 열면(즐겨찾기 · 탭 복원) 모바일 화면으로 — 판단은 첫 주소와 같다(pages::phone)
+    if req.method() == Method::GET
+        && req.uri().query().is_none_or(str::is_empty)
+        && crate::pages::phone(req.headers())
+    {
+        return (
+            axum::http::StatusCode::TEMPORARY_REDIRECT,
+            [(header::LOCATION, "/m.html")],
+        )
+            .into_response();
+    }
     let (method, path, headers) = parts(&req);
     if let Some(res) = try_map(&app, &method, &path, &headers).await {
         return res;
