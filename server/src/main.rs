@@ -251,7 +251,7 @@ async fn serve() -> anyhow::Result<()> {
     // 법령 · rhwp 감시 · 산사태정보시스템(GN_LAW · GN_RHWP · GN_SANSATAI) — 꺼져 있으면(기본) 아무것도 하지 않는다(watch.rs)
     watch::start(state.db.as_ref(), writes.is_some())?;
     // 기상청 대신 받기(GN_KMA_PASS=1) — 꺼져 있으면(기본) /api/kma/pass 는 파이썬 판으로(바깥 요청 0)
-    raw::pass::Pass::start(state.db.is_some())?;
+    raw::pass::Pass::start(state.db.as_ref().map(|d| d.state.as_path()))?;
     // AI 기준 근접 알림(GN_AIWATCH=1, 갈아타기 전용) — 꺼져 있으면(기본) 아무것도 하지 않는다(aiwatch.rs)
     aiwatch::start(&state, writes.is_some())?;
     // 운영 수집 고리(GN_COLLECT_ALL=1, 최종 갈아타기 전용) — 꺼져 있으면(기본) 아무것도 하지 않는다(runner.rs)

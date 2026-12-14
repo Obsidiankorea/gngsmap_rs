@@ -15,6 +15,7 @@
 //! 두 판을 같이 돌릴 때는 두 판의 `GN_API_KEY` 가 같아야 한다(다르면 Rust 가 넘기고 파이썬 판이 판단한다 — 답은 같다).
 
 pub mod euc;
+pub mod keep;
 pub mod pass;
 
 use std::net::SocketAddr;

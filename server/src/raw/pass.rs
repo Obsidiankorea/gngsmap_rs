@@ -83,6 +83,8 @@ pub struct Pass {
     /// 같은 키 동시 요청은 3개까지(파이썬 판 _pass_sem)
     sem: tokio::sync::Semaphore,
     cache: Mutex<Cache>,
+    /// 예보 · 특보 받아 두기(keep.rs) — 발표가 바뀔 때까지 · 3분, 스스로 다시 받는다
+    pub keep: super::keep::Keep,
 }
 
 impl Pass {
@@ -128,12 +130,13 @@ impl Pass {
             cli,
             sem: tokio::sync::Semaphore::new(3),
             cache: Mutex::new(Cache::default()),
+            keep: super::keep::Keep::new(None),
         })))
     }
 
     /// 켜졌으면 `SWITCH` 에 — main 이 뜰 때 한 번.
-    pub fn start(has_state: bool) -> anyhow::Result<()> {
-        let Some(p) = Self::new(|k| std::env::var(k).ok(), has_state)? else {
+    pub fn start(state: Option<&std::path::Path>) -> anyhow::Result<()> {
+        let Some(mut p) = Self::new(|k| std::env::var(k).ok(), state.is_some())? else {
             tracing::info!("기상청 대신 받기 스위치 꺼짐 — /api/kma/pass 는 파이썬 판으로 넘긴다");
             return Ok(());
         };
@@ -141,8 +144,43 @@ impl Pass {
             live = p.live,
             "기상청 대신 받기 스위치 켜짐(GN_KMA_PASS=1) — /api/kma/pass 를 Rust 가 이 키로 묻는다"
         );
+        if let Some(m) = Arc::get_mut(&mut p) {
+            m.keep = super::keep::Keep::new(state); // GN_STATE/kma_keep.sqlite — 다시 떠도 예보가 남는다
+        }
+        let w = p.clone();
+        tokio::spawn(async move { w.warm().await });
         let _ = SWITCH.set(p);
         Ok(())
+    }
+
+    /// 발표가 지난 예보(36시간 안에 물은 것) · 3분 지난 특보(1시간 안에 물은 것)를 스스로 다시 받아 둔다 — 1분마다
+    async fn warm(self: Arc<Self>) {
+        loop {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            let due = self.keep.due();
+            if due.is_empty() {
+                continue;
+            }
+            let (mut ok, mut bad) = (0, 0);
+            for (key, path, q) in due.into_iter().take(40) {
+                let url = format!("{}{path}?{}", self.base, query_of(&q, &self.key));
+                let res = match self.sem.acquire().await {
+                    Ok(_permit) => self.fetch(&path, &url).await,
+                    Err(_) => return,
+                };
+                match res {
+                    Ok((ctype, body)) if plain_ctype(&ctype) => {
+                        self.keep.put(key, &path, &q, ctype, body, false);
+                        ok += 1;
+                    }
+                    _ => {
+                        self.keep.later(&key);
+                        bad += 1;
+                    }
+                }
+            }
+            tracing::info!(ok, bad, "기상청 예보 · 특보 미리 받아 둠");
+        }
     }
 
     /// 키 — 날것과 URL 인코딩 꼴(quote · quote_plus) 모두. 파이썬 판은 날것만 가린다(인코딩 꼴이 다른 키면 그 판 오류 글에 남는다).
@@ -376,7 +414,12 @@ pub async fn handle(
         return ported::stamp(detail(StatusCode::BAD_REQUEST, "받아 주지 않는 경로"));
     }
     let key = raw_key(&path, &q);
-    let got = match p.cached(&key) {
+    let kept = super::keep::class(&path) != super::keep::Class::Other;
+    let got = match if kept {
+        p.keep.get(&key)
+    } else {
+        p.cached(&key)
+    } {
         Some(hit) => Ok(hit),
         None => {
             let at = Instant::now();
@@ -387,7 +430,12 @@ pub async fn handle(
             };
             match res {
                 Ok((ctype, body)) if plain_ctype(&ctype) => {
-                    p.remember(key, at, ctype.clone(), body.clone());
+                    if kept {
+                        p.keep
+                            .put(key, &path, &q, ctype.clone(), body.clone(), true);
+                    } else {
+                        p.remember(key, at, ctype.clone(), body.clone());
+                    }
                     Ok((ctype, body))
                 }
                 Ok(_) => {
