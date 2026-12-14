@@ -5,6 +5,9 @@
 //!   발표 직후 20분은 늦게 올라올 수 있어 3분만. 36시간 안에 물은 주소는 발표가 지나면 **스스로 다시 받아** 둔다.
 //!   `GN_STATE/kma_keep.sqlite` 에 써서 다시 떠도 남는다.
 //! - **특보**(`wrn_*`): 3분 — 1시간 안에 물은 주소는 3분마다 스스로 다시 받아, 보고서는 늘 받아 둔 것(바뀌면 3분 안에 들어온다).
+//!   **지난 시각을 물은 특보**(`tm` · `tmfc2` 가 15분 넘게 지난 때 — 일일상황보고 06시 특보 등)는 답이 다시 바뀌지 않으니
+//!   30일 동안 같은 답으로 두고 파일에도 쓴다 — 쌓아 두고 다시 꺼내 쓴다(사용자 2026-12-14 "특보정보는 캐쉬로 축적").
+//!   새로 모으지는 않는다 — 보고서가 물은 것만(REPORT-DATA.md 계약).
 //! - 그 밖: 지금처럼 1분(pass.rs TTL).
 
 use std::{
@@ -44,6 +47,10 @@ const LAG_MIN: i64 = 12;
 /// 발표 직후 이만큼은 짧게(늦게 올라올 수 있다)
 const FRESH_MIN: i64 = 20;
 pub const ALERT_HOLD: Duration = Duration::from_secs(180);
+/// 지난 시각 특보 — 답이 바뀌지 않는다
+pub const PAST_HOLD: Duration = Duration::from_secs(30 * 86400);
+/// 이만큼 지난 시각이면 '지난 특보'(그 사이 늦게 올라온 특보가 있을 수 있어 조금 둔다)
+const PAST_AFTER: Duration = Duration::from_secs(15 * 60);
 /// 스스로 다시 받는 것 — 예보는 36시간, 특보는 1시간 안에 물은 주소만
 pub const WARM_FORECAST: Duration = Duration::from_secs(36 * 3600);
 pub const WARM_ALERT: Duration = Duration::from_secs(3600);
@@ -94,6 +101,32 @@ pub fn forecast_until(now: SystemTime) -> SystemTime {
     at(next)
 }
 
+/// 특보를 지난 시각으로 물었나 — `tm`(현황) · `tmfc2`(이력 끝)이 `PAST_AFTER` 넘게 지난 YYYYMMDDHH[MM]
+pub fn past_alert(path: &str, q: &[(String, String)], now: SystemTime) -> bool {
+    if class(path) != Class::Alert {
+        return false;
+    }
+    let Some(v) = q
+        .iter()
+        .find(|(k, _)| k == "tm" || k == "tmfc2")
+        .map(|(_, v)| v.as_str())
+    else {
+        return false;
+    };
+    let v = match v.len() {
+        10 => format!("{v}00"),
+        12 => v.to_owned(),
+        _ => return false,
+    };
+    let Ok(t) = chrono::NaiveDateTime::parse_from_str(&v, "%Y%m%d%H%M") else {
+        return false;
+    };
+    let Some(t) = kst().from_local_datetime(&t).single() else {
+        return false;
+    };
+    secs(now) - t.timestamp() > PAST_AFTER.as_secs() as i64
+}
+
 /// 다시 받을 것 (열쇠, 경로, 인자)
 pub type Due = (String, String, Vec<(String, String)>);
 
@@ -113,7 +146,7 @@ pub struct Keep {
 }
 
 impl Keep {
-    /// `state` 가 있으면 그 폴더 kma_keep.sqlite 에서 읽어 둔다(예보만 쓴다)
+    /// `state` 가 있으면 그 폴더 kma_keep.sqlite 에서 읽어 둔다(예보 · 지난 시각 특보만 쓴다)
     pub fn new(state: Option<&Path>) -> Self {
         let file = state.map(|s| s.join("kma_keep.sqlite"));
         let k = Keep {
@@ -138,8 +171,13 @@ impl Keep {
 
     fn load(&self) -> rusqlite::Result<()> {
         let Some(c) = self.con()? else { return Ok(()) };
-        let old = secs(SystemTime::now()) - WARM_FORECAST.as_secs() as i64;
-        c.execute("DELETE FROM keep WHERE asked < ?1", [old])?;
+        let now = secs(SystemTime::now());
+        let old = now - WARM_FORECAST.as_secs() as i64;
+        // 오래 안 물었고 기한도 지난 것만 지운다 — 지난 시각 특보는 30일 기한까지 남는다
+        c.execute(
+            "DELETE FROM keep WHERE asked < ?1 AND until < ?2",
+            [old, now],
+        )?;
         let mut st = c.prepare("SELECT key, path, q, ctype, body, until, asked FROM keep")?;
         let rows = st.query_map([], |r| {
             Ok((
@@ -155,6 +193,7 @@ impl Keep {
         let mut m = self.map.lock().unwrap_or_else(|e| e.into_inner());
         for (key, path, q, ctype, body, until, asked) in rows.flatten() {
             let q: Vec<(String, String)> = serde_json::from_str(&q).unwrap_or_default();
+            let class = class(&path);
             m.insert(
                 key,
                 Item {
@@ -164,11 +203,14 @@ impl Keep {
                     body,
                     until: at(until),
                     asked: at(asked),
-                    class: Class::Forecast,
+                    class,
                 },
             );
         }
-        tracing::info!("예보 받아 둔 것 {}개를 읽음(kma_keep.sqlite)", m.len());
+        tracing::info!(
+            "예보 · 지난 특보 받아 둔 것 {}개를 읽음(kma_keep.sqlite)",
+            m.len()
+        );
         Ok(())
     }
 
@@ -194,8 +236,10 @@ impl Keep {
             return;
         }
         let now = SystemTime::now();
+        let past = past_alert(path, q, now);
         let until = match class {
             Class::Forecast => forecast_until(now),
+            _ if past => now + PAST_HOLD,
             _ => now + ALERT_HOLD,
         };
         let Ok(mut m) = self.map.lock() else { return };
@@ -211,7 +255,7 @@ impl Keep {
                 m.remove(&k);
             }
         }
-        if class == Class::Forecast
+        if (class == Class::Forecast || past)
             && let Ok(Some(c)) = self.con()
         {
             let _ = c.execute(
@@ -349,9 +393,50 @@ mod tests {
         assert!(k.get("b").is_some() && k.get("c").is_none());
         let k2 = Keep::new(Some(&dir));
         assert_eq!(k2.get("a").unwrap().1, b"x", "예보는 다시 떠도 남는다");
-        assert!(k2.get("b").is_none(), "특보는 파일에 쓰지 않는다");
+        assert!(k2.get("b").is_none(), "지금 특보는 파일에 쓰지 않는다");
         k2.later("a");
         assert!(k2.due().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn 지난_시각_특보는_쌓아_둔다() {
+        let now = kst_at(2026, 12, 14, 7, 0);
+        let q = |k: &str, v: &str| vec![(k.to_string(), v.to_string())];
+        let w = "/api/typ01/url/wrn_now_data.php";
+        assert!(past_alert(w, &q("tm", "202612140600"), now));
+        assert!(past_alert(w, &q("tm", "2026121406"), now));
+        assert!(
+            !past_alert(w, &q("tm", "202612140650"), now),
+            "10분 전은 아직"
+        );
+        assert!(!past_alert(w, &q("tm", ""), now), "지금 현황");
+        assert!(past_alert(
+            "/api/typ01/url/wrn_met_data.php",
+            &q("tmfc2", "202612131800"),
+            now
+        ));
+        assert!(!past_alert(
+            "/api/typ01/url/fct_afs_dl.php",
+            &q("tm", "202612140600"),
+            now
+        ));
+
+        let dir = std::env::temp_dir().join(format!("keepw{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let k = Keep::new(Some(&dir));
+        k.put(
+            "p".into(),
+            w,
+            &q("tm", "202001010600"),
+            "text/plain".into(),
+            b"old".to_vec(),
+            true,
+        );
+        let k2 = Keep::new(Some(&dir));
+        assert_eq!(k2.get("p").unwrap().1, b"old", "다시 떠도 남는다");
+        assert_eq!(k2.map.lock().unwrap()["p"].class, Class::Alert);
+        assert!(k2.due().is_empty(), "다시 받지 않는다");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
