@@ -26,7 +26,7 @@ const toLogin = () => location.replace("/login.html?next=" + encodeURIComponent(
 function toast(t, ms = 2600) { const e = $("toast"); e.textContent = t; e.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => { e.style.display = "none"; }, ms); }
 
 /* ── 설정(이 휴대폰에만) ── */
-const PARTS = { chart: "시군 기간 누적 차트", now: "시군별 60분 · 15분 강수량", alert: "기상특보" };
+const PARTS = { chart: "시군 기간 누적 · 오늘/내일 올 비(옆으로 밀기)", now: "시군별 60분 · 15분 강수량", alert: "기상특보" };
 const DEF = { order: ["chart", "now", "alert"], on: { chart: true, now: true, alert: true }, mh: 32, sort: "관제순", fc: true, h1: true, mode: "h60", H: 12 };
 let S = (() => { try { const s = JSON.parse(localStorage.getItem("gn-m") || "{}"); return { ...DEF, ...s, on: { ...DEF.on, ...(s.on || {}) } }; } catch { return { ...DEF }; } })();
 // 예전 설정(60분 · 15분 칸이 따로) — 처음 나온 자리를 합친 칸으로, 둘 중 하나라도 켜져 있었으면 켠다
@@ -57,7 +57,7 @@ const colOf = (v, st) => { let k = -1; for (let i = 0; i < st.length; i++) if (v
 
 /* ── 자료 ── */
 // ?sig=창원 — 그 시군을 펼친 채로 연다(링크로 보내기)
-const D = { rain: null, rainErr: "", fc: null, grid: null, gridErr: "", now: {}, trend: {}, alerts: null, open: new URLSearchParams(location.search).get("sig"), stn: null, tm: null };
+const D = { day: {}, swp: 0, rain: null, rainErr: "", fc: null, grid: null, gridErr: "", now: {}, trend: {}, alerts: null, open: new URLSearchParams(location.search).get("sig"), stn: null, tm: null };
 
 async function loadRain() {
   const H = span(), q = P.past ? `hours=${H}&end=${ymdh(P.to)}` : `hours=${H}`;
@@ -130,12 +130,15 @@ async function loadTrend(kind, tm) {
   paintPart("now");
 }
 async function loadAlerts() { try { D.alerts = (await getJson("/api/alerts")).data || {}; } catch (e) { D.alerts = { err: e.message }; } }
+// 오늘 더 올 비 · 내일 올 비 — PC 대시보드 위 카드와 같은 /api/grid/emdday(단기 5km, 읍면동마다 그날 합 + 매시 값)
+async function loadDay(k) { try { D.day[k] = await getJson(`/api/grid/emdday?layer=${k}`); } catch (e) { D.day[k] = { err: e.message }; } }
 
 async function loadAll() {
   $("tm").textContent = "불러오는 중…";
   const jobs = [loadRain(), loadGrid()];
   if (S.on.now) jobs.push(loadNow("h60"), loadNow("m15"));
   if (S.on.alert && !P.past) jobs.push(loadAlerts());
+  if (S.on.chart && !P.past) jobs.push(loadDay("shrt_today"), loadDay("shrt_tomorrow"));
   await Promise.all(jobs);
   D.tm = new Date();
   paint();
@@ -470,7 +473,56 @@ function alertHtml() {
   ${gs.map(g => `<div class="al"><b>${esc(g.name)}</b><span>${esc(((g.sea ? g.regions : g.siguns?.length ? g.siguns : g.regions) || []).join(" · ") || "—")}</span></div>`).join("") || '<p class="hint">경남에 내려진 특보가 없습니다</p>'}
   ${(a.pending || []).length ? `<p class="hint">예비특보 ${a.pending.length}건</p>` : ""}</div>`;
 }
-const PART_HTML = { chart: chartHtml, now: nowHtml, alert: alertHtml };
+/* ── 칸: 누적 · 오늘 더 올 비 · 내일 올 비 — 옆으로 쌓아 두고 좌우로 밀어 넘긴다(PC 대시보드 위 카드처럼) ── */
+const DAYS = { shrt_today: "오늘 더 올 비", shrt_tomorrow: "내일 올 비" };
+function dayHtml(k) {
+  const j = D.day[k], T = DAYS[k], H = `<div class="card" id="p-${k}"><h3>${T}`;
+  if (!j) return `${H}</h3><p class="hint">불러오는 중…</p></div>`;
+  if (j.err) return `${H}</h3><p class="err">${esc(j.err)}</p></div>`;
+  // 시군마다 합이 가장 큰 읍면동(지도 라벨과 같은 값) — 많은 순
+  const best = {};
+  for (const r of j.rows || []) if (!best[r.sig] || (r.sum ?? 0) > (best[r.sig].sum ?? 0)) best[r.sig] = r;
+  const rows = ORDER().filter(s => best[s]).map(s => best[s]).sort((a, b) => (b.sum ?? 0) - (a.sum ?? 0));
+  const mx = Math.max(1, ...rows.map(r => r.sum ?? 0));
+  const t0 = j.times?.[0], dd = j.day ? `${+j.day.slice(4, 6)}.${+j.day.slice(6, 8)}.` : "";
+  const span = t0 ? `${dd} ${p2(+t0.slice(8, 10) - 1)}~24시 합` : dd;
+  const bt = j.test ? "합성" : j.tmfc ? `${+j.tmfc.slice(8, 10)}시 발표` : "";
+  const sp = h => {
+    const v = (h || []).map(x => +x || 0); if (!v.length) return "";
+    const m = Math.max(0.5, ...v), w = 56, k2 = (w - 4) / Math.max(1, v.length - 1);
+    const pts = v.map((x, i) => `${(2 + i * k2).toFixed(1)},${(16 - x / m * 13).toFixed(1)}`).join(" ");
+    return `<svg viewBox="0 0 ${w} 18"><polygon points="2,17 ${pts} ${w - 2},17" fill="#5EC3EE22"/><polyline points="${pts}" fill="none" stroke="#5EC3EE" stroke-width="1.3" stroke-dasharray="3 2"/></svg>`;
+  };
+  return `${H} <small>${esc(span)}${bt ? ` · ${esc(bt)}` : ""} · 시군 최대 읍면동</small></h3>
+  ${rows.length ? rows.map((r, i) => `<div class="dr"><span><small>${esc(r.sig)}</small> ${esc(r.name)}</span><div class="bar"><i class="fb" style="width:${Math.max(2, (r.sum ?? 0) / mx * 100)}%;--sw:${(i % 6) * 420}ms"></i><b>~${Math.round(r.sum ?? 0)}</b></div>${sp(r.h)}</div>`).join("")
+    : `<p class="hint">예보된 비가 없습니다</p>`}
+  <div class="lgd"><span><i class="fb"></i>그날 예보 합(단기 매시 합 · 읍면동 최대, ㎜)</span><span>선 = 매시 값</span><span>이미 내린 비가 아니라 예보</span></div></div>`;
+}
+const SWP = () => P.past ? ["chart"] : ["chart", "shrt_today", "shrt_tomorrow"];
+const SWT = { chart: "기간 누적", shrt_today: "오늘 더 올 비", shrt_tomorrow: "내일 올 비" };
+function stackHtml() {
+  const ks = SWP();
+  if (ks.length < 2) return chartHtml();
+  return `<div class="swt" id="swt">${ks.map((k, i) => `<button data-swp="${i}" class="${i === D.swp ? "on" : ""}">${SWT[k]}</button>`).join("")}</div>
+  <div class="swp" id="p-swp">${ks.map(k => `<div class="pg">${k === "chart" ? chartHtml() : dayHtml(k)}</div>`).join("")}</div>`;
+}
+// 밀어 넘긴 자리 — 탭 표시 · 높이는 보는 장에 맞춘다(짧은 장 밑이 비지 않게) · 다시 그려도 그 장에 머문다
+function bindSwp() {
+  const sw = $("p-swp"); if (!sw) return;
+  const pgs = [...sw.querySelectorAll(".pg")], pw = () => (pgs[0]?.offsetWidth || sw.clientWidth) + 8;
+  const fit = () => { const p = pgs[D.swp]; if (p) sw.style.height = p.offsetHeight + "px"; };
+  D.swp = Math.min(D.swp, pgs.length - 1);
+  sw.scrollLeft = D.swp * pw(); fit();
+  sw.addEventListener("scroll", () => {
+    const i = Math.round(sw.scrollLeft / pw());
+    if (i === D.swp) return;
+    D.swp = i; fit();
+    document.querySelectorAll("#swt [data-swp]").forEach(b => b.classList.toggle("on", +b.dataset.swp === i));
+  }, { passive: true });
+  // 안에서 다시 그리면(시군 펼침 · 정렬) 높이도 다시
+  const ro = new ResizeObserver(fit); pgs.forEach(p => ro.observe(p));
+}
+const PART_HTML = { chart: stackHtml, now: nowHtml, alert: alertHtml };
 function paintPart(k) { const e = $("p-" + k); if (e && S.on[k]) e.outerHTML = PART_HTML[k](); }
 
 function paint() {
@@ -482,11 +534,14 @@ function paint() {
   const m = $("map");
   if (keep && m && keep.W === m.clientWidth && keep.H === m.clientHeight) V = keep;
   drawMap();
+  bindSwp();
   $("scroll").scrollTop = sy;
 }
 
 /* 차트 누름 — 시군 펼침 · 지점 고르기 · 토글 */
 $("body").addEventListener("click", e => {
+  const sb = e.target.closest("[data-swp]"), sw = $("p-swp");
+  if (sb && sw) { const p = sw.querySelector(".pg"); return sw.scrollTo({ left: +sb.dataset.swp * (p.offsetWidth + 8), behavior: "smooth" }); }
   const t = e.target.closest("[data-t]");
   if (t) {
     const k = t.dataset.t;

@@ -58,6 +58,21 @@ button{font:inherit;color:inherit}
 .det .fcsw{transform-box:fill-box;transform:translateX(-100%);animation:fb-sw 3.6s ease-in-out infinite}   /* 그래프 예측 면에도 같은 빛 */
 @media (prefers-reduced-motion:reduce){.fb::after,.det .fcsw{animation:none}}
 .lgd i.fb{display:inline-block;width:14px;height:9px}
+/* 누적 · 오늘 더 올 비 · 내일 올 비 — 옆으로 쌓은 카드(다음 장 끝이 살짝 보인다), 좌우로 밀어 넘긴다 */
+.swt{display:flex;gap:4px;margin:10px 0 0;overflow-x:auto;scrollbar-width:none}.swt::-webkit-scrollbar{display:none}
+.swt button{flex:none;border:1px solid var(--line);background:#101a25;border-radius:12px;padding:4px 10px;font-size:12px;color:var(--sub);cursor:pointer}
+.swt button.on{border-color:var(--acc);background:#18374f;color:#fff}
+.swp{display:flex;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:none;margin:6px -10px 0;padding:0 10px;scroll-padding:0 10px;align-items:flex-start}
+.swp::-webkit-scrollbar{display:none}
+.swp .pg{flex:0 0 calc(100% - 22px);min-width:0;scroll-snap-align:start}.swp .pg:last-child{margin-right:12px}
+.swp .pg>.card{margin-top:0}
+/* 오늘 더 올 비 · 내일 올 비 한 줄 — 시군 · 읍면동 | 점선 막대 ~합 | 매시 선 */
+.dr{display:grid;grid-template-columns:86px minmax(0,1fr) 56px;gap:6px;align-items:center;font-size:13px;margin:4px 0}
+.dr>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}.dr>span small{font-weight:400;color:var(--sub);font-size:11px}
+.dr .bar{display:flex;align-items:center;gap:4px;height:16px}
+.dr .bar i{display:block;height:16px;flex:none;max-width:calc(100% - 34px)}
+.dr .bar b{font-weight:500;font-size:12px;color:#9ad0ff;font-variant-numeric:tabular-nums}
+.dr svg{width:56px;height:18px;display:block}
 .det{background:#0f1924;border:1px solid var(--line);border-radius:10px;padding:8px;margin:3px 0 8px}
 .det svg{width:100%;height:130px;display:block}
 .st{display:grid;grid-template-columns:76px 1fr 42px;gap:6px;align-items:center;font-size:11.5px;margin:2px 0;cursor:pointer;padding:1px 2px;border-radius:5px}
