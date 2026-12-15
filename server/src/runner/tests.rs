@@ -224,6 +224,54 @@ fn refuses_when_someone_else_collected_recently() {
     );
 }
 
+/// 12-16 03:58 — 옛 서버가 산사태(sansatai, 이 고리 밖 watch 스케줄러) 줄을 쓴 직후 배포로 꺼졌다. 상태 파일은 그 전 30초 칸 시각.
+/// 새 서버는 그 줄을 남의 수집으로 보면 안 된다. 이 고리 몫(rain · minute · nuri …)은 그대로 막는다.
+#[test]
+fn foreign_recent_counts_only_this_loops_kinds() {
+    let con = Connection::open_in_memory().unwrap();
+    con.execute(
+        "CREATE TABLE collect_log (kind TEXT PRIMARY KEY, ok_at TEXT, tried_at TEXT, ok INTEGER NOT NULL DEFAULT 0, detail TEXT)",
+        [],
+    )
+    .unwrap();
+    let t = |s: &str| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").unwrap();
+    let now = t("2026-12-16 03:58:29");
+    let own = Some(t("2026-12-16 03:57:46"));
+    let put = |kind: &str, at: &str| {
+        con.execute(
+            "INSERT OR REPLACE INTO collect_log VALUES(?1, ?2, ?2, 1, '')",
+            [kind, at],
+        )
+        .unwrap();
+    };
+    put("minute", "2026-12-16 03:57");
+    put("sansatai", "2026-12-16 03:58");
+    put("bangjae", "2026-12-16 03:58");
+    assert_eq!(
+        foreign_recent(&con, now, own).unwrap(),
+        None,
+        "산사태 · 방재 줄은 이 고리 몫이 아니다 — 이 고리 몫의 마지막(03:57)은 상태 파일이 덮는다"
+    );
+    assert!(
+        foreign_recent(&con, now, None).unwrap().is_some(),
+        "상태 파일이 없으면 03:57 minute 도 남의 것"
+    );
+    for kind in ["rain", "minute", "nuri"] {
+        put(kind, "2026-12-16 03:58");
+        assert!(
+            foreign_recent(&con, now, own).unwrap().is_some(),
+            "{kind} 03:58 은 상태 파일(03:57)보다 새 남의 기록 — 파이썬 판 · 다른 수집기는 그대로 막는다"
+        );
+        put(kind, "2026-12-16 03:50");
+    }
+    put("rain", "2026-12-16 03:58");
+    assert_eq!(
+        foreign_recent(&con, now, Some(t("2026-12-16 03:58:01"))).unwrap(),
+        None,
+        "기록 전에 상태 파일을 먼저 쓴 이 고리의 03:58 기록"
+    );
+}
+
 #[test]
 fn refresh_query_and_kind_names() {
     for (q, ok) in [

@@ -198,15 +198,25 @@ pub fn python_scheduler(state: &Path, now: f64) -> Option<String> {
     }
 }
 
-/// 켤 때 — 최근 `QUIET_MIN` 분 안에 collect_log 가 바뀌었는데 이 고리의 상태 파일이 그보다 오래됐으면 남(옛 파이썬 판 —
-/// runtime.json 을 쓰지 않는 판, 또는 다른 수집기)이 쓰는 중으로 본다.
+/// 켤 때 — 최근 `QUIET_MIN` 분 안에 collect_log 의 **이 고리 몫**(`KINDS` · `nuri`) 줄이 바뀌었는데 이 고리의 상태 파일이
+/// 그보다 오래됐으면 남(옛 파이썬 판 — runtime.json 을 쓰지 않는 판, 또는 다른 수집기)이 쓰는 중으로 본다.
+///
+/// 이 고리 밖에서 쓰이는 줄(sansatai — 같은 서버의 watch 스케줄러, bangjae — 파이썬 판에만)은 보지 않는다. 그 줄은 이 고리의
+/// 상태 파일을 갱신하지 않아서, 옛 서버가 그 줄을 쓴 직후 배포로 꺼지면 새 서버가 남의 기록으로 보고 뜨지 않았다(12-16 03:58,
+/// 옛 서버의 10분마다 산사태 수집). 파이썬 판 · 다른 수집기는 rain · minute 같은 이 고리 몫을 늘 쓰므로 그대로 막힌다.
 pub fn foreign_recent(
     con: &Connection,
     now: NaiveDateTime,
     own_last: Option<NaiveDateTime>,
 ) -> rusqlite::Result<Option<String>> {
+    let own: Vec<&str> = KINDS.iter().copied().chain([nuri::KIND]).collect();
+    let marks = vec!["?"; own.len()].join(",");
     let last: Option<String> = con
-        .query_row("SELECT MAX(tried_at) FROM collect_log", [], |r| r.get(0))
+        .query_row(
+            &format!("SELECT MAX(tried_at) FROM collect_log WHERE kind IN ({marks})"),
+            rusqlite::params_from_iter(&own),
+            |r| r.get(0),
+        )
         .optional()?
         .flatten();
     let Some(last) = last else { return Ok(None) };
@@ -470,6 +480,9 @@ impl Core {
             st: &self.st,
             now: Local::now().naive_local(),
         };
+        // collect_log 를 쓰기 전에 상태 파일 시각부터 — 쓴 뒤 상태 파일을 고치기 전에 꺼져도(배포 docker rm -f)
+        // 새 서버가 그 기록(tried_at = cx.now 의 분)을 이 고리 것으로 알아본다
+        self.write_status();
         let res = dispatch(kind, &cx).await;
         self.note(kind, res)
     }
@@ -479,7 +492,9 @@ impl Core {
         let Some(n) = &self.nuri else {
             return Ok(());
         };
-        let res = nuri::collect(n, &self.st, Local::now().naive_local()).await;
+        let now = Local::now().naive_local();
+        self.write_status(); // run_one 과 같은 까닭 — 기록보다 먼저
+        let res = nuri::collect(n, &self.st, now).await;
         self.note(nuri::KIND, res)
     }
 
@@ -489,6 +504,8 @@ impl Core {
             Ok(()) => Ok(()),
             Err(e) => {
                 tracing::warn!(kind, error = %e, "수집 실패");
+                // 실패 기록은 그때의 분으로 쓰인다 — 그보다 먼저 상태 파일 시각을
+                self.write_status();
                 record_failure(&self.st, kind, e);
                 Err(e.to_string())
             }
