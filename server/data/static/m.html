@@ -14,27 +14,34 @@
 html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:14px/1.4 -apple-system,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;overscroll-behavior:none}
 button{font:inherit;color:inherit}
 #app{position:fixed;inset:0;display:flex;flex-direction:column;overflow:hidden}
-.top{display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 8px) 12px 6px;background:var(--bg);z-index:3}
-.top .ic{background:none;border:0;font-size:21px;padding:2px 6px;cursor:pointer}
-.top b{font-size:16px}.top .tm{margin-left:auto;font-size:12px;color:var(--sub);text-align:right}
-.chips{display:flex;gap:6px;padding:0 12px 8px;overflow-x:auto;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
-.chip{flex:none;border:1px solid var(--line);background:var(--card);border-radius:16px;padding:5px 11px;font-size:12.5px;cursor:pointer;white-space:nowrap}
-.chip.on{border-color:var(--acc);color:#fff;background:#18374f}.chip.past{border-color:var(--fc);background:#3a2814}
-#scroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 10px calc(env(safe-area-inset-bottom) + 24px)}
+/* 머리줄 · 칩 — 지도 위 오른쪽에 떠 있다(경남은 서쪽이 튀어나와 오른쪽이 덜 가린다). 내려서 지도가 지나가면 띠로 바뀐다 */
+.top{position:absolute;top:0;right:16px;left:auto;z-index:5;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:5px;max-width:calc(100% - 32px);
+  padding:calc(env(safe-area-inset-top) + 16px) 0 0;pointer-events:none}
+.top>*{pointer-events:auto}
+.top b{display:none;font-size:16px;margin-right:auto}
+.top .ic{width:34px;height:34px;display:grid;place-items:center;border-radius:10px;border:1px solid var(--line);background:#0a121bcc;font-size:17px;padding:0;cursor:pointer}
+.top .tm{flex-basis:100%;text-align:right;font-size:11px;color:var(--sub);text-shadow:0 1px 2px #000,0 0 6px #0a121b;pointer-events:none}
+.chips{display:flex;gap:5px}
+.chip{flex:none;border:1px solid var(--line);background:#15212Ecc;border-radius:16px;padding:6px 11px;font-size:12.5px;cursor:pointer;white-space:nowrap}
+.chip.on{border-color:var(--acc);color:#fff;background:#18374fdd}.chip.past{border-color:var(--fc);background:#3a2814dd}
+#app.scrolled .top{left:0;right:0;max-width:none;padding:calc(env(safe-area-inset-top) + 6px) 12px 6px;background:var(--bg);border-bottom:1px solid var(--line)}
+#app.scrolled .top b{display:block}#app.scrolled .top .tm{display:none}
+#scroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(env(safe-area-inset-top) + 6px) 10px calc(env(safe-area-inset-bottom) + 24px)}
 .map{position:relative;border-radius:12px;overflow:hidden;background:#0a121b;border:1px solid var(--line);touch-action:none}
 .map canvas{display:block;width:100%;height:100%}
-.map .ttl{position:absolute;left:8px;top:6px;font-size:12px;background:#000a;padding:2px 7px;border-radius:7px;pointer-events:none}
-.map .zb{position:absolute;right:6px;top:6px;display:flex;flex-direction:column;gap:4px}
-.map .zb button{width:32px;height:32px;border-radius:8px;border:1px solid var(--line);background:#000b;font-size:17px;cursor:pointer}
-.map .tabs{position:absolute;left:50%;transform:translateX(-50%);bottom:6px;display:flex;background:#000b;border-radius:9px;padding:2px;gap:2px}
-.map .tabs button{border:0;background:none;font-size:12px;padding:4px 11px;border-radius:7px;cursor:pointer;color:#cfe}
+/* 지도 오른쪽 아래 — 전체 · 제목 · 범례 · 누적/60분/15분 */
+.map .br{position:absolute;right:6px;bottom:6px;z-index:1;display:flex;flex-direction:column;align-items:flex-end;gap:4px;pointer-events:none}
+.map .br>*{pointer-events:auto}
+.map .lg b{font-weight:500;font-size:10.5px;margin-right:4px;color:var(--tx)}
+.map .fit{border:1px solid var(--line);background:#000b;border-radius:9px;padding:5px 10px;font-size:12px;cursor:pointer}.map .fit[hidden]{display:none}
+.map .tabs{display:flex;background:#000b;border-radius:9px;padding:2px;gap:2px}
+.map .tabs button{border:0;background:none;font-size:12.5px;padding:5px 12px;border-radius:7px;cursor:pointer;color:#cfe}
 .map .tabs button.on{background:var(--acc);color:#fff}
-.map .lg{position:absolute;left:6px;bottom:38px;display:flex;align-items:center;gap:2px;font-size:10px;background:#000a;padding:2px 5px;border-radius:6px;pointer-events:none}
+.map .lg{display:flex;align-items:center;gap:2px;font-size:10px;background:#000a;padding:2px 5px;border-radius:6px;pointer-events:none}
 .map .lg i{display:inline-block;width:12px;height:8px;border-radius:2px}
 .map .tip{position:absolute;pointer-events:none;background:#000d;border:1px solid var(--line);border-radius:7px;padding:3px 7px;font-size:12px;white-space:nowrap;transform:translate(-50%,-120%)}
 .map .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--tx);font-size:13px;text-align:center;padding:20px;pointer-events:none;background:#0a121bb8;text-shadow:0 1px 2px #000}
 .map .msg[hidden]{display:none}  /* display:flex 가 hidden 을 이기지 않게 — 지도를 그린 뒤에도 '불러오는 중…'이 남던 것 */
-.map .zb,.map .tabs{z-index:1}  /* 안내 글 막 위로 — 확대 · 층 단추는 그대로 보이게 */
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 10px 8px;margin-top:10px}
 .card h3{margin:0 0 6px;font-size:14px;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}.card h3 small{font-weight:400;color:var(--sub);font-size:11.5px}
 .tg{display:flex;gap:5px;flex-wrap:wrap;margin:2px 0 6px}.tg button{border:1px solid var(--line);background:#101a25;border-radius:12px;padding:3px 9px;font-size:11.5px;cursor:pointer}.tg button.on{border-color:var(--acc);background:#18374f}
@@ -49,9 +56,13 @@ button{font:inherit;color:inherit}
 .st{display:grid;grid-template-columns:76px 1fr 42px;gap:6px;align-items:center;font-size:11.5px;margin:2px 0;cursor:pointer;padding:1px 2px;border-radius:5px}
 .st.on{background:#1f3347}.st .bar{height:9px;border-radius:3px;background:#1a2633;overflow:hidden}.st .bar i{display:block;height:100%;background:var(--acc)}
 .st .v{text-align:right;font-variant-numeric:tabular-nums}
-.sr{display:grid;grid-template-columns:38px 1fr 40px 64px;gap:6px;align-items:center;font-size:12.5px;margin:3px 0}
-.sr .bar{height:12px;border-radius:3px;background:#0f1924;overflow:hidden}.sr .bar i{display:block;height:100%}
-.sr .v{text-align:right;font-variant-numeric:tabular-nums}.sr svg{width:64px;height:18px;display:block}
+/* 시군별 60분 · 15분 — 한 줄 = 시군 | 60분 막대(값) + 양상 | 15분 막대(값) + 양상 */
+.nr{display:grid;grid-template-columns:34px minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center;font-size:12.5px;margin:3px 0}
+.nr.nh{font-size:11.5px;color:var(--sub);margin-bottom:5px}.nr.nh small{font-size:10px}
+.nc{display:grid;grid-template-columns:minmax(0,1fr) 40px;gap:4px;align-items:center}
+.nc .bar{position:relative;height:16px;border-radius:3px;background:#0f1924;overflow:hidden}.nc .bar i{display:block;height:100%}
+.nc .bar b{position:absolute;left:5px;top:0;line-height:16px;font-weight:500;font-size:11.5px;font-variant-numeric:tabular-nums;text-shadow:0 1px 2px #000}
+.nc svg{width:40px;height:16px;display:block}
 .hint{color:var(--sub);font-size:11.5px}.lgd{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--sub);margin-top:6px}.lgd i{display:inline-block;width:12px;height:8px;border-radius:2px;margin-right:3px;vertical-align:middle}
 .al{display:flex;gap:8px;font-size:12.5px;padding:4px 0;border-top:1px solid var(--line)}.al:first-of-type{border-top:0}.al b{flex:none;color:#ffb36b}
 .err{color:#ff9b8f;font-size:12px}
@@ -94,8 +105,7 @@ button{font:inherit;color:inherit}
 </head>
 <body>
 <div id="app">
-  <div class="top"><button class="ic" id="b-menu" aria-label="메뉴">☰</button><b>경남 강수</b><span class="tm" id="tm">—</span><button class="ic" id="b-set" aria-label="화면 구성">⚙</button></div>
-  <div class="chips" id="chips"></div>
+  <div class="top"><b>경남 강수</b><div class="chips" id="chips"></div><button class="ic" id="b-set" aria-label="화면 구성">⚙</button><button class="ic" id="b-menu" aria-label="메뉴">☰</button><span class="tm" id="tm">—</span></div>
   <div id="scroll"><div id="body"></div></div>
 </div>
 <div class="edge" id="edge"></div>

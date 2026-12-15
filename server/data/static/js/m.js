@@ -2,7 +2,7 @@
 /* 모바일 화면(m.html) — 종합 화면과 같은 /api 를 쓴다. 서버 코드 없음.
    위: 격자 지도(누적 · 60분 · 15분 — 확대 · 이동 · 누르면 그 칸 값), 아래: 칸(順은 ⚙ 화면 구성에서)
    - chart: 시군 기간 누적(관제순/많은 순, 최근 1시간 · 예측 6시간 빗금). 시군을 누르면 양상 꺾은선 + 다우지점별 값, 다시 누르면 닫힘
-   - h60 · m15: 시군별 60분 · 15분 강수(격자 시군 최대) + 최근 양상 작은 꺾은선
+   - now: 시군별 60분 · 15분 강수(격자 시군 최대)를 한 줄에 — 맨 왼쪽 시군, 값 막대 + 최근 양상 작은 꺾은선
    - alert: 기상특보
    지난 때: 누적 차트는 /api/rain?end= , 지도 누적은 60분 격자를 시간마다 받아 더한다(서버 누적 층은 늘 '지금까지'라서). */
 const $ = id => document.getElementById(id);
@@ -26,9 +26,14 @@ const toLogin = () => location.replace("/login.html?next=" + encodeURIComponent(
 function toast(t, ms = 2600) { const e = $("toast"); e.textContent = t; e.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => { e.style.display = "none"; }, ms); }
 
 /* ── 설정(이 휴대폰에만) ── */
-const PARTS = { chart: "시군 기간 누적 차트", h60: "시군별 60분 강수량", m15: "시군별 15분 강수량", alert: "기상특보" };
-const DEF = { order: ["chart", "h60", "m15", "alert"], on: { chart: true, h60: true, m15: true, alert: true }, mh: 32, sort: "관제순", fc: true, h1: true, mode: "h60", H: 12 };
+const PARTS = { chart: "시군 기간 누적 차트", now: "시군별 60분 · 15분 강수량", alert: "기상특보" };
+const DEF = { order: ["chart", "now", "alert"], on: { chart: true, now: true, alert: true }, mh: 32, sort: "관제순", fc: true, h1: true, mode: "h60", H: 12 };
 let S = (() => { try { const s = JSON.parse(localStorage.getItem("gn-m") || "{}"); return { ...DEF, ...s, on: { ...DEF.on, ...(s.on || {}) } }; } catch { return { ...DEF }; } })();
+// 예전 설정(60분 · 15분 칸이 따로) — 처음 나온 자리를 합친 칸으로, 둘 중 하나라도 켜져 있었으면 켠다
+if ((S.order || []).some(k => k === "h60" || k === "m15") && !S.order.includes("now")) {
+  S.order = S.order.map(k => k === "h60" || k === "m15" ? "now" : k);
+  S.on.now = S.on.h60 !== false || S.on.m15 !== false;
+}
 S.order = [...new Set([...(S.order || []).filter(k => PARTS[k]), ...DEF.order])];
 const save = () => { try { localStorage.setItem("gn-m", JSON.stringify(S)); } catch {} };
 try { localStorage.removeItem("gn-desktop"); document.cookie = "gn_desktop=; path=/; max-age=0; SameSite=Lax"; } catch {}          // 모바일 주소로 왔다 = 모바일로 보겠다
@@ -122,15 +127,14 @@ async function loadTrend(kind, tm) {
   got.forEach((g, i) => { for (const r of (g.status === "fulfilled" ? g.value.rows : []) || []) (by[r.sigun] ||= Array(n).fill(null))[i] = r.max; });
   for (const r of D.now[kind]?.rows || []) (by[r.sigun] ||= Array(n).fill(null))[n - 1] = r.max;
   D.trend[kind] = by;
-  paintPart(kind);
+  paintPart("now");
 }
 async function loadAlerts() { try { D.alerts = (await getJson("/api/alerts")).data || {}; } catch (e) { D.alerts = { err: e.message }; } }
 
 async function loadAll() {
   $("tm").textContent = "불러오는 중…";
   const jobs = [loadRain(), loadGrid()];
-  if (S.on.h60) jobs.push(loadNow("h60"));
-  if (S.on.m15) jobs.push(loadNow("m15"));
+  if (S.on.now) jobs.push(loadNow("h60"), loadNow("m15"));
   if (S.on.alert && !P.past) jobs.push(loadAlerts());
   await Promise.all(jobs);
   D.tm = new Date();
@@ -140,23 +144,24 @@ async function loadAll() {
 /* ── 그리기: 머리 · 칩 ── */
 function paintHead() {
   const r = D.rain;
-  $("tm").innerHTML = P.past ? `지난 때<br>${md(P.from)} ${p2(P.from.getHours())}시 ~ ${md(P.to)} ${p2(P.to.getHours())}시`
-    : `${r?.minute_tm || r?.base_hour || hm(D.tm || new Date())} 실황<br><span style="font-size:10.5px">${D.tm ? hm(D.tm) + " 받음" : ""}</span>`;
+  // 지도 위에 떠 있으므로 짧게 — 칩 둘(때 · 기간) + 아래 한 줄(시각 · 받은 때 · 자료)
   const src = !r ? "자료 —" : r.fell ? "기상청 AWS" : r.src === "bangjae" ? "경남+기상청 AWS" : "기상청 AWS";
+  const when = P.past ? `${md(P.from)} ${p2(P.from.getHours())}시 ~ ${md(P.to)} ${p2(P.to.getHours())}시`
+    : `${r?.minute_tm || r?.base_hour || hm(D.tm || new Date())} 실황${D.tm ? ` · ${hm(D.tm)} 받음` : ""}`;
+  $("tm").textContent = `${when} · ${src}${r ? ` ${r.count}곳` : ""}`;
   $("chips").innerHTML = `<button class="chip ${P.past ? "past" : "on"}" data-c="period">${P.past ? "🕘 지난 때" : "● 실황"}</button>
-    <button class="chip on" data-c="period">${P.past ? `${span()}시간` : P.H === "today" ? "오늘 0시부터" : `지난 ${P.H}시간`}</button>
-    <span class="chip">${esc(src)}${r ? ` ${r.count}곳` : ""}</span>${P.past ? `<button class="chip" data-c="live">실황으로 ↺</button>` : ""}`;
+    <button class="chip on" data-c="period">${P.past ? `${span()}시간` : P.H === "today" ? "오늘 0시부터" : `지난 ${P.H}시간`}</button>${P.past ? `<button class="chip" data-c="live">실황으로 ↺</button>` : ""}`;
 }
 
 /* ── 지도 ── */
 let V = null, OFF = null;               // 보기(칸 → 화면) · 칠한 그림
 function mapHtml() {
   const M = { acc: "누적", h60: "60분", m15: "15분" };
-  return `<div class="map" id="map" style="height:${Math.round(innerHeight * S.mh / 100)}px"><canvas id="cv"></canvas>
-    <span class="ttl" id="m-ttl"></span>
-    <div class="zb"><button data-z="in" aria-label="확대">＋</button><button data-z="out" aria-label="축소">－</button><button data-z="fit" aria-label="전체">⤢</button></div>
-    <div class="lg" id="m-lg"></div>
-    <div class="tabs">${Object.entries(M).map(([k, t]) => `<button data-mm="${k}" class="${k === S.mode ? "on" : ""}">${t}</button>`).join("")}</div>
+  // 머리줄 · 칩이 지도 위에 떠 있으므로(m.html .top · .chips) 그 높이만큼 지도를 더 길게.
+  // 확대 · 축소는 손가락(두 손가락 · 끌기)과 시군 누르기로 — 단추는 확대됐을 때 '전체'만. 글 · 단추는 오른쪽에 모은다(경남은 서쪽이 튀어나와서)
+  return `<div class="map" id="map" style="height:${Math.round(innerHeight * S.mh / 100) + TOPH()}px"><canvas id="cv"></canvas>
+    <div class="br"><button class="fit" data-z="fit" id="m-fit" hidden>⤢ 전체</button><div class="lg" id="m-lg"></div>
+    <div class="tabs">${Object.entries(M).map(([k, t]) => `<button data-mm="${k}" class="${k === S.mode ? "on" : ""}">${t}</button>`).join("")}</div></div>
     <div class="tip" id="m-tip" hidden></div><div class="msg" id="m-msg" hidden></div></div>`;
 }
 function stepsNow() {
@@ -193,18 +198,52 @@ function buildGeo() {
   PATHS = new Path2D();
   for (const f of fs) {
     const polys = f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates;
-    for (const poly of polys) for (const ring of poly) ring.forEach(([x, y], i) => i ? PATHS.lineTo(X(x), Y(y)) : PATHS.moveTo(X(x), Y(y)));
-    const p = f.properties || {};
-    if (p.kind === "gn" && p.lx != null) LABELS.push({ n: p.sigun, x: X(p.lx), y: Y(p.ly) });
+    const p = f.properties || {}, gn = p.kind === "gn";
+    // 경남 시군 — 누르면 그 시군으로 확대(테두리 · 둘레 상자)
+    const one = gn ? { path: new Path2D(), x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9 } : null;
+    for (const poly of polys) for (const ring of poly) ring.forEach(([x, y], i) => {
+      const px = X(x), py = Y(y);
+      if (i) PATHS.lineTo(px, py); else PATHS.moveTo(px, py);
+      if (!one) return;
+      if (i) one.path.lineTo(px, py); else one.path.moveTo(px, py);
+      one.x0 = Math.min(one.x0, px); one.x1 = Math.max(one.x1, px); one.y0 = Math.min(one.y0, py); one.y1 = Math.max(one.y1, py);
+    });
+    if (one) SIGB.set(p.sigun, one);
+    if (gn && p.lx != null) LABELS.push({ n: p.sigun, x: X(p.lx), y: Y(p.ly) });
   }
+}
+// 위에 떠 있는 머리줄 높이(지도를 그만큼 길게, 그 밑으로 맞춘다)
+// 처음 잰 값(띠로 바뀐 뒤 다시 재면 지도 높이가 흔들린다)
+const TOPH = () => TOPH.v ||= document.querySelector("#app .top")?.offsetHeight || 64;
+const SIGB = new Map();                 // 시군 이름 → { path, x0..y1 }(그림 칸 좌표)
+// 칸 상자 [x0, x1] × [y0, y1] 을 화면 안(위 top · 아래 bot 띠 빼고)에 꽉 차게 — 보기 값만 돌려준다
+function boxView(x0, x1, y0, y1, W, H, top, bot, side) {
+  const s = Math.min((W - 2 * side) / (x1 - x0), (H - top - bot) / (y1 - y0));
+  return { s, ox: side + (W - 2 * side - (x1 - x0) * s) / 2 - x0 * s, oy: top + (H - top - bot - (y1 - y0) * s) / 2 - y0 * s };
 }
 function fitView() {
   const m = $("map"); if (!m) return;
   const W = m.clientWidth, H = m.clientHeight;
-  // 경남 땅만 꽉 차게(부산 · 울산 둘레 칸은 조금 잘려도 된다)
-  const bx = [20, HB.w - 10], by = [20, HB.h - 30];
-  const s = Math.min(W / (bx[1] - bx[0]), (H - 30) / (by[1] - by[0]));
-  V = { s, s0: s, ox: (W - (bx[1] - bx[0]) * s) / 2 - bx[0] * s, oy: (H - 30 - (by[1] - by[0]) * s) / 2 - by[0] * s, W, H };
+  // 경남 땅만 꽉 차게(부산 · 울산 둘레 칸은 조금 잘려도 된다). 위 머리줄은 오른쪽에만 있어 반만 비운다(조금 가려도 된다)
+  const v = boxView(20, HB.w - 10, 20, HB.h - 30, W, H, TOPH() * 0.5, 20, 0);
+  V = { ...v, s0: v.s, W, H, sel: null };
+}
+// 시군을 누르면 그 시군이 화면에 차게 — 0.3초 동안 옮겨 간다
+function zoomSig(n) {
+  const b = SIGB.get(n); if (!b || !V) return;
+  const to = boxView(b.x0, b.x1, b.y0, b.y1, V.W, V.H, TOPH() + 12, 46, 18);
+  to.s = Math.max(V.s0, Math.min(V.s0 * 40, to.s));
+  const from = { s: V.s, ox: V.ox, oy: V.oy }, t0 = performance.now();
+  V.sel = n; const v = V;
+  cancelAnimationFrame(zoomSig.raf);
+  const step = () => {
+    const k = Math.min(1, Math.max(0, (performance.now() - t0) / 300)), e = 1 - (1 - k) ** 3;
+    if (V !== v) return;                    // 그새 보기를 새로 맞췄다(창 크기 · 전체)
+    for (const p of ["s", "ox", "oy"]) v[p] = from[p] + (to[p] - from[p]) * e;
+    drawMap();
+    if (k < 1) zoomSig.raf = requestAnimationFrame(step);
+  };
+  zoomSig.raf = requestAnimationFrame(step);
 }
 function drawMap() {
   const cv = $("cv"), m = $("map");
@@ -219,6 +258,8 @@ function drawMap() {
   const o = offscreen();
   if (o) { x.imageSmoothingEnabled = false; x.drawImage(o.c, 0, 0); }
   if (PATHS) { x.strokeStyle = "rgba(220,235,250,.55)"; x.lineWidth = 1.1 / V.s; x.stroke(PATHS); }
+  const sb = V.sel && SIGB.get(V.sel);              // 누른 시군 — 굵게
+  if (sb) { x.strokeStyle = "#000c"; x.lineWidth = 5 / V.s; x.stroke(sb.path); x.strokeStyle = "#fff"; x.lineWidth = 2.2 / V.s; x.stroke(sb.path); }
   x.setTransform(dpr, 0, 0, dpr, 0, 0);
   // 칸 값 — 칸이 22px 넘게 크면
   const g = D.grid;
@@ -244,9 +285,11 @@ function drawMap() {
   // 제목 · 범례 · 알림
   const M = { acc: P.past ? `${span()}시간 누적(60분 격자 합)` : `${P.H === "today" ? "오늘 0시부터" : `${span()}시간`} 누적`, h60: "60분 강수량", m15: "15분 강수량" };
   const gt = g?.tm && /^\d{12}$/.test(g.tm) ? ` · ${hm(tmDate(g.tm))}` : "";
-  $("m-ttl").textContent = `격자 500m · ${M[S.mode]}${gt}${g?.miss ? ` · 빈 시각 ${g.miss}` : ""}`;
+  // 제목은 범례 앞에 짧게(층 이름은 아래 탭에 있다) — 오른쪽 아래 묶음을 두 줄로
+  const ttl = `${S.mode === "acc" ? M.acc : M[S.mode].replace(" 강수량", "")}${gt}${g?.miss ? ` · 빈 시각 ${g.miss}` : ""}`;
   const st = o?.st || stepsNow();
-  $("m-lg").innerHTML = st.map((v, i) => `<i style="background:${COLS[i]}"></i>${v}`).join(" ") + " ㎜";
+  $("m-lg").innerHTML = `<b>${esc(ttl)}</b>` + st.map((v, i) => `<i style="background:${COLS[i]}"></i>${v}`).join(" ") + " ㎜";
+  const fb = $("m-fit"); if (fb) fb.hidden = V.s <= V.s0 * 1.02 && !V.sel;
   const msg = $("m-msg");
   msg.hidden = !!o;
   if (!o) msg.textContent = D.gridErr ? `지도를 못 받았습니다 — ${D.gridErr}` : g ? "이 격자 모양은 아직 그리지 않습니다" : "불러오는 중…";
@@ -257,6 +300,12 @@ function cellAt(px, py) {
   if (c < 0 || ry < 0 || c >= g.w || ry >= g.h) return null;
   const i = (g.h - 1 - ry) * g.w + c;
   return { v: g.u[i], sig: SIGID.get(MSIG[i]) };
+}
+function sigAt(px, py) {
+  if (!HB || !V || !MSIG) return null;
+  const c = Math.floor((px - V.ox) / V.s), ry = Math.floor((py - V.oy) / V.s);
+  if (c < 0 || ry < 0 || c >= HB.w || ry >= HB.h) return null;
+  return SIGID.get(MSIG[(HB.h - 1 - ry) * HB.w + c]) || null;
 }
 function zoomAt(f, px, py) {
   const s = Math.max(V.s0, Math.min(V.s0 * 40, V.s * f)), k = s / V.s;
@@ -269,8 +318,7 @@ function bindMap() {
   m.onclick = e => {
     const z = e.target.dataset.z, mm = e.target.dataset.mm;
     if (mm) { S.mode = mm; save(); D.grid = null; OFF = null; m.querySelectorAll("[data-mm]").forEach(b => b.classList.toggle("on", b.dataset.mm === mm)); drawMap(); loadGrid().then(drawMap); return; }
-    if (z === "fit") { fitView(); drawMap(); }
-    else if (z) zoomAt(z === "in" ? 2 : 0.5, V.W / 2, V.H / 2);
+    if (z === "fit") { cancelAnimationFrame(zoomSig.raf); fitView(); drawMap(); $("m-tip").hidden = true; }
   };
   m.addEventListener("wheel", e => { e.preventDefault(); const r = m.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
   m.addEventListener("pointerdown", e => {
@@ -299,6 +347,9 @@ function bindMap() {
     if (pts.size < 2) pinch = null;
     if (!pts.size && moved <= 6 && e.type === "pointerup") {
       const r = m.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, c = cellAt(px, py), tip = $("m-tip");
+      // 다른 시군을 누르면 먼저 그 시군으로 확대(값은 한 번 더 누르면). 격자가 없어도 시군 칸(MSIG)으로 안다
+      const sg = sigAt(px, py);
+      if (sg && sg !== V.sel && SIGB.has(sg)) { tip.hidden = true; zoomSig(sg); return; }
       if (!c || c.v === 65535) { tip.hidden = true; return; }
       tip.innerHTML = `${c.sig ? `<b>${esc(c.sig)}</b> ` : ""}${(c.v / 10).toFixed(1)}㎜`;
       tip.style.left = px + "px"; tip.style.top = py + "px"; tip.hidden = false;
@@ -368,23 +419,35 @@ function detailHtml(x) {
 }
 
 /* ── 칸: 시군별 60분 · 15분 ── */
-function nowHtml(kind) {
-  const k60 = kind === "h60", j = D.now[kind], name = k60 ? "60분" : "15분";
-  if (!j) return `<div class="card" id="p-${kind}"><h3>시군별 ${name} 강수량</h3><p class="hint">불러오는 중…</p></div>`;
-  if (j.err) return `<div class="card" id="p-${kind}"><h3>시군별 ${name} 강수량</h3><p class="err">${esc(j.err)}</p></div>`;
-  const st = STEPS[kind], gn = new Set(ORDER());
-  const rows = (j.rows || []).filter(r => gn.has(r.sigun)).map(r => ({ n: r.sigun, v: +r.max || 0, tr: D.trend[kind]?.[r.sigun] })).sort((a, b) => b.v - a.v);
-  const mx = Math.max(k60 ? 5 : 2, ...rows.map(r => r.v));
+// 한 줄 = 시군 | 60분(값 막대 + 6시간 양상) | 15분(값 막대 + 1시간 30분 양상). 60분 많은 순(같으면 15분)
+function nowHtml() {
+  const H = `<h3>시군별 60분 · 15분 강수량`;
+  const a = D.now.h60, b = D.now.m15;
+  if (!a && !b) return `<div class="card" id="p-now">${H}</h3><p class="hint">불러오는 중…</p></div>`;
+  const gn = new Set(ORDER()), val = {};
+  for (const [k, j] of [["h60", a], ["m15", b]]) for (const r of (j && !j.err && j.rows) || []) if (gn.has(r.sigun)) (val[r.sigun] ||= {})[k] = +r.max || 0;
+  const rows = ORDER().filter(s => val[s]).map((s, i) => ({ n: s, i, h60: val[s].h60, m15: val[s].m15 }))
+    .sort((x, y) => (y.h60 ?? -1) - (x.h60 ?? -1) || (y.m15 ?? -1) - (x.m15 ?? -1) || x.i - y.i);
+  const mx = { h60: Math.max(5, ...rows.map(r => r.h60 || 0)), m15: Math.max(2, ...rows.map(r => r.m15 || 0)) };
   const sp = tr => {
-    if (!tr) return "";
+    if (!tr) return '<span class="hint">…</span>';
     const v = tr.map(x => x == null ? null : +x), m = Math.max(0.5, ...v.filter(x => x != null));
     const pts = v.map((x, i) => x == null ? null : `${(2 + i * 10).toFixed(0)},${(16 - x / m * 13).toFixed(1)}`).filter(Boolean);
-    return `<svg viewBox="0 0 64 18"><polyline points="${pts.join(" ")}" fill="none" stroke="#9ad0ff" stroke-width="1.4"/>${v.at(-1) != null ? `<circle cx="62" cy="${(16 - v.at(-1) / m * 13).toFixed(1)}" r="2" fill="#fff"/>` : ""}</svg>`;
+    return `<svg viewBox="0 0 64 18" preserveAspectRatio="none"><polyline points="${pts.join(" ")}" fill="none" stroke="#9ad0ff" stroke-width="1.4" vector-effect="non-scaling-stroke"/>${v.at(-1) != null ? `<circle cx="62" cy="${(16 - v.at(-1) / m * 13).toFixed(1)}" r="2" fill="#fff"/>` : ""}</svg>`;
   };
-  const t = j.tm && /^\d{12}$/.test(j.tm) ? hm(tmDate(j.tm)) : "";
-  return `<div class="card" id="p-${kind}"><h3>시군별 ${name} 강수량 <small>${t} · 격자 시군 최대 · 많은 순 · 오른쪽 = 최근 ${k60 ? "6시간" : "1시간 30분"} 양상</small></h3>
-  ${rows.map(r => { const c = colOf(r.v, st) || "#2a3b4f"; return `<div class="sr"><span>${esc(r.n)}</span><div class="bar"><i style="width:${r.v / mx * 100}%;background:${c}"></i></div><span class="v">${f1(r.v)}</span>${sp(r.tr) || '<span class="hint">…</span>'}</div>`; }).join("")}
-  <div class="lgd"><span>㎜/${name}</span><span>지도 「${name}」 탭 = 같은 값의 격자</span></div></div>`;
+  const cell = (r, k) => {
+    const j = D.now[k];
+    if (!j) return `<div class="nc"><span class="hint">…</span></div>`;
+    if (j.err || r[k] == null) return `<div class="nc"><span class="hint">—</span></div>`;
+    const c = colOf(r[k], STEPS[k]) || "#2a3b4f";
+    return `<div class="nc"><div class="bar"><i style="width:${r[k] / mx[k] * 100}%;background:${c}"></i><b>${f1(r[k])}</b></div>${sp(D.trend[k]?.[r.n])}</div>`;
+  };
+  const tm = j => j?.tm && /^\d{12}$/.test(j.tm) ? hm(tmDate(j.tm)) : "";
+  const err = [a, b].filter(j => j?.err).map(j => `<p class="err">${esc(j.err)}</p>`).join("");
+  return `<div class="card" id="p-now">${H} <small>${tm(a) || tm(b)} · 격자 시군 최대 · 60분 많은 순</small></h3>${err}
+  <div class="nr nh"><span></span><span>60분 <small>· 6시간 양상</small></span><span>15분 <small>· 1시간 30분</small></span></div>
+  ${rows.map(r => `<div class="nr"><span>${esc(r.n)}</span>${cell(r, "h60")}${cell(r, "m15")}</div>`).join("")}
+  <div class="lgd"><span>㎜ · 막대 색 = 지도 「60분」 · 「15분」 탭과 같은 단계</span></div></div>`;
 }
 function alertHtml() {
   if (P.past) return "";
@@ -396,14 +459,18 @@ function alertHtml() {
   ${gs.map(g => `<div class="al"><b>${esc(g.name)}</b><span>${esc(((g.sea ? g.regions : g.siguns?.length ? g.siguns : g.regions) || []).join(" · ") || "—")}</span></div>`).join("") || '<p class="hint">경남에 내려진 특보가 없습니다</p>'}
   ${(a.pending || []).length ? `<p class="hint">예비특보 ${a.pending.length}건</p>` : ""}</div>`;
 }
-const PART_HTML = { chart: chartHtml, h60: () => nowHtml("h60"), m15: () => nowHtml("m15"), alert: alertHtml };
+const PART_HTML = { chart: chartHtml, now: nowHtml, alert: alertHtml };
 function paintPart(k) { const e = $("p-" + k); if (e && S.on[k]) e.outerHTML = PART_HTML[k](); }
 
 function paint() {
   paintHead();
   const sy = $("scroll").scrollTop;
   $("body").innerHTML = mapHtml() + S.order.filter(k => S.on[k]).map(k => PART_HTML[k]()).join("");
-  V = null; bindMap(); drawMap();
+  // 2분마다 새로 받아도 보던 자리(확대 · 고른 시군)는 그대로 — 지도 크기가 같을 때만
+  const keep = V; V = null; bindMap();
+  const m = $("map");
+  if (keep && m && keep.W === m.clientWidth && keep.H === m.clientHeight) V = keep;
+  drawMap();
   $("scroll").scrollTop = sy;
 }
 
@@ -488,6 +555,11 @@ function setSheet() {
   };
 }
 $("b-set").onclick = setSheet;
+// 내려서 지도가 위로 지나가면 떠 있던 머리줄을 띠로(칩 · 단추가 칸 글자를 가리지 않게)
+$("scroll").addEventListener("scroll", () => {
+  const m = $("map"), on = !!m && $("scroll").scrollTop > m.offsetHeight - TOPH() - 20;
+  $("app").classList.toggle("scrolled", on);
+}, { passive: true });
 $("b-menu").onclick = () => { drawer.classList.add("on"); dim.classList.add("on"); recentDraw(); };
 drawer.addEventListener("click", e => {
   const g = e.target.closest("[data-go]")?.dataset.go, rid = e.target.closest("[data-rid]")?.dataset.rid;
