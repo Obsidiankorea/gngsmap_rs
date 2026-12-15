@@ -41,7 +41,8 @@ pub async fn handle(
     .await
 }
 
-/// `n` — 없으면 8, 1~20 의 숫자만. 그 밖(부호 · 인코딩 · 범위 밖)은 None. 여럿이면 마지막 것.
+/// `n` — 없으면 8, 1~20 의 숫자만, 또는 `all`(경남 매분자료 지점 전부 — 모바일 시군별 60분 · 15분의 지점 기준).
+/// 그 밖(부호 · 인코딩 · 범위 밖)은 None. 여럿이면 마지막 것.
 fn count(query: Option<&str>) -> Option<usize> {
     let q = query.unwrap_or("");
     if q.contains(['%', '+']) {
@@ -55,6 +56,7 @@ fn count(query: Option<&str>) -> Option<usize> {
         .next_back();
     match last {
         None => Some(8),
+        Some("all") => Some(usize::MAX),
         Some(v) if v.bytes().all(|b| b.is_ascii_digit()) => {
             v.parse().ok().filter(|n| (1..=20).contains(n))
         }
@@ -97,7 +99,8 @@ fn top(
             let (name, sigun) = STATIONS
                 .get(&stn)
                 .map_or((stn.as_str(), ""), |(n, s)| (n.as_str(), s.as_str()));
-            json!({"stn": stn, "name": name, "sigun": sigun, "mm": mm})
+            // rep — 그 시군 대표지점이면 true(모바일 '시군 대표지점' 기준)
+            json!({"stn": stn, "name": name, "sigun": sigun, "mm": mm, "rep": crate::regions::is_rep(sigun, &stn)})
         })
         .collect();
     Ok((Some(tm), out))
@@ -116,7 +119,7 @@ fn top_both(con: &Connection, n: usize) -> rusqlite::Result<Option<Value>> {
     };
     let newest = tm15.clone().max(tm60.clone());
     Ok(Some(
-        json!({"tm": clock(&newest), "n": n, "src": "기상청 매분자료",
+        json!({"tm": clock(&newest), "n": if n == usize::MAX { json!("all") } else { json!(n) }, "src": "기상청 매분자료",
               "tm15": clock(&tm15), "tm60": clock(&tm60), "r15": r15, "r60": r60}),
     ))
 }
@@ -138,7 +141,12 @@ mod tests {
         assert_eq!(count(None), Some(8));
         assert_eq!(count(Some("x=1")), Some(8));
         assert_eq!(count(Some("n=3&n=20")), Some(20));
-        for q in ["n=0", "n=21", "n=", "n", "n=-1", "n=+3", "n=a", "n=%33"] {
+        // 전부 — 모바일 지점 기준(시군별 다우 · 대표 · 시군 상관없이)
+        assert_eq!(count(Some("n=all")), Some(usize::MAX));
+        assert_eq!(count(Some("n=all&n=3")), Some(3));
+        for q in [
+            "n=0", "n=21", "n=", "n", "n=-1", "n=+3", "n=a", "n=%33", "n=ALL", "n=all1",
+        ] {
             assert_eq!(count(Some(q)), None, "{q}");
         }
     }

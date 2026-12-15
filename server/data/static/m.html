@@ -28,7 +28,7 @@ button{font:inherit;color:inherit}
 #app.scrolled .top b{display:block}#app.scrolled .top .tm{display:none}
 #scroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(env(safe-area-inset-top) + 6px) 10px calc(env(safe-area-inset-bottom) + 24px)}
 .map{position:relative;border-radius:12px;overflow:hidden;background:#0a121b;border:1px solid var(--line);touch-action:none}
-.map canvas{display:block;width:100%;height:100%}
+.map canvas{display:block;width:100%;height:100%}.map canvas.ov{position:absolute;inset:0;pointer-events:none}
 /* 지도 오른쪽 아래 — 전체 · 제목 · 범례 · 누적/60분/15분 */
 .map .br{position:absolute;right:6px;bottom:6px;z-index:1;display:flex;flex-direction:column;align-items:flex-end;gap:4px;pointer-events:none}
 .map .br>*{pointer-events:auto}
@@ -38,6 +38,7 @@ button{font:inherit;color:inherit}
 .map .tabs button{border:0;background:none;font-size:12.5px;padding:5px 12px;border-radius:7px;cursor:pointer;color:#cfe}
 .map .tabs button.on{background:var(--acc);color:#fff}
 .map .lg{display:flex;align-items:center;gap:2px;white-space:nowrap;font-size:10px;background:#000a;padding:2px 5px;border-radius:6px;pointer-events:none}.map .lg[hidden]{display:none}
+#m-lg{pointer-events:auto;cursor:pointer}#m-lg em{font-style:normal;color:var(--sub);margin-left:4px}  /* 범례를 누르면 단색 ⇄ 여러 색 */
 .map .lg i{display:inline-block;width:12px;height:8px;border-radius:2px}
 /* 특보 켬/끔 · 전체 — 범례 위 한 줄. 켜면 비 위에 시군 테두리 띠, 「특보」 탭이면 시군을 칠한다 */
 .map .bb{display:flex;gap:4px}
@@ -90,6 +91,11 @@ button{font:inherit;color:inherit}
 .nc .bar{position:relative;height:16px;border-radius:3px;background:#0f1924;overflow:hidden}.nc .bar i{display:block;height:100%}
 .nc .bar b{position:absolute;left:5px;top:0;line-height:16px;font-weight:500;font-size:11.5px;font-variant-numeric:tabular-nums;text-shadow:0 1px 2px #000}
 .nc svg{width:40px;height:16px;display:block}
+/* 기준 ⇄ (격자 시군 최대 · 시군별 다우지점 · 시군 대표지점 · 시군 상관없이) — 누를 때마다 차례로 */
+.nbt{margin-left:auto;border:1px solid var(--acc);background:#18374f;color:#fff;border-radius:12px;padding:3px 9px;font-size:11.5px;font-weight:500;cursor:pointer;white-space:nowrap}
+.card h3 .nbt+small{flex-basis:100%}
+.nc.ns{grid-template-columns:minmax(0,1fr) 44px}.nc.ns small{font-size:10.5px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nr.wide{grid-template-columns:70px minmax(0,1fr) minmax(0,1fr)}.nr.wide>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.nr.wide>span small{color:var(--sub);font-size:10.5px}
 .hint{color:var(--sub);font-size:11.5px}.lgd{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--sub);margin-top:6px}.lgd i{display:inline-block;width:12px;height:8px;border-radius:2px;margin-right:3px;vertical-align:middle}
 .al{display:flex;gap:8px;font-size:12.5px;padding:4px 0;border-top:1px solid var(--line)}.al:first-of-type{border-top:0}.al b{flex:none;color:#ffb36b}
 .err{color:#ff9b8f;font-size:12px}
