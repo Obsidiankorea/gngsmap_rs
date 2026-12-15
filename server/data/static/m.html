@@ -32,7 +32,9 @@ button{font:inherit;color:inherit}
 .map .lg{position:absolute;left:6px;bottom:38px;display:flex;align-items:center;gap:2px;font-size:10px;background:#000a;padding:2px 5px;border-radius:6px;pointer-events:none}
 .map .lg i{display:inline-block;width:12px;height:8px;border-radius:2px}
 .map .tip{position:absolute;pointer-events:none;background:#000d;border:1px solid var(--line);border-radius:7px;padding:3px 7px;font-size:12px;white-space:nowrap;transform:translate(-50%,-120%)}
-.map .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--sub);font-size:13px;text-align:center;padding:20px;pointer-events:none}
+.map .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--tx);font-size:13px;text-align:center;padding:20px;pointer-events:none;background:#0a121bb8;text-shadow:0 1px 2px #000}
+.map .msg[hidden]{display:none}  /* display:flex 가 hidden 을 이기지 않게 — 지도를 그린 뒤에도 '불러오는 중…'이 남던 것 */
+.map .zb,.map .tabs{z-index:1}  /* 안내 글 막 위로 — 확대 · 층 단추는 그대로 보이게 */
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 10px 8px;margin-top:10px}
 .card h3{margin:0 0 6px;font-size:14px;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}.card h3 small{font-weight:400;color:var(--sub);font-size:11.5px}
 .tg{display:flex;gap:5px;flex-wrap:wrap;margin:2px 0 6px}.tg button{border:1px solid var(--line);background:#101a25;border-radius:12px;padding:3px 9px;font-size:11.5px;cursor:pointer}.tg button.on{border-color:var(--acc);background:#18374f}
