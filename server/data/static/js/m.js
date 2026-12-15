@@ -383,13 +383,13 @@ function chartHtml() {
   const tgl = (k, on, t) => `<button data-t="${k}" class="${on ? "on" : ""}">${t}</button>`;
   return `<div class="card" id="p-chart"><h3>시군 기간 누적 <small>${esc(P.past ? `${md(P.from)} ${p2(P.from.getHours())}시 ~ ${md(P.to)} ${p2(P.to.getHours())}시` : `지난 ${span()}시간`)} · 다우지점(시군 최대)${fcOn ? " + 예측 6시간" : ""}</small></h3>
   <div class="tg">${tgl("sort", S.sort === "관제순", "관제순")}${tgl("sortm", S.sort === "많은 순", "많은 순")}${P.past ? "" : tgl("fc", S.fc, "예측 보이기")}${tgl("h1", S.h1, "최근 1시간 빗금")}</div>
-  ${rows.map(x => {
+  ${rows.map((x, ri) => {
     const a = S.h1 ? x.sum - x.h1 : x.sum;
     return `<div class="hb${D.open === x.n ? " op" : ""}" data-sg="${esc(x.n)}"><span>${esc(x.n)}</span><div class="bar">
-      <i style="width:${a / mx * 100}%;background:var(--acc)"></i>${S.h1 && x.h1 > 0 ? `<i class="hatch" style="width:${x.h1 / mx * 100}%;background-color:#5EC3EE"></i>` : ""}${fcOn && x.fc > 0 ? `<i class="hatch" style="width:${x.fc / mx * 100}%;background-color:#E67E22aa"></i>` : ""}</div>
+      <i style="width:${a / mx * 100}%;background:var(--acc)"></i>${S.h1 && x.h1 > 0 ? `<i class="hatch" style="width:${x.h1 / mx * 100}%;background-color:#5EC3EE"></i>` : ""}${fcOn && x.fc > 0 ? `<i class="fb" style="width:${x.fc / mx * 100}%;--sw:${(ri % 6) * 420}ms"></i>` : ""}</div>
       <span class="v">${f1(x.sum)}${fcOn && x.fc >= 0.1 ? ` <small>+${f1(x.fc)}</small>` : ""}</span></div>${D.open === x.n ? detailHtml(x) : ""}`;
   }).join("")}
-  <div class="lgd"><span><i style="background:var(--acc)"></i>실측</span>${S.h1 ? `<span><i class="hatch" style="background-color:#5EC3EE"></i>최근 1시간</span>` : ""}${fcOn ? `<span><i class="hatch" style="background-color:#E67E22aa"></i>예측 6시간</span>` : ""}<span>㎜ · 시군을 누르면 양상 · 다우지점</span></div>
+  <div class="lgd"><span><i style="background:var(--acc)"></i>실측</span>${S.h1 ? `<span><i class="hatch" style="background-color:#5EC3EE"></i>최근 1시간</span>` : ""}${fcOn ? `<span><i class="fb"></i>예측 6시간</span>` : ""}<span>㎜ · 시군을 누르면 양상 · 다우지점</span></div>
   ${r.missing ? `<p class="hint">빈 시각 ${r.missing}개</p>` : ""}</div>`;
 }
 function detailHtml(x) {
@@ -406,11 +406,22 @@ function detailHtml(x) {
   const nowI = cum.length - 1;
   const tick = [0, Math.floor(nowI / 2), nowI].filter((v, i, a) => a.indexOf(v) === i);
   const smx = Math.max(0.1, ...all.map(s => +s.sum || 0));
-  return `<div class="det"><div class="hint">${esc(cur.name)} — 누적 꺾은선(파랑)${fcOn ? " + 예측(주황 점선, 시군)" : ""} · 막대 = 1시간 강수</div>
-  <svg viewBox="0 0 ${W} ${Hh}"><line x1="10" x2="${W - 10}" y1="${Hh - 14}" y2="${Hh - 14}" stroke="#263445"/>
-   ${d.map((v, i) => v > 0 ? `<rect x="${(X(i) - bw / 2).toFixed(1)}" y="${(Hh - 14 - v / bm * 34).toFixed(1)}" width="${bw.toFixed(1)}" height="${(v / bm * 34).toFixed(1)}" fill="#3f8cff66"/>` : "").join("")}
+  // 온 비 = 꽉 찬 면, 올 비(시군 예측) = 점선 테두리 + 옅은 면 + 천천히 지나가는 빛(PC 예보 막대와 같은 뜻)
+  const base = Hh - 14, fcLine = F.length ? path([cum.at(-1) || 0, ...F], nowI) : "";
+  const fx0 = X(nowI).toFixed(1), fx1 = X(n - 1).toFixed(1);
+  const obsArea = `${path(cum, 0)}L${X(nowI).toFixed(1)},${base}L${X(0).toFixed(1)},${base}Z`;
+  const fcArea = F.length ? `${fcLine}L${fx1},${base}L${fx0},${base}Z` : "";
+  return `<div class="det"><div class="hint">${esc(cur.name)} — 누적(꽉 찬 면 = 온 비)${fcOn ? " · 점선 면 = 앞으로 올 비(시군 예측)" : ""} · 막대 = 1시간 강수</div>
+  <svg viewBox="0 0 ${W} ${Hh}"><defs>
+    <linearGradient id="m-fcg" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#5EC3EE" stop-opacity="0"/><stop offset=".5" stop-color="#5EC3EE" stop-opacity=".5"/><stop offset="1" stop-color="#5EC3EE" stop-opacity="0"/></linearGradient>
+    ${F.length ? `<clipPath id="m-fcc"><path d="${fcArea}"/></clipPath>` : ""}</defs>
+   <line x1="10" x2="${W - 10}" y1="${base}" y2="${base}" stroke="#263445"/>
+   <path d="${obsArea}" fill="#2FA3DC" fill-opacity=".55"/>
+   ${d.map((v, i) => v > 0 ? `<rect x="${(X(i) - bw / 2).toFixed(1)}" y="${(base - v / bm * 34).toFixed(1)}" width="${bw.toFixed(1)}" height="${(v / bm * 34).toFixed(1)}" fill="#9ad0ff55"/>` : "").join("")}
    <path d="${path(cum, 0)}" fill="none" stroke="#4da3ff" stroke-width="2"/>
-   ${F.length ? `<path d="${path([cum.at(-1) || 0, ...F], nowI)}" fill="none" stroke="#E67E22" stroke-width="2" stroke-dasharray="4 3"/><text x="${W - 10}" y="${Y(F.at(-1)) - 4}" font-size="9" fill="#E67E22" text-anchor="end">${f1(F.at(-1))}</text>` : ""}
+   ${F.length ? `<path d="${fcArea}" fill="#5EC3EE" fill-opacity=".14" stroke="#5EC3EE" stroke-width="1.2" stroke-dasharray="4 3"/>
+   <g clip-path="url(#m-fcc)"><rect class="fcsw" x="${fx0}" y="0" width="${(fx1 - fx0).toFixed(1)}" height="${Hh}" fill="url(#m-fcg)" style="--fw:${(fx1 - fx0).toFixed(1)}px"/></g>
+   <text x="${W - 10}" y="${Y(F.at(-1)) - 4}" font-size="9" fill="#5EC3EE" text-anchor="end">${f1(F.at(-1))}</text>` : ""}
    <line x1="${X(nowI)}" x2="${X(nowI)}" y1="6" y2="${Hh - 14}" stroke="#8aa0b4" stroke-dasharray="2 2"/>
    <text x="${X(nowI) - 3}" y="${Y(cum.at(-1) || 0) - 5}" font-size="9.5" fill="#9ad0ff" text-anchor="end">${f1(cum.at(-1))}</text>
    ${tick.map(i => `<text x="${X(i)}" y="${Hh - 2}" font-size="9" fill="#8aa0b4" text-anchor="${i === 0 ? "start" : i === nowI ? "end" : "middle"}">${esc(labels[i] ?? "")}</text>`).join("")}</svg>
