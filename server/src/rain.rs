@@ -248,8 +248,18 @@ fn rain_kma(
             .insert(tm, if q == "ok" { v } else { None });
     }
 
+    let mut st = con.prepare("SELECT DISTINCT tm FROM obs_hourly WHERE tm BETWEEN ?1 AND ?2")?;
+    let have = st
+        .query_map([lo, hi], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    // 정시 직후(기상청 정시자료가 들어오기 전 몇 분) 마지막 칸이 비면 매분은 받은 앞 정시부터 잇는다 —
+    // 그러지 않으면 직전 1시간 비가 카드에서만 빠진다(지리산 04:02 카드 1.5 · 지도 2.5, 사용자 2026-12-16)
+    let covered = usize::from(
+        tail && slots.len() >= 2 && !have.contains(hi) && have.contains(&slots[slots.len() - 2]),
+    );
+    let after = &slots[slots.len() - 1 - covered];
     let (minute_tm, minute, m60) = if tail {
-        minute_tail(con, hi)?
+        minute_tail(con, after)?
     } else {
         (None, HashMap::new(), HashMap::new())
     };
@@ -269,7 +279,10 @@ fn rain_kma(
         if partial {
             d.push(minute.get(&s.stn).copied().flatten());
         }
-        let (sum, bad) = sum_bad(&d);
+        let (sum, mut bad) = sum_bad(&d);
+        if partial {
+            bad = bad.saturating_sub(covered); // 매분 칸이 메운 빈 정시 칸은 빠진 자료가 아니다
+        }
         out.push(json!({
             "stn": s.stn, "name": s.name, "sigun": s.sigun, "org": "kma",
             "rep": regions::is_rep(&s.sigun, &s.stn),
@@ -279,17 +292,17 @@ fn rain_kma(
         }));
     }
 
-    let mut st = con.prepare("SELECT DISTINCT tm FROM obs_hourly WHERE tm BETWEEN ?1 AND ?2")?;
-    let have = st
-        .query_map([lo, hi], |r| r.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let missing = slots.iter().filter(|s| !have.contains(s)).count();
+    let mut missing = slots.iter().filter(|s| !have.contains(s)).count();
+    if partial {
+        missing = missing.saturating_sub(covered);
+    }
     Ok(json!({
         "labels": labels, "hours": hours, "src": "kma",
         "src_label": "기상청 AWS", "count": out.len(),
         "base_hour": &hi[11..16],
         "minute_tm": minute_tm.as_deref().map(clock_hm),
         "missing": missing,
+        "covered": if partial { covered } else { 0 },
         "rows": out,
     }))
 }
@@ -416,6 +429,12 @@ fn rain_bangjae(
         None => rain_kma(con, hours, now, tail, off)?,
     };
     let kp = k["minute_tm"].as_str().is_some_and(|t| !t.is_empty());
+    // 기상청 매분 칸이 메운 빈 정시 칸 수(정시자료가 들어오기 전) — 빠진 자료로 세지 않는다
+    let kc = if partial && kp {
+        k["covered"].as_u64().unwrap_or(0) as usize
+    } else {
+        0
+    };
     for r in k["rows"].as_array().into_iter().flatten() {
         let full: Vec<Option<f64>> = r["d"]
             .as_array()
@@ -432,6 +451,7 @@ fn rain_bangjae(
             });
         }
         let (sum, bad) = sum_bad(&d);
+        let bad = bad.saturating_sub(kc);
         let mut r = r.clone();
         r["d"] = json!(d);
         r["sum"] = json!(sum);
@@ -593,6 +613,56 @@ mod tests {
         );
         assert_eq!(past_end(Some(t("2026-10-01 06:00")), now), Err(()));
         assert_eq!(past_end(Some(t("2026-11-09 06:00")), now), Err(())); // 31일 넘게 앞 — 서버 기상청 보관 밖
+    }
+
+    #[test]
+    fn 정시자료_오기_전이면_매분은_앞_정시부터() {
+        let con = Connection::open_in_memory().unwrap();
+        con.execute_batch(
+            "CREATE TABLE setting(key TEXT PRIMARY KEY, value TEXT);
+             CREATE TABLE obs_hourly(stn TEXT, tm TEXT, rn_hr1 REAL, rn_day REAL, ta REAL, quality TEXT, fetched_at TEXT);
+             CREATE TABLE obs_minute(stn TEXT, tm TEXT, rn_60m REAL, rn_day REAL, quality TEXT, fetched_at TEXT);",
+        )
+        .unwrap();
+        let stn = crate::regions::STATIONS[0].stn.clone();
+        let put = |sql: &str, tm: &str, a: f64, b: f64| {
+            con.execute(sql, rusqlite::params![stn, tm, a, b]).unwrap();
+        };
+        let hr = "INSERT INTO obs_hourly VALUES(?1,?2,?3,?4,NULL,'ok','x')";
+        put(hr, "2026-12-16 02:00", 0.5, 0.5);
+        put(hr, "2026-12-16 03:00", 0.5, 1.0);
+        // 04시 정시자료(03~04시 1.0)는 아직 — 매분 04:02 일강수 2.0
+        put(
+            "INSERT INTO obs_minute VALUES(?1,?2,?3,?4,'ok','x')",
+            "2026-12-16 04:02",
+            1.0,
+            2.0,
+        );
+        let off = super::Off::load(&con).unwrap().unwrap();
+        let v = super::rain_kma(&con, 3, t("2026-12-16 04:02"), true, &off).unwrap();
+        let r = v["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["stn"] == json!(stn))
+            .unwrap();
+        assert_eq!(r["d"], json!([0.5, 0.5, null, 1.0]));
+        assert_eq!(r["sum"], json!(2.0));
+        assert_eq!(r["bad"], json!(0));
+        assert_eq!(v["missing"], json!(0));
+        assert_eq!(v["covered"], json!(1));
+        // 04시 정시자료가 들어오면 보통대로 04:00 뒤 매분만
+        put(hr, "2026-12-16 04:00", 1.0, 2.0);
+        let v = super::rain_kma(&con, 3, t("2026-12-16 04:02"), true, &off).unwrap();
+        let r = v["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["stn"] == json!(stn))
+            .unwrap();
+        assert_eq!(r["d"], json!([0.5, 0.5, 1.0, 0.0]));
+        assert_eq!(r["sum"], json!(2.0));
+        assert_eq!(v["covered"], json!(0));
     }
 
     #[test]
