@@ -503,10 +503,11 @@ const SWT = { chart: "기간 누적", shrt_today: "오늘 더 올 비", shrt_tom
 function stackHtml() {
   const ks = SWP();
   if (ks.length < 2) return chartHtml();
-  return `<div class="swt" id="swt">${ks.map((k, i) => `<button data-swp="${i}" class="${i === D.swp ? "on" : ""}">${SWT[k]}</button>`).join("")}</div>
-  <div class="swp" id="p-swp">${ks.map(k => `<div class="pg">${k === "chart" ? chartHtml() : dayHtml(k)}</div>`).join("")}</div>`;
+  // 탭 줄 없이 — 다음 장 끝이 살짝 보이고, 오른쪽 위 작은 점이 몇째 장인지
+  return `<div class="swb"><div class="swd" id="swd" aria-hidden="true">${ks.map((k, i) => `<i class="${i === D.swp ? "on" : ""}" title="${SWT[k]}"></i>`).join("")}</div>
+  <div class="swp" id="p-swp">${ks.map(k => `<div class="pg">${k === "chart" ? chartHtml() : dayHtml(k)}</div>`).join("")}</div></div>`;
 }
-// 밀어 넘긴 자리 — 탭 표시 · 높이는 보는 장에 맞춘다(짧은 장 밑이 비지 않게) · 다시 그려도 그 장에 머문다
+// 밀어 넘긴 자리 — 점 표시 · 높이는 보는 장에 맞춘다(짧은 장 밑이 비지 않게) · 다시 그려도 그 장에 머문다
 function bindSwp() {
   const sw = $("p-swp"); if (!sw) return;
   const pgs = [...sw.querySelectorAll(".pg")], pw = () => (pgs[0]?.offsetWidth || sw.clientWidth) + 8;
@@ -517,13 +518,14 @@ function bindSwp() {
     const i = Math.round(sw.scrollLeft / pw());
     if (i === D.swp) return;
     D.swp = i; fit();
-    document.querySelectorAll("#swt [data-swp]").forEach(b => b.classList.toggle("on", +b.dataset.swp === i));
+    document.querySelectorAll("#swd i").forEach((b, j) => b.classList.toggle("on", j === i));
   }, { passive: true });
   // 안에서 다시 그리면(시군 펼침 · 정렬) 높이도 다시
   const ro = new ResizeObserver(fit); pgs.forEach(p => ro.observe(p));
 }
 const PART_HTML = { chart: stackHtml, now: nowHtml, alert: alertHtml };
-function paintPart(k) { const e = $("p-" + k); if (e && S.on[k]) e.outerHTML = PART_HTML[k](); }
+// 칸 하나만 다시 — 누적은 쌓은 카드 안의 그 장만(묶음째 넣으면 탭 · 장이 겹겹이 늘었다)
+function paintPart(k) { const e = $("p-" + k); if (e && S.on[k]) e.outerHTML = k === "chart" ? chartHtml() : PART_HTML[k](); }
 
 function paint() {
   paintHead();
@@ -540,8 +542,6 @@ function paint() {
 
 /* 차트 누름 — 시군 펼침 · 지점 고르기 · 토글 */
 $("body").addEventListener("click", e => {
-  const sb = e.target.closest("[data-swp]"), sw = $("p-swp");
-  if (sb && sw) { const p = sw.querySelector(".pg"); return sw.scrollTo({ left: +sb.dataset.swp * (p.offsetWidth + 8), behavior: "smooth" }); }
   const t = e.target.closest("[data-t]");
   if (t) {
     const k = t.dataset.t;
