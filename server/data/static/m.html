@@ -37,8 +37,13 @@ button{font:inherit;color:inherit}
 .map .tabs{display:flex;background:#000b;border-radius:9px;padding:2px;gap:2px}
 .map .tabs button{border:0;background:none;font-size:12.5px;padding:5px 12px;border-radius:7px;cursor:pointer;color:#cfe}
 .map .tabs button.on{background:var(--acc);color:#fff}
-.map .lg{display:flex;align-items:center;gap:2px;font-size:10px;background:#000a;padding:2px 5px;border-radius:6px;pointer-events:none}
+.map .lg{display:flex;align-items:center;gap:2px;white-space:nowrap;font-size:10px;background:#000a;padding:2px 5px;border-radius:6px;pointer-events:none}.map .lg[hidden]{display:none}
 .map .lg i{display:inline-block;width:12px;height:8px;border-radius:2px}
+/* 특보 켬/끔 · 전체 — 범례 위 한 줄. 켜면 비 위에 시군 테두리 띠, 「특보」 탭이면 시군을 칠한다 */
+.map .bb{display:flex;gap:4px}
+.map .alt{border:1px solid var(--line);background:#000b;border-radius:9px;padding:5px 10px;font-size:12px;cursor:pointer;color:var(--sub)}
+.map .alt.on{border-color:#E8B23A;color:#ffd27a;background:#2b230fdd}.map .alt[hidden]{display:none}
+.map .lg i.ab{background:none;box-shadow:inset 0 0 0 2px var(--c)}.map .lg i.af{background:var(--c)}
 .map .tip{position:absolute;pointer-events:none;background:#000d;border:1px solid var(--line);border-radius:7px;padding:3px 7px;font-size:12px;white-space:nowrap;transform:translate(-50%,-120%)}
 .map .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--tx);font-size:13px;text-align:center;padding:20px;pointer-events:none;background:#0a121bb8;text-shadow:0 1px 2px #000}
 .map .msg[hidden]{display:none}  /* display:flex 가 hidden 을 이기지 않게 — 지도를 그린 뒤에도 '불러오는 중…'이 남던 것 */

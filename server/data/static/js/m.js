@@ -27,7 +27,7 @@ function toast(t, ms = 2600) { const e = $("toast"); e.textContent = t; e.style.
 
 /* ── 설정(이 휴대폰에만) ── */
 const PARTS = { chart: "시군 기간 누적 · 오늘/내일 올 비(옆으로 밀기)", now: "시군별 60분 · 15분 강수량", alert: "기상특보" };
-const DEF = { order: ["chart", "now", "alert"], on: { chart: true, now: true, alert: true }, mh: 32, sort: "관제순", fc: true, h1: true, mode: "h60", H: 12 };
+const DEF = { order: ["chart", "now", "alert"], on: { chart: true, now: true, alert: true }, mh: 32, sort: "관제순", fc: true, h1: true, mode: "h60", H: 12, al: true };
 let S = (() => { try { const s = JSON.parse(localStorage.getItem("gn-m") || "{}"); return { ...DEF, ...s, on: { ...DEF.on, ...(s.on || {}) } }; } catch { return { ...DEF }; } })();
 // 예전 설정(60분 · 15분 칸이 따로) — 처음 나온 자리를 합친 칸으로, 둘 중 하나라도 켜져 있었으면 켠다
 if ((S.order || []).some(k => k === "h60" || k === "m15") && !S.order.includes("now")) {
@@ -54,6 +54,21 @@ const STEPS = { h60: [0.1, 1, 5, 10, 20, 30, 50], m15: [0.1, 0.5, 2, 5, 8, 12, 1
 const LADDER = [[0.1, 1, 2, 4, 7, 10, 15], [0.1, 2, 5, 10, 15, 20, 30], [0.1, 5, 10, 20, 30, 45, 60], [0.1, 10, 20, 40, 60, 90, 120],
   [0.1, 20, 50, 80, 120, 180, 250], [1, 30, 80, 150, 250, 350, 500], [1, 50, 150, 300, 450, 600, 800]];
 const colOf = (v, st) => { let k = -1; for (let i = 0; i < st.length; i++) if (v >= st[i]) k = i; return k < 0 ? null : COLS[k]; };
+/* 특보 — PC 지도와 같은 단계 색(주의보 노랑 · 경보 빨강 · 중대경보 보라). 비 색(파랑 · 초록)과 헷갈리지 않는다 */
+const LVC = { watch: "#E8B23A", warn: "#F2543D", severe: "#A265E8" }, LVR = { severe: 3, warn: 2, watch: 1 }, LVN = { watch: "주의보", warn: "경보", severe: "중대경보" };
+// 시군 → [{ name, lv }](높은 단계 먼저). 바다 특보 · 지난 때는 빼고, 세부구역(○○북부)만 걸려도 그 시군 전체로 긋는다
+function alertSig() {
+  const m = new Map(), a = D.alerts;
+  if (P.past || !a || a.err) return m;
+  const sigOf = reg => { if (/바다|해상/.test(reg)) return null; for (const s of SIGB.keys()) if (reg.startsWith(s)) return s; return null; };
+  for (const g of a.groups || []) {
+    if (g.sea || !LVC[g.lv]) continue;
+    const ns = [...(g.siguns || []), ...(g.regions || [])].map(sigOf);      // "창원" · "창원시" · "하동군북부" 모두 시군 이름으로
+    for (const n of new Set(ns)) if (n && SIGB.has(n)) { const l = m.get(n) || []; if (!l.some(it => it.name === g.name)) l.push({ name: g.name, lv: g.lv }); m.set(n, l); }
+  }
+  for (const l of m.values()) l.sort((p, q) => LVR[q.lv] - LVR[p.lv]);
+  return m;
+}
 
 /* ── 자료 ── */
 // ?sig=창원 — 그 시군을 펼친 채로 연다(링크로 보내기)
@@ -82,6 +97,7 @@ async function fetchGrid(key, params) {
 async function loadGrid() {
   const H = span();
   D.gridErr = "";
+  if (S.mode === "al") { D.grid = null; OFF = null; return; }          // 특보만 — 비 격자는 받지 않는다
   try {
     if (S.mode === "acc" && !P.past) {
       D.grid = await fetchGrid("acc", { hours: H, since: "hours" });
@@ -129,7 +145,7 @@ async function loadTrend(kind, tm) {
   D.trend[kind] = by;
   paintPart("now");
 }
-async function loadAlerts() { try { D.alerts = (await getJson("/api/alerts")).data || {}; } catch (e) { D.alerts = { err: e.message }; } }
+async function loadAlerts() { try { const j = await getJson("/api/alerts"); D.alerts = { ...(j.data || {}), base: j.base_time || "" }; } catch (e) { D.alerts = { err: e.message }; } }
 // 오늘 더 올 비 · 내일 올 비 — PC 대시보드 위 카드와 같은 /api/grid/emdday(단기 5km, 읍면동마다 그날 합 + 매시 값)
 async function loadDay(k) { try { D.day[k] = await getJson(`/api/grid/emdday?layer=${k}`); } catch (e) { D.day[k] = { err: e.message }; } }
 
@@ -137,7 +153,7 @@ async function loadAll() {
   $("tm").textContent = "불러오는 중…";
   const jobs = [loadRain(), loadGrid()];
   if (S.on.now) jobs.push(loadNow("h60"), loadNow("m15"));
-  if (S.on.alert && !P.past) jobs.push(loadAlerts());
+  if ((S.on.alert || S.al || S.mode === "al") && !P.past) jobs.push(loadAlerts());
   if (S.on.chart && !P.past) jobs.push(loadDay("shrt_today"), loadDay("shrt_tomorrow"));
   await Promise.all(jobs);
   D.tm = new Date();
@@ -159,16 +175,16 @@ function paintHead() {
 /* ── 지도 ── */
 let V = null, OFF = null;               // 보기(칸 → 화면) · 칠한 그림
 function mapHtml() {
-  const M = { acc: "누적", h60: "60분", m15: "15분" };
+  const M = { acc: "누적", h60: "60분", m15: "15분", al: "특보" };
   // 머리줄 · 칩이 지도 위에 떠 있으므로(m.html .top · .chips) 그 높이만큼 지도를 더 길게.
   // 확대 · 축소는 손가락(두 손가락 · 끌기)과 시군 누르기로 — 단추는 확대됐을 때 '전체'만. 글 · 단추는 오른쪽에 모은다(경남은 서쪽이 튀어나와서)
   return `<div class="map" id="map" style="height:${Math.round(innerHeight * S.mh / 100) + TOPH()}px"><canvas id="cv"></canvas>
-    <div class="br"><button class="fit" data-z="fit" id="m-fit" hidden>⤢ 전체</button><div class="lg" id="m-lg"></div>
+    <div class="br"><div class="bb"><button class="fit" data-z="fit" id="m-fit" hidden>⤢ 전체</button><button class="alt${S.al ? " on" : ""}" data-al="1" id="m-al"${S.mode === "al" ? " hidden" : ""} aria-pressed="${S.al}">⚠ 특보</button></div><div class="lg" id="m-lg"></div><div class="lg" id="m-alg" hidden></div>
     <div class="tabs">${Object.entries(M).map(([k, t]) => `<button data-mm="${k}" class="${k === S.mode ? "on" : ""}">${t}</button>`).join("")}</div></div>
     <div class="tip" id="m-tip" hidden></div><div class="msg" id="m-msg" hidden></div></div>`;
 }
 function stepsNow() {
-  if (S.mode !== "acc") return STEPS[S.mode];
+  if (S.mode !== "acc") return STEPS[S.mode] || STEPS.h60;
   let hi = 0;
   const g = D.grid;
   if (g) for (let i = 0; i < g.u.length; i++) { const v = g.u[i]; if (v !== 65535 && MSIG[i] && v > hi) hi = v; }
@@ -260,7 +276,24 @@ function drawMap() {
   x.setTransform(dpr * V.s, 0, 0, dpr * V.s, dpr * V.ox, dpr * V.oy);
   const o = offscreen();
   if (o) { x.imageSmoothingEnabled = false; x.drawImage(o.c, 0, 0); }
+  const AL = alertSig(), fillAl = S.mode === "al", lineAl = !fillAl && S.al;
+  // 특보만 보기 — 시군을 가장 높은 단계 색으로 칠한다(비 격자 없이)
+  if (fillAl) for (const [n, list] of AL) { const b = SIGB.get(n); if (b) { x.fillStyle = LVC[list[0].lv] + "99"; x.fill(b.path); } }
   if (PATHS) { x.strokeStyle = "rgba(220,235,250,.55)"; x.lineWidth = 1.1 / V.s; x.stroke(PATHS); }
+  // 비와 같이 볼 때 — 시군 안쪽 테두리 띠만(특보가 여럿이면 안쪽으로 겹친다). 칠한 비는 그대로 보인다.
+  // 특보만 볼 때도 둘째 특보부터는 띠로(칠한 색은 첫째 = 가장 높은 단계)
+  for (const [n, list] of AL) {
+    const b = SIGB.get(n); if (!b) continue;
+    const ls = fillAl ? list.slice(1) : list, bw = 3.2 / V.s;
+    if (!ls.length || !(lineAl || fillAl)) continue;
+    x.save(); x.clip(b.path);
+    ls.forEach((it, k) => {
+      const w = (ls.length - k) * bw * 2;                // 바깥 띠가 가장 높은 단계
+      x.strokeStyle = "#0a121bcc"; x.lineWidth = w + 1.6 / V.s; x.stroke(b.path);
+      x.strokeStyle = LVC[it.lv]; x.lineWidth = w; x.stroke(b.path);
+    });
+    x.restore();
+  }
   const sb = V.sel && SIGB.get(V.sel);              // 누른 시군 — 굵게
   if (sb) { x.strokeStyle = "#000c"; x.lineWidth = 5 / V.s; x.stroke(sb.path); x.strokeStyle = "#fff"; x.lineWidth = 2.2 / V.s; x.stroke(sb.path); }
   x.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -284,16 +317,36 @@ function drawMap() {
     const px = V.ox + l.x * V.s, py = V.oy + l.y * V.s;
     if (px < -20 || py < -10 || px > W + 20 || py > H + 10) continue;
     x.lineWidth = 3; x.strokeStyle = "#0a121bcc"; x.strokeText(l.n, px, py); x.fillStyle = "#e3ecf6"; x.fillText(l.n, px, py);
+    // 특보만 볼 때 — 이름 밑에 특보 종류(호우 · 강풍 …)
+    const al = fillAl && AL.get(l.n);
+    if (al) {
+      x.font = "600 10px sans-serif";
+      const t = [...new Set(al.map(it => it.name.replace(/(중대)?(주의보|경보)$/, "")))].join("·");
+      x.strokeText(t, px, py + 12); x.fillStyle = "#fff"; x.fillText(t, px, py + 12);
+      x.font = "600 11px sans-serif";
+    }
   }
   // 제목 · 범례 · 알림
-  const M = { acc: P.past ? `${span()}시간 누적(60분 격자 합)` : `${P.H === "today" ? "오늘 0시부터" : `${span()}시간`} 누적`, h60: "60분 강수량", m15: "15분 강수량" };
+  const M = { acc: P.past ? `${span()}시간 누적(60분 격자 합)` : `${P.H === "today" ? "오늘 0시부터" : `${span()}시간`} 누적`, h60: "60분 강수량", m15: "15분 강수량", al: "특보" };
   const gt = g?.tm && /^\d{12}$/.test(g.tm) ? ` · ${hm(tmDate(g.tm))}` : "";
   // 제목은 범례 앞에 짧게(층 이름은 아래 탭에 있다) — 오른쪽 아래 묶음을 두 줄로
   const ttl = `${S.mode === "acc" ? M.acc : M[S.mode].replace(" 강수량", "")}${gt}${g?.miss ? ` · 빈 시각 ${g.miss}` : ""}`;
   const st = o?.st || stepsNow();
-  $("m-lg").innerHTML = `<b>${esc(ttl)}</b>` + st.map((v, i) => `<i style="background:${COLS[i]}"></i>${v}`).join(" ") + " ㎜";
+  const lvs = [...new Set([...AL.values()].flat().map(it => it.lv))].sort((a, b) => LVR[b] - LVR[a]);
+  const lvLg = cls => lvs.map(lv => `<i class="${cls}" style="--c:${LVC[lv]}"></i>${LVN[lv]}`).join(" ");
   const fb = $("m-fit"); if (fb) fb.hidden = V.s <= V.s0 * 1.02 && !V.sel;
   const msg = $("m-msg");
+  if (fillAl) {
+    $("m-alg").hidden = true;
+    const a = D.alerts;
+    $("m-lg").innerHTML = `<b>기상특보${a?.base ? ` · ${esc(a.base)}` : ""}</b>` + (lvLg("af") || "");
+    msg.hidden = !!AL.size;
+    msg.textContent = P.past ? "지난 때 특보는 지도에 없습니다(지금 것만)" : !a ? "불러오는 중…" : a.err ? `특보를 못 받았습니다 — ${a.err}` : "경남에 내려진 특보가 없습니다";
+    return;
+  }
+  $("m-lg").innerHTML = `<b>${esc(ttl)}</b>` + st.map((v, i) => `<i style="background:${COLS[i]}"></i>${v}`).join(" ") + " ㎜";
+  // 특보 테두리 범례는 따로 한 줄(비 범례가 길어 한 줄에 넣으면 깨진다)
+  const alg = $("m-alg"); alg.hidden = !(lineAl && lvs.length); if (!alg.hidden) alg.innerHTML = `<b>특보 테두리</b>${lvLg("ab")}`;
   msg.hidden = !!o;
   if (!o) msg.textContent = D.gridErr ? `지도를 못 받았습니다 — ${D.gridErr}` : g ? "이 격자 모양은 아직 그리지 않습니다" : "불러오는 중…";
 }
@@ -320,7 +373,20 @@ function bindMap() {
   const pts = new Map(); let moved = 0, pinch = null, last = null;
   m.onclick = e => {
     const z = e.target.dataset.z, mm = e.target.dataset.mm;
-    if (mm) { S.mode = mm; save(); D.grid = null; OFF = null; m.querySelectorAll("[data-mm]").forEach(b => b.classList.toggle("on", b.dataset.mm === mm)); drawMap(); loadGrid().then(drawMap); return; }
+    // 특보를 아직 안 받았으면(특보 칸을 꺼 두었으면) 그때 받는다
+    const needAl = () => { if (!D.alerts && !P.past) loadAlerts().then(drawMap); };
+    if (mm) {
+      S.mode = mm; save(); D.grid = null; OFF = null;
+      m.querySelectorAll("[data-mm]").forEach(b => b.classList.toggle("on", b.dataset.mm === mm));
+      $("m-al").hidden = mm === "al";                     // 특보만 볼 때는 켬/끔이 뜻이 없다
+      if (mm === "al") needAl();
+      drawMap(); loadGrid().then(drawMap); return;
+    }
+    if (e.target.dataset.al) {
+      S.al = !S.al; save(); e.target.classList.toggle("on", S.al); e.target.setAttribute("aria-pressed", S.al);
+      if (S.al) needAl();
+      return drawMap();
+    }
     if (z === "fit") { cancelAnimationFrame(zoomSig.raf); fitView(); drawMap(); $("m-tip").hidden = true; }
   };
   m.addEventListener("wheel", e => { e.preventDefault(); const r = m.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
@@ -353,8 +419,12 @@ function bindMap() {
       // 다른 시군을 누르면 먼저 그 시군으로 확대(값은 한 번 더 누르면). 격자가 없어도 시군 칸(MSIG)으로 안다
       const sg = sigAt(px, py);
       if (sg && sg !== V.sel && SIGB.has(sg)) { tip.hidden = true; zoomSig(sg); return; }
-      if (!c || c.v === 65535) { tip.hidden = true; return; }
-      tip.innerHTML = `${c.sig ? `<b>${esc(c.sig)}</b> ` : ""}${(c.v / 10).toFixed(1)}㎜`;
+      // 그 시군 특보도 같이(켜 두었거나 특보만 볼 때)
+      const al = (S.al || S.mode === "al") && sg ? alertSig().get(sg) : null;
+      const alT = al ? al.map(it => `<span style="color:${LVC[it.lv]}">${esc(it.name)}</span>`).join(" · ") : "";
+      const val = c && c.v !== 65535 && S.mode !== "al" ? `${(c.v / 10).toFixed(1)}㎜` : "";
+      if (!val && !alT) { tip.hidden = true; return; }
+      tip.innerHTML = `${sg || c?.sig ? `<b>${esc(sg || c.sig)}</b> ` : ""}${val}${val && alT ? "<br>" : ""}${alT}`;
       tip.style.left = px + "px"; tip.style.top = py + "px"; tip.hidden = false;
     }
   };
