@@ -95,6 +95,12 @@ button{font:inherit;color:inherit}
 /* 제목은 오른쪽 위 한 줄(제목 · 기간 · ⚙ · ☰), 설명은 그 밑 오른쪽 — 왼쪽 위(거창 · 함양)는 지도에 */
 .top .tt{display:contents;pointer-events:none}.top .tt b{display:block;font-size:14px;white-space:nowrap;margin-right:2px;text-shadow:0 1px 3px #000,0 0 8px #0a121b}
 .top .tt small{order:9;flex-basis:100%;text-align:right;font-size:10.5px;color:var(--sub);margin:-3px 6px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 3px #000,0 0 8px #0a121b}
+/* 시군 펼침 — 이름 옆 작은 ▾, 펼치면 순위 칸 위를 덮는 판(위아래 스크롤) */
+.deck{position:relative}
+.rr .nm{display:flex;align-items:center;gap:3px;min-width:0}.rr .nm b{font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.rr .op{flex:none;border:0;background:#1c2a3a;color:var(--sub);width:16px;height:14px;line-height:14px;padding:0;border-radius:4px;font-size:9px;cursor:pointer}.rr .op.on{background:var(--acc);color:#fff}
+.dp{position:absolute;inset:0;z-index:3;background:var(--card);overflow-y:auto;touch-action:pan-y;padding:6px 10px 10px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}.dp[hidden]{display:none}
+.dp .dph{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:600;margin-bottom:4px}.dp .dph button{border:0;background:#1c2a3a;border-radius:8px;padding:3px 10px;font-size:12px;cursor:pointer}
 .map .pos{display:grid;grid-template-columns:repeat(3,auto);gap:3px;align-items:center;justify-items:center;pointer-events:auto}
 .map .pos button{border:0;padding:0;width:16px;height:16px;border-radius:8px;background:#1c2a3acc;color:#7d90a5;font-size:8.5px;line-height:16px;cursor:pointer;white-space:nowrap;transition:all .2s}
 .map .pos button.on{width:auto;min-width:16px;height:20px;padding:0 7px;border-radius:10px;background:var(--acc);color:#fff;font-size:11px;font-weight:600;line-height:20px}
@@ -213,6 +219,6 @@ button{font:inherit;color:inherit}
 <div class="toast" id="toast"></div>
 <script src="/vendor/topojson-client.min.js"></script>
 <!-- ?v= — Cloudflare 가 js 를 4시간 캐시한다(html 은 no-cache). js/m.js 를 고치면 이 값을 올린다 -->
-<script src="/js/m.js?v=20261216a"></script>
+<script src="/js/m.js?v=20261216b"></script>
 </body>
 </html>

@@ -889,7 +889,17 @@ function deckSub() {
   if (t !== "now") { const j = D.day[t]; return j?.day ? `${+j.day.slice(4, 6)}.${+j.day.slice(6, 8)}. 하루 합 · 단기 5km` : "단기 5km"; }
   const j = D.now[l]; return j?.tm && /^\d{12}$/.test(j.tm) ? `${hm(tmDate(j.tm))} · 500m 최대` : "500m 최대";
 }
-function deckHtml() { return `<div class="deck" id="deck"><div class="dk" id="dk"></div></div>`; }   // 높이 = 지도 밑 남은 자리 전부(CSS flex)
+function deckHtml() { return `<div class="deck" id="deck"><div class="dk" id="dk"></div><div class="dp" id="dp" hidden></div></div>`; }
+// 시군 펼침 — 순위 줄 시군 이름 옆 ▾ 를 누르면 순위 칸 위에 그 시군 누적 양상(꺾은선 · 예측 면) + 다우지점별 누적.
+// 줄을 누르면 지도 확대(그대로), 밀면 층 · 때(그대로) — 겹치지 않게 펼침은 작은 단추로만. 펼침 안은 위아래로 스크롤
+function renderDp() {
+  const dp = $("dp"); if (!dp) return;
+  const x = D.open && D.rain ? sigRows().find(r => r.n === D.open) : null;
+  document.querySelectorAll("#dk [data-op]").forEach(b => b.classList.toggle("on", b.dataset.op === D.open));
+  if (!x) { dp.hidden = true; dp.innerHTML = ""; return; }
+  dp.hidden = false;
+  dp.innerHTML = `<div class="dph"><span>${esc(x.n)} 다우지점 · ${f1(x.sum)}㎜</span><button data-dpx="1" aria-label="닫기">✕ 닫기</button></div>${detailHtml(x)}`;
+}   // 높이 = 지도 밑 남은 자리 전부(CSS flex)
 function renderDeck(dir) {
   const dk = $("dk"); if (!dk) return;
   const l = S.mode, ts = TIMES(), t = ts[D.ti] ?? "now", sel = V?.sel;
@@ -901,13 +911,16 @@ function renderDeck(dir) {
   const more = rows.length > 18 ? rows.length - 18 : 0; rows = rows.slice(0, 18);
   const mx = Math.max(l === "m15" ? 2 : 5, ...rows.map(x => (x.v || 0) + (x.fc || 0)));
   const st = l === "acc" || t !== "now" ? null : STEPS[l];   // 60 · 15분 '지금'만 칸 색
+  // 시군 줄(읍면동 · 특보 줄 말고)이면 이름 옆 ▾ — 그 시군 다우지점 · 양상 펼침
+  const canOp = !r.emd && !r.al && !!D.rain;
+  const nm = x => `<span class="nm"><b>${esc(x.n)}${x.sub ? ` <small>${esc(x.sub)}</small>` : ""}</b>${canOp ? `<button class="op${D.open === x.n ? " on" : ""}" data-op="${esc(x.n)}" aria-label="${esc(x.n)} 다우지점 펼치기">▾</button>` : ""}</span>`;
   const row = (x, i) => {
     if (r.al) return `<div class="rr" data-rs="${esc(x.n)}"><span>${esc(x.n)}</span><span class="alc">${x.al.map(it => `<em style="--c:${LVC[it.lv]}">${esc(it.name)}</em>`).join("") || '<small class="hint">—</small>'}</span></div>`;
-    if (x.v == null) return `<div class="rr" data-rs="${esc(x.n)}"><span>${esc(x.n)}</span><div class="bar"></div><span class="v hint">—</span></div>`;
+    if (x.v == null) return `<div class="rr" data-rs="${esc(x.n)}">${nm(x)}<div class="bar"></div><span class="v hint">—</span></div>`;
     const w = x.v / mx * 100, c = st ? colOf(x.v, st) || "#2a3b4f" : "var(--acc)";
     const bar = r.fb ? `<i class="fb" style="width:${Math.max(1.5, w)}%;--sw:${(i % 6) * 420}ms"></i>`
       : `<i style="width:${w}%;background:${c}"></i>${x.fc > 0 ? `<i class="fb" style="width:${x.fc / mx * 100}%;--sw:${(i % 6) * 420}ms"></i>` : ""}`;
-    return `<div class="rr" data-rs="${esc(x.n)}"><span>${esc(x.n)}${x.sub ? ` <small>${esc(x.sub)}</small>` : ""}</span><div class="bar">${bar}</div><span class="v">${r.fb ? "~" : ""}${f1(x.v)}${x.fc >= 0.1 ? `<small>+${f1(x.fc)}</small>` : ""}</span></div>`;
+    return `<div class="rr" data-rs="${esc(x.n)}">${nm(x)}<div class="bar">${bar}</div><span class="v">${r.fb ? "~" : ""}${f1(x.v)}${x.fc >= 0.1 ? `<small>+${f1(x.fc)}</small>` : ""}</span></div>`;
   };
   // 순위 칸은 줄만(설명 없이 — 18줄이 한 화면에). 지금 보는 것은 오른쪽 위 머리줄(m-ttl): 제목 · 때 · 점(때), 층 이름(누르면 그 층)
   const rcv = t === "now" && D.tm && !P.past ? ` · ${hm(D.tm)}` : "";
@@ -922,11 +935,13 @@ function renderDeck(dir) {
     return `<button data-pos="${x},${i}" class="${on ? "on" : ""}"${off ? " disabled style=\"opacity:.3\"" : ""} aria-label="${LNAME[x]} ${c === "now" ? "지금" : TSHORT[c][1]}">${on ? s2 : s1}</button>`;
   }).join("")).join("");
   dk.innerHTML = `<div class="dl${dir ? ` in-${dir}` : ""}">${rows.length ? rows.map(row).join("") : `<p class="hint">${r.wait ? "불러오는 중…" : "자료가 없습니다"}</p>`}</div>`;
+  if (D.open && !canOp) D.open = null;                 // 읍면동 · 특보 줄로 바뀌면 펼침 닫음
+  renderDp();
 }
 function bindDeck() {
   const d = $("deck"); if (!d) return;
   let p0 = null, swiped = false;
-  d.addEventListener("pointerdown", e => { p0 = [e.clientX, e.clientY]; swiped = false; });
+  d.addEventListener("pointerdown", e => { p0 = e.target.closest("#dp, [data-op]") ? null : [e.clientX, e.clientY]; swiped = false; });   // 펼침 안 · ▾ 는 밀기 아님
   d.addEventListener("pointercancel", () => { p0 = null; });
   d.addEventListener("pointerup", e => {
     if (!p0) return;
@@ -943,6 +958,12 @@ function bindDeck() {
   });
   d.addEventListener("click", e => {
     if (swiped) { swiped = false; return; }
+    const op = e.target.closest("[data-op]")?.dataset.op;
+    if (op) { D.open = D.open === op ? null : op; D.stn = null; return renderDp(); }
+    if (e.target.closest("[data-dpx]")) { D.open = null; return renderDp(); }
+    const stn = e.target.closest("#dp [data-stn]")?.dataset.stn;
+    if (stn) { e.stopPropagation(); D.stn = stn; return renderDp(); }
+    if (e.target.closest("#dp")) return;
     const r = e.target.closest("[data-rs]");
     if (r && !V?.sel && SIGB.has(r.dataset.rs)) zoomSig(r.dataset.rs);
   });
