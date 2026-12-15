@@ -27,7 +27,7 @@ function toast(t, ms = 2600) { const e = $("toast"); e.textContent = t; e.style.
 
 /* ── 설정(이 휴대폰에만) ── */
 const PARTS = { chart: "시군 기간 누적 · 오늘/내일 올 비(옆으로 밀기)", now: "시군별 60분 · 15분 강수량", alert: "기상특보" };
-const DEF = { order: ["chart", "now", "alert"], on: { chart: true, now: true, alert: true }, mh: 32, sort: "관제순", fc: true, h1: true, mode: "h60", H: 12, al: true, pal: "mono", nb: "grid" };
+const DEF = { order: ["chart", "now", "alert"], on: { chart: true, now: true, alert: true }, mh: 32, sort: "관제순", fc: true, h1: true, mode: "h60", H: 12, al: true, pal: "mono", nb: "grid", cv: "emd" };
 let S = (() => { try { const s = JSON.parse(localStorage.getItem("gn-m") || "{}"); return { ...DEF, ...s, on: { ...DEF.on, ...(s.on || {}) } }; } catch { return { ...DEF }; } })();
 // 예전 설정(60분 · 15분 칸이 따로) — 처음 나온 자리를 합친 칸으로, 둘 중 하나라도 켜져 있었으면 켠다
 if ((S.order || []).some(k => k === "h60" || k === "m15") && !S.order.includes("now")) {
@@ -187,7 +187,7 @@ function mapHtml() {
   // 머리줄 · 칩이 지도 위에 떠 있으므로(m.html .top · .chips) 그 높이만큼 지도를 더 길게.
   // 확대 · 축소는 손가락(두 손가락 · 끌기)과 시군 누르기로 — 단추는 확대됐을 때 '전체'만. 글 · 단추는 오른쪽에 모은다(경남은 서쪽이 튀어나와서)
   return `<div class="map" id="map" style="height:${Math.round(innerHeight * S.mh / 100) + TOPH()}px"><canvas id="cv"></canvas><canvas id="cv2" class="ov"></canvas>
-    <div class="br"><div class="bb"><button class="fit" data-z="fit" id="m-fit" hidden>⤢ 전체</button><button class="alt${S.al ? " on" : ""}" data-al="1" id="m-al"${S.mode === "al" ? " hidden" : ""} aria-pressed="${S.al}">⚠ 특보</button></div><div class="lg" id="m-lg"></div><div class="lg" id="m-alg" hidden></div>
+    <div class="br"><div class="bb"><button class="fit" data-z="fit" id="m-fit" hidden>⤢ 전체</button><button class="alt cv" data-cv="1" id="m-cv" hidden></button><button class="alt${S.al ? " on" : ""}" data-al="1" id="m-al"${S.mode === "al" ? " hidden" : ""} aria-pressed="${S.al}">⚠ 특보</button></div><div class="lg" id="m-lg"></div><div class="lg" id="m-alg" hidden></div>
     <div class="tabs">${Object.entries(M).map(([k, t]) => `<button data-mm="${k}" class="${k === S.mode ? "on" : ""}">${t}</button>`).join("")}</div></div>
     <div class="tip" id="m-tip" hidden></div><div class="msg" id="m-msg" hidden></div></div>`;
 }
@@ -239,6 +239,48 @@ function buildGeo() {
     if (gn && p.lx != null) LABELS.push({ n: p.sigun, x: X(p.lx), y: Y(p.ly) });
   }
 }
+/* 읍면동 — 시군을 누르면 그 시군 읍면동 경계와 읍면동마다 이름 · 값. 값은 **지금 지도 격자**(누적 · 60분 · 15분, 지난 때도)에서
+   그 읍면동 칸의 가장 큰 값 — 칸마다 읍면동 번호(mask_emd.u16, PC 와 같은 것)로 휴대폰이 바로 센다(서버 따로 안 부름).
+   「읍면동 ⇄ 500m」 단추(S.cv)로 칸마다 값(500m)으로도. 경계 · 칸 지도는 처음 시군을 누를 때 한 번 받는다 */
+let MEMD = null, EMDF = null, EMDN = null, EMDP = null, EMV = null;
+function ensureEmd() {
+  if (!EMDP) EMDP = Promise.all([
+    fetch("/api/grid/geo/mask_emd.u16.gz").then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))),
+    getJson("/api/grid/geo/emd.topo.json"),
+  ]).then(([b, t]) => {
+    MEMD = new Uint16Array(b); EMDF = new Map(); EMDN = new Map();
+    const X = x => x - HB.i0 + 0.5, Y = y => HB.h - 0.5 - (y - HB.j0);       // 시군 경계와 같은 좌표(격자 칸 번호)
+    for (const f of topojson.feature(t, t.objects.emd).features) {
+      const p = f.properties || {}, path = new Path2D();
+      const polys = f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates;
+      for (const poly of polys) for (const ring of poly) ring.forEach(([x, y], i) => i ? path.lineTo(X(x), Y(y)) : path.moveTo(X(x), Y(y)));
+      if (!EMDF.has(p.sigun)) EMDF.set(p.sigun, []);
+      EMDF.get(p.sigun).push({ id: p.id, name: p.name, x: X(p.lx), y: Y(p.ly), path });
+      EMDN.set(p.id, p.name);
+    }
+  }).catch(() => { EMDP = null; });
+  return EMDP;
+}
+const emdOf = s => (s && EMDF?.get(s)) || null;
+// 그 시군 읍면동마다 가장 큰 값(㎜) — 격자 · 시군이 같으면 다시 세지 않는다
+function emdVals(sig) {
+  const g = D.grid; if (!g || !MEMD || g.u.length !== MEMD.length) return null;
+  if (EMV && EMV.g === g && EMV.sig === sig) return EMV.m;
+  const ids = new Set((emdOf(sig) || []).map(e => e.id)), m = new Map();
+  for (let i = 0; i < g.u.length; i++) {
+    const id = MEMD[i]; if (!ids.has(id)) continue;
+    const v = g.u[i]; if (v !== 65535 && v > (m.get(id) ?? -1)) m.set(id, v);
+  }
+  for (const [k, v] of m) m.set(k, v / 10);
+  EMV = { g, sig, m };
+  return m;
+}
+function emdAt(px, py) {
+  if (!MEMD || !V || !HB) return "";
+  const c = Math.floor((px - V.ox) / V.s), ry = Math.floor((py - V.oy) / V.s);
+  if (c < 0 || ry < 0 || c >= HB.w || ry >= HB.h) return "";
+  return EMDN.get(MEMD[(HB.h - 1 - ry) * HB.w + c]) || "";
+}
 // 위에 떠 있는 머리줄 높이(지도를 그만큼 길게, 그 밑으로 맞춘다)
 // 처음 잰 값(띠로 바뀐 뒤 다시 재면 지도 높이가 흔들린다)
 const TOPH = () => TOPH.v ||= document.querySelector("#app .top")?.offsetHeight || 64;
@@ -262,6 +304,7 @@ function zoomSig(n) {
   to.s = Math.max(V.s0, Math.min(V.s0 * 40, to.s));
   const from = { s: V.s, ox: V.ox, oy: V.oy }, t0 = performance.now();
   V.sel = n; const v = V;
+  ensureEmd().then(() => drawMap());                // 읍면동 경계 · 칸 지도 — 처음 한 번
   cancelAnimationFrame(zoomSig.raf);
   const step = () => {
     const k = Math.min(1, Math.max(0, (performance.now() - t0) / 300)), e = 1 - (1 - k) ** 3;
@@ -339,12 +382,15 @@ function drawMap() {
   }
   const sb = V.sel && SIGB.get(V.sel);              // 누른 시군 — 굵게
   if (sb) { x.strokeStyle = "#000c"; x.lineWidth = 5 / V.s; x.stroke(sb.path); x.strokeStyle = "#fff"; x.lineWidth = 2.2 / V.s; x.stroke(sb.path); }
+  // 고른 시군 읍면동 경계(가늘게)
+  const ef = emdOf(V.sel);
+  if (ef) { x.strokeStyle = "rgba(220,235,250,.4)"; x.lineWidth = 0.8 / V.s; for (const e of ef) x.stroke(e.path); }
   startAnim();                                      // 경보 이상 테두리(위 캔버스) — 보기가 바뀌면 같이
   x.setTransform(dpr, 0, 0, dpr, 0, 0);
   // 칸 값 — 칸이 22px 넘게 크면
   const g = D.grid;
-  if (g && o && V.s >= 22) {
-    x.font = `${Math.min(13, V.s * 0.42)}px sans-serif`; x.textAlign = "center"; x.textBaseline = "middle";
+  if (g && o && V.s >= (ef ? 18 : 22) && !(ef && S.cv !== "grid")) {   // 시군을 골랐으면 읍면동 값이 대신(500m 칸 ⇄ 이면 칸 값)
+    x.font = `${Math.min(13, Math.max(8, V.s * 0.42))}px sans-serif`; x.textAlign = "center"; x.textBaseline = "middle";
     const c0 = Math.max(0, Math.floor(-V.ox / V.s)), c1 = Math.min(g.w - 1, Math.ceil((W - V.ox) / V.s));
     const r0 = Math.max(0, Math.floor(-V.oy / V.s)), r1 = Math.min(g.h - 1, Math.ceil((H - V.oy) / V.s));
     for (let ry = r0; ry <= r1; ry++) for (let c = c0; c <= c1; c++) {
@@ -360,6 +406,7 @@ function drawMap() {
   for (const l of LABELS) {
     const px = V.ox + l.x * V.s, py = V.oy + l.y * V.s;
     if (px < -20 || py < -10 || px > W + 20 || py > H + 10) continue;
+    if (ef && S.cv !== "grid" && l.n === V.sel) continue;           // 고른 시군은 읍면동 이름이 대신
     x.lineWidth = 3; x.strokeStyle = "#0a121bcc"; x.strokeText(l.n, px, py); x.fillStyle = "#e3ecf6"; x.fillText(l.n, px, py);
     // 특보만 볼 때 — 이름 밑에 특보 종류(호우 · 강풍 …)
     const al = fillAl && AL.get(l.n);
@@ -368,6 +415,21 @@ function drawMap() {
       const t = [...new Set(al.map(it => it.name.replace(/(중대)?(주의보|경보)$/, "")))].join("·");
       x.strokeText(t, px, py + 12); x.fillStyle = "#fff"; x.fillText(t, px, py + 12);
       x.font = "600 11px sans-serif";
+    }
+  }
+  // 고른 시군 읍면동 — 이름 · 값(큰 값부터, 겹치면 뺀다). 특보만 볼 때는 이름만
+  if (ef && S.cv !== "grid") {
+    const ev = fillAl ? null : emdVals(V.sel), box = [];
+    const items = ef.map(e => ({ e, v: ev?.get(e.id) })).sort((a, b) => (b.v ?? -1) - (a.v ?? -1));
+    x.textAlign = "center"; x.textBaseline = "middle"; x.lineWidth = 3; x.strokeStyle = "#0a121bcc";
+    for (const { e, v } of items) {
+      const px = V.ox + e.x * V.s, py = V.oy + e.y * V.s;
+      if (px < 8 || py < 8 || px > W - 8 || py > H - 8) continue;
+      const vt = v == null ? "" : f1(v), w = 11 * Math.max(e.name.length, vt.length * 0.6) + 6, h = vt ? 28 : 14;
+      if (box.some(b => Math.abs(b.x - px) * 2 < b.w + w && Math.abs(b.y - py) * 2 < b.h + h)) continue;
+      box.push({ x: px, y: py, w, h });
+      x.font = "500 10px sans-serif"; x.strokeText(e.name, px, vt ? py - 7 : py); x.fillStyle = "#cfe3f5"; x.fillText(e.name, px, vt ? py - 7 : py);
+      if (vt) { x.font = "700 12px sans-serif"; x.strokeText(vt, px, py + 7); x.fillStyle = "#fff"; x.fillText(vt, px, py + 7); }
     }
   }
   // 제목 · 범례 · 알림
@@ -379,6 +441,7 @@ function drawMap() {
   const lvs = [...new Set([...AL.values()].flat().map(it => it.lv))].sort((a, b) => LVR[b] - LVR[a]);
   const lvLg = cls => lvs.map(lv => `<i class="${cls}" style="--c:${LVC[lv]}"></i>${LVN[lv]}`).join(" ");
   const fb = $("m-fit"); if (fb) fb.hidden = V.s <= V.s0 * 1.02 && !V.sel;
+  const cb = $("m-cv"); if (cb) { cb.hidden = !ef; cb.textContent = S.cv === "grid" ? "500m 칸 ⇄" : "읍면동 ⇄"; }
   const msg = $("m-msg");
   if (fillAl) {
     $("m-alg").hidden = true;
@@ -436,6 +499,8 @@ function bindMap() {
       if (S.al) needAl();
       return drawMap();
     }
+    // 읍면동 ⇄ 500m 칸 값
+    if (e.target.dataset.cv) { S.cv = S.cv === "grid" ? "emd" : "grid"; save(); return drawMap(); }
     if (z === "fit") { cancelAnimationFrame(zoomSig.raf); fitView(); drawMap(); $("m-tip").hidden = true; }
   };
   m.addEventListener("wheel", e => { e.preventDefault(); const r = m.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
@@ -473,7 +538,8 @@ function bindMap() {
       const alT = al ? al.map(it => `<span style="color:${LVC[it.lv]}">${esc(it.name)}</span>`).join(" · ") : "";
       const val = c && c.v !== 65535 && S.mode !== "al" ? `${(c.v / 10).toFixed(1)}㎜` : "";
       if (!val && !alT) { tip.hidden = true; return; }
-      tip.innerHTML = `${sg || c?.sig ? `<b>${esc(sg || c.sig)}</b> ` : ""}${val}${val && alT ? "<br>" : ""}${alT}`;
+      const en = emdAt(px, py);
+      tip.innerHTML = `${sg || c?.sig ? `<b>${esc(sg || c.sig)}</b> ${en ? `${esc(en)} ` : ""}` : ""}${val}${val && alT ? "<br>" : ""}${alT}`;
       tip.style.left = px + "px"; tip.style.top = py + "px"; tip.hidden = false;
     }
   };
