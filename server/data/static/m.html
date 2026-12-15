@@ -80,6 +80,21 @@ button{font:inherit;color:inherit}
 .top .tm{display:none}
 .chip.alt-c{color:var(--sub)}.chip.alt-c.on{border-color:#E8B23A;color:#ffd27a;background:#2b230fdd}
 .deck{padding:4px 10px}.deck .dl{display:flex;flex-direction:column;justify-content:center}
+/* 2026-12-15 늦게 — 위 줄은 테두리 없는 작은 글자(기간 · ⚙ · ☰)만, 지도는 땅만큼만(빈 바다 없이), 순위 칸이 그 바로 밑 */
+#scroll{padding:calc(env(safe-area-inset-top) + 4px) 8px calc(env(safe-area-inset-bottom) + 4px)}
+.top{right:12px;gap:0;padding-top:calc(env(safe-area-inset-top) + 6px)}
+.top .ic{width:30px;height:26px;border:0;background:none;font-size:15px;color:var(--sub);text-shadow:0 1px 3px #000}
+.chip,.chip.on,.chip.past{border:0;background:none;padding:4px 6px;font-size:12px;color:var(--sub);text-shadow:0 1px 3px #000}
+.chip.past{color:#ffb36b}
+.map .mt{top:4px;flex-direction:row;align-items:baseline;gap:6px;max-width:calc(100% - 158px)}
+.map .mt b{font-size:14px;white-space:nowrap}.map .mt small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.deck{margin-top:6px;padding:3px 10px}.deck .dl{justify-content:flex-start}
+.rr{height:auto;flex:1 1 0;min-height:15px;max-height:26px}
+#body{height:100%;display:flex;flex-direction:column}#body>.map{flex:none}#body>.deck{flex:1;min-height:0}
+/* 지금 자리 — 지도 오른쪽 아래(거제 옆 바다) 3×3: 줄 = 누적 · 60분 · 15분, 칸 = 지금 · 오늘 더 · 내일. 지금 자리만 커지며 이름 */
+.map .pos{display:grid;grid-template-columns:repeat(3,auto);gap:3px;align-items:center;justify-items:center;pointer-events:auto}
+.map .pos button{border:0;padding:0;width:16px;height:16px;border-radius:8px;background:#1c2a3acc;color:#7d90a5;font-size:8.5px;line-height:16px;cursor:pointer;white-space:nowrap;transition:all .2s}
+.map .pos button.on{width:auto;min-width:16px;height:20px;padding:0 7px;border-radius:10px;background:var(--acc);color:#fff;font-size:11px;font-weight:600;line-height:20px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 10px 8px;margin-top:10px}
 .card h3{margin:0 0 6px;font-size:14px;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}.card h3 small{font-weight:400;color:var(--sub);font-size:11.5px}
 .tg{display:flex;gap:5px;flex-wrap:wrap;margin:2px 0 6px}.tg button{border:1px solid var(--line);background:#101a25;border-radius:12px;padding:3px 9px;font-size:11.5px;cursor:pointer}.tg button.on{border-color:var(--acc);background:#18374f}
@@ -195,6 +210,6 @@ button{font:inherit;color:inherit}
 <div class="toast" id="toast"></div>
 <script src="/vendor/topojson-client.min.js"></script>
 <!-- ?v= — Cloudflare 가 js 를 4시간 캐시한다(html 은 no-cache). js/m.js 를 고치면 이 값을 올린다 -->
-<script src="/js/m.js?v=20261215e"></script>
+<script src="/js/m.js?v=20261215f"></script>
 </body>
 </html>

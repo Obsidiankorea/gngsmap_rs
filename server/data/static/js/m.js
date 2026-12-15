@@ -35,6 +35,7 @@ if ((S.order || []).some(k => k === "h60" || k === "m15") && !S.order.includes("
   S.on.now = S.on.h60 !== false || S.on.m15 !== false;
 }
 S.order = [...new Set([...(S.order || []).filter(k => PARTS[k]), ...DEF.order])];
+if (!["acc", "h60", "m15"].includes(S.mode)) S.mode = "acc";          // 특보 층은 없앴다(특보는 지도 테두리 — ⚙ 에서 켬/끔)
 const save = () => { try { localStorage.setItem("gn-m", JSON.stringify(S)); } catch {} };
 try { localStorage.removeItem("gn-desktop"); document.cookie = "gn_desktop=; path=/; max-age=0; SameSite=Lax"; } catch {}          // 모바일 주소로 왔다 = 모바일로 보겠다
 
@@ -177,8 +178,9 @@ function paintHead() {
   const when = P.past ? `${md(P.from)} ${p2(P.from.getHours())}시 ~ ${md(P.to)} ${p2(P.to.getHours())}시`
     : `${r?.minute_tm || r?.base_hour || hm(D.tm || new Date())} 실황${D.tm ? ` · ${hm(D.tm)} 받음` : ""}`;
   $("tm").textContent = `${when} · ${src}${r ? ` ${r.count}곳` : ""}`;
-  $("chips").innerHTML = `<button class="chip ${P.past ? "past" : "on"}" data-c="period">${P.past ? "🕘 지난 때" : "● 실황"}</button>
-    <button class="chip on" data-c="period">${P.past ? `${span()}시간` : P.H === "today" ? "오늘 0시부터" : `지난 ${P.H}시간`}</button>${P.past ? `<button class="chip" data-c="live">실황으로 ↺</button>` : S.mode === "al" ? "" : `<button class="chip alt-c${S.al ? " on" : ""}" data-c="al" aria-pressed="${S.al}">⚠ 특보</button>`}`;
+  // 테두리 없는 작은 글자 — 기간만(실황 · 특보 칩은 뺐다. 특보 테두리 켬/끔은 ⚙)
+  $("chips").innerHTML = P.past ? `<button class="chip past" data-c="period">🕘 ${span()}시간</button><button class="chip" data-c="live">실황 ↺</button>`
+    : `<button class="chip" data-c="period">${P.H === "today" ? "오늘 0시부터" : `지난 ${P.H}시간`} ▾</button>`;
 }
 
 /* ── 지도 ── */
@@ -186,11 +188,11 @@ let V = null, OFF = null;               // 보기(칸 → 화면) · 칠한 그�
 function mapHtml() {
   // 한 화면 고정 — 층 탭은 없다(아래 순위 칸을 위아래로 민다). 왼쪽 위 = 지금 보는 것(제목 · 때 · 층 이름 — 눌러도 바뀐다),
   // 왼쪽 = 작은 세로 범례(하동 옆 빈 바다), 왼쪽 아래 = ‹ 전체, 오른쪽 아래 = 읍면동 ⇄. 특보 켬/끔은 위 칩 줄(paintHead)
-  return `<div class="map" id="map" style="height:${Math.max(220, innerHeight - DECKH() - 22)}px"><canvas id="cv"></canvas><canvas id="cv2" class="ov"></canvas>
-    <div class="mt" id="m-ttl" style="top:${TOPH() - 4}px"></div>
+  return `<div class="map" id="map" style="height:${mapH()}px"><canvas id="cv"></canvas><canvas id="cv2" class="ov"></canvas>
+    <div class="mt" id="m-ttl"></div>
     <button class="fit" data-z="fit" id="m-fit" hidden>‹ 전체</button>
     <div class="bl"><div class="lg v" id="m-lg"></div><div class="lg v" id="m-alg" hidden></div></div>
-    <div class="br"><div class="bb"><button class="alt cv" data-cv="1" id="m-cv" hidden></button></div></div>
+    <div class="br"><div class="bb"><button class="alt cv" data-cv="1" id="m-cv" hidden></button></div><div class="pos" id="m-pos"></div></div>
     <div class="tip" id="m-tip" hidden></div><div class="msg" id="m-msg" hidden></div></div>`;
 }
 function stepsNow() {
@@ -292,17 +294,32 @@ function boxView(x0, x1, y0, y1, W, H, top, bot, side) {
   const s = Math.min((W - 2 * side) / (x1 - x0), (H - top - bot) / (y1 - y0));
   return { s, ox: side + (W - 2 * side - (x1 - x0) * s) / 2 - x0 * s, oy: top + (H - top - bot - (y1 - y0) * s) / 2 - y0 * s };
 }
+// 경남 땅(18 시군)을 둘러싼 칸 상자 — 지도 높이도 이것으로(빈 바다 없이 꽉)
+function landBox() {
+  if (SIGB.size) {
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (const b of SIGB.values()) { x0 = Math.min(x0, b.x0); x1 = Math.max(x1, b.x1); y0 = Math.min(y0, b.y0); y1 = Math.max(y1, b.y1); }
+    if (x1 > x0 && y1 > y0) return { x0, x1, y0, y1 };
+  }
+  return { x0: 20, x1: HB.w - 10, y0: 20, y1: HB.h - 30 };
+}
+const MAPTOP = 22;                       // 지도 맨 위 한 줄(제목 · 기간 · ⚙ · ☰) — 거창 머리와 조금 겹쳐도 된다
+// 지도 높이 = 폭에 맞춘 땅 높이 + 맨 위 줄. 순위 칸(18줄)이 적어도 15px 씩은 남게
+function mapH() {
+  const W = Math.min(innerWidth, document.documentElement.clientWidth || innerWidth) - 16 - 2, b = HB ? landBox() : { x0: 0, x1: 390, y0: 0, y1: 330 };
+  const h = Math.round(MAPTOP + (b.y1 - b.y0) * W / (b.x1 - b.x0) + 4);
+  return Math.max(200, Math.min(h, innerHeight - 18 * 15 - 30));
+}
 function fitView() {
   const m = $("map"); if (!m) return;
-  const W = m.clientWidth, H = m.clientHeight;
-  // 경남 땅만 꽉 차게(부산 · 울산 둘레 칸은 조금 잘려도 된다). 위 머리줄은 오른쪽에만 있어 반만 비운다(조금 가려도 된다)
-  const v = boxView(20, HB.w - 10, 20, HB.h - 30, W, H, TOPH() * 0.5, 20, 0);
+  const W = m.clientWidth, H = m.clientHeight, b = landBox();
+  const v = boxView(b.x0, b.x1, b.y0, b.y1, W, H, MAPTOP, 2, 0);
   V = { ...v, s0: v.s, W, H, sel: null };
 }
 // 시군을 누르면 그 시군이 화면에 차게 — 0.3초 동안 옮겨 간다
 function zoomSig(n) {
   const b = SIGB.get(n); if (!b || !V) return;
-  const to = boxView(b.x0, b.x1, b.y0, b.y1, V.W, V.H, TOPH() + 12, 46, 18);
+  const to = boxView(b.x0, b.x1, b.y0, b.y1, V.W, V.H, MAPTOP + 14, 30, 18);
   to.s = Math.max(V.s0, Math.min(V.s0 * 40, to.s));
   const from = { s: V.s, ox: V.ox, oy: V.oy }, t0 = performance.now();
   V.sel = n; const v = V;
@@ -489,6 +506,9 @@ function bindMap() {
     // 특보를 아직 안 받았으면(특보 칸을 꺼 두었으면) 그때 받는다
     const needAl = () => { if (!D.alerts && !P.past) loadAlerts().then(drawMap); };
     if (mm) return setView(mm, 0);                        // 층 탭 — 순위 칸을 위아래로 민 것과 같다
+    const ps = e.target.closest("[data-pos]")?.dataset.pos;   // 3×3 지금 자리 — 누르면 그 자리로
+    if (ps) { const [pl, pi] = ps.split(","), o = LAYERS.indexOf(S.mode), n = LAYERS.indexOf(pl);
+      return setView(pl, +pi, n > o ? "up" : n < o ? "down" : +pi > D.ti ? "left" : "right"); }
     // 범례 — 단색 ⇄ 여러 색(지도 · 시군별 60분 · 15분 막대 같이)
     if (e.target.closest("#m-lg") && S.mode !== "al") {
       S.pal = S.pal === "mono" ? "multi" : "mono"; COLS = PALS[S.pal]; save(); OFF = null;
@@ -824,17 +844,18 @@ const PART_HTML = { chart: stackHtml, now: nowHtml, alert: alertHtml };
 function paintPart(k) { const e = $("p-" + k); if (e && S.on[k]) e.outerHTML = k === "chart" ? chartHtml() : PART_HTML[k](); }
 
 /* ── 한 화면 고정 — 위 지도, 아래 18개 시군 순위(페이지는 스크롤하지 않는다).
-   순위 칸을 위아래로 밀면 층(누적 → 60분 → 15분 → 특보), 좌우로 밀면 때 — 누적: 지금까지 → 오늘 더 올 비 → 내일 올 비,
-   60분: 지금 → 앞으로 1~6시간(초단기). 지도도 같이 바뀐다(D.mapk). 시군을 누르면(지도 · 순위) 그 시군 읍면동 순위 —
+   3×3 — 위아래로 밀면 층(누적 → 60분 → 15분, 늘 '지금' 칸으로), 좌우로 밀면 때(지금 → 오늘 더 올 비 → 내일 올 비).
+   어느 층에서도 좌우가 된다 — 오늘 · 내일 칸은 층과 무관하게 단기 예보 하루 합. 지금 자리는 지도 오른쪽 아래 3×3(m-pos).
+   지도도 같이 바뀐다(D.mapk). 특보는 층이 아니라 지도 테두리(⚙ 에서 켬/끔). 시군을 누르면(지도 · 순위) 그 시군 읍면동 순위 —
    값은 지금 지도 격자의 읍면동 칸 최대(emdVals). 지난 때는 '지금'만 ── */
-const LAYERS = ["acc", "h60", "m15", "al"];
+const LAYERS = ["acc", "h60", "m15"];
 const LNAME = { acc: "누적", h60: "60분", m15: "15분", al: "특보" };
-const TIMES = l => P.past ? ["now"] : l === "acc" ? ["now", "shrt_today", "shrt_tomorrow"] : l === "h60" ? ["now", 1, 2, 3, 4, 5, 6] : ["now"];
-const ROWH = 18, DECKH = () => 18 * ROWH + 14;   // 순위 칸 = 18줄만
-function mapkOf() { const t = TIMES(S.mode)[D.ti] ?? "now"; return t === "now" ? null : typeof t === "number" ? `vsrt${t}` : t; }
+const TIMES = () => P.past ? ["now"] : ["now", "shrt_today", "shrt_tomorrow"];
+const TSHORT = { shrt_today: ["오", "오늘 더"], shrt_tomorrow: ["내", "내일"] }, LSHORT = { acc: "누", h60: "60", m15: "15" };
+function mapkOf() { const t = TIMES()[D.ti] ?? "now"; return t === "now" ? null : t; }
 const mapkName = k => !k ? "" : k.startsWith("vsrt") ? `60분 예측 +${k.slice(4)}시간` : DAYS[k];
 function setView(l, ti, dir) {
-  ti = Math.max(0, Math.min(TIMES(l).length - 1, ti));
+  ti = Math.max(0, Math.min(TIMES().length - 1, ti));
   S.mode = l; D.ti = ti; save();
   D.mapk = mapkOf(); D.grid = null; OFF = null; EMV = null;
   document.querySelectorAll("#map [data-mm]").forEach(b => b.classList.toggle("on", b.dataset.mm === l));
@@ -852,36 +873,34 @@ function deckRows() {
     return { rows: ef.map(e => ({ n: e.name, v: ev.get(e.id) ?? null })), fb: t !== "now", emd: true };
   }
   if (l === "al") { const AL = alertSig(); return { rows: ORDER().map(s => ({ n: s, al: AL.get(s) || [] })), al: true }; }
-  if (l === "acc" && t === "now") return { rows: sigRows().map(x => ({ n: x.n, v: x.sum, fc: S.fc && !P.past ? x.fc : 0 })), wait: !D.rain };
-  if (l === "acc") {
+  if (t === "now" && l === "acc") return { rows: sigRows().map(x => ({ n: x.n, v: x.sum, fc: S.fc && !P.past ? x.fc : 0 })), wait: !D.rain };
+  if (t !== "now") {
     const j = D.day[t], best = {};
     for (const r of (j && !j.err && j.rows) || []) if (!best[r.sig] || (r.sum ?? 0) > (best[r.sig].sum ?? 0)) best[r.sig] = r;
     return { rows: ORDER().filter(s => best[s]).map(s => ({ n: s, v: best[s].sum ?? 0, sub: best[s].name })), fb: true, wait: !j };
   }
-  if (l === "h60" && t !== "now") return { rows: (D.fc?.sigun || []).filter(s => gn.has(s.sigun)).map(s => ({ n: s.sigun, v: +(s.d || [])[t - 1] || 0 })), fb: true, wait: !D.fc };
   const j = D.now[l];
   return { rows: ((j && !j.err && j.rows) || []).filter(r => gn.has(r.sigun)).map(r => ({ n: r.sigun, v: +r.max || 0 })), wait: !j };
 }
 function deckSub() {
   const l = S.mode, t = TIMES(l)[D.ti] ?? "now";
   if (l === "al") return D.alerts?.base ? `${D.alerts.base} · 바다 특보 빼고` : "";
-  if (l === "acc" && t === "now") return P.past ? `${md(P.from)} ${p2(P.from.getHours())}시 ~ ${md(P.to)} ${p2(P.to.getHours())}시` : `지난 ${span()}시간 · 다우지점${S.fc ? " + 예측 6시간" : ""}`;
-  if (l === "acc") { const j = D.day[t]; return j?.day ? `${+j.day.slice(4, 6)}.${+j.day.slice(6, 8)}. 하루 합 · 단기 5km` : "단기 5km"; }
-  if (t !== "now") return `앞으로 ${t}시간째 · 초단기`;
-  const j = D.now[l]; return j?.tm && /^\d{12}$/.test(j.tm) ? `${hm(tmDate(j.tm))} · 500m 격자 시군 최대` : "500m 격자 시군 최대";
+  if (l === "acc" && t === "now") return P.past ? `${md(P.from)} ${p2(P.from.getHours())}시 ~ ${md(P.to)} ${p2(P.to.getHours())}시` : `다우지점${S.fc ? " + 예측 6h" : ""}`;
+  if (t !== "now") { const j = D.day[t]; return j?.day ? `${+j.day.slice(4, 6)}.${+j.day.slice(6, 8)}. 하루 합 · 단기 5km` : "단기 5km"; }
+  const j = D.now[l]; return j?.tm && /^\d{12}$/.test(j.tm) ? `${hm(tmDate(j.tm))} · 500m 최대` : "500m 최대";
 }
-function deckHtml() { return `<div class="deck" id="deck" style="height:${DECKH()}px"><div class="dk" id="dk"></div></div>`; }
+function deckHtml() { return `<div class="deck" id="deck"><div class="dk" id="dk"></div></div>`; }   // 높이 = 지도 밑 남은 자리 전부(CSS flex)
 function renderDeck(dir) {
   const dk = $("dk"); if (!dk) return;
-  const l = S.mode, ts = TIMES(l), t = ts[D.ti] ?? "now", sel = V?.sel;
-  const name = l === "acc" && t !== "now" ? DAYS[t] : t !== "now" ? `60분 예측 +${t}시간` : LNAME[l];
+  const l = S.mode, ts = TIMES(), t = ts[D.ti] ?? "now", sel = V?.sel;
+  const name = t !== "now" ? DAYS[t] : LNAME[l];
   const r = deckRows();
   let rows = r.rows;
   if (!r.al) rows = rows.slice().sort((a, b) => ((b.v ?? -1) + (b.fc || 0)) - ((a.v ?? -1) + (a.fc || 0)));
   else rows = rows.slice().sort((a, b) => (b.al[0] ? LVR[b.al[0].lv] * 10 + b.al.length : 0) - (a.al[0] ? LVR[a.al[0].lv] * 10 + a.al.length : 0));
   const more = rows.length > 18 ? rows.length - 18 : 0; rows = rows.slice(0, 18);
   const mx = Math.max(l === "m15" ? 2 : 5, ...rows.map(x => (x.v || 0) + (x.fc || 0)));
-  const st = l === "acc" || t !== "now" ? null : STEPS[l];
+  const st = l === "acc" || t !== "now" ? null : STEPS[l];   // 60 · 15분 '지금'만 칸 색
   const row = (x, i) => {
     if (r.al) return `<div class="rr" data-rs="${esc(x.n)}"><span>${esc(x.n)}</span><span class="alc">${x.al.map(it => `<em style="--c:${LVC[it.lv]}">${esc(it.name)}</em>`).join("") || '<small class="hint">—</small>'}</span></div>`;
     if (x.v == null) return `<div class="rr" data-rs="${esc(x.n)}"><span>${esc(x.n)}</span><div class="bar"></div><span class="v hint">—</span></div>`;
@@ -891,12 +910,17 @@ function renderDeck(dir) {
     return `<div class="rr" data-rs="${esc(x.n)}"><span>${esc(x.n)}${x.sub ? ` <small>${esc(x.sub)}</small>` : ""}</span><div class="bar">${bar}</div><span class="v">${r.fb ? "~" : ""}${f1(x.v)}${x.fc >= 0.1 ? `<small>+${f1(x.fc)}</small>` : ""}</span></div>`;
   };
   // 순위 칸은 줄만(설명 없이 — 18줄이 한 화면에). 지금 보는 것은 지도 왼쪽 위(m-ttl): 제목 · 때 · 점(때), 층 이름(누르면 그 층)
-  const rcv = t === "now" && D.tm && !P.past ? ` · ${hm(D.tm)} 받음` : "";
+  const rcv = t === "now" && D.tm && !P.past ? ` · ${hm(D.tm)}` : "";
   const mt = $("m-ttl");
   if (mt) mt.innerHTML = `<b>${sel ? `${esc(sel)} ` : ""}${esc(name)}</b>
-    <small>${esc(sel ? `읍면동 칸 최대${more ? ` · 큰 순 18곳(외 ${more})` : ""}` : deckSub())}${rcv}</small>
-    ${ts.length > 1 ? `<span class="tdots">${ts.map((_, i) => `<i class="${i === D.ti ? "on" : ""}"></i>`).join("")}<em>↔</em></span>` : ""}
-    <span class="lvs">${LAYERS.map(x => `<button data-mm="${x}" class="${x === l ? "on" : ""}">${LNAME[x]}</button>`).join("")}<em>↕</em></span>`;
+    <small>${esc(sel ? `읍면동 최대${more ? ` · 큰 순 18곳` : ""}` : deckSub())}${rcv}</small>`;
+  // 지금 자리 3×3 — 줄 = 층, 칸 = 때. 지금 자리만 커지며 이름, 나머지는 작게 첫 글자. 눌러도 간다
+  const pos = $("m-pos");
+  if (pos) pos.innerHTML = LAYERS.map(x => ["now", "shrt_today", "shrt_tomorrow"].map((c, i) => {
+    const on = x === l && i === D.ti, off = i >= ts.length;
+    const [s1, s2] = c === "now" ? [LSHORT[x], LNAME[x]] : TSHORT[c];
+    return `<button data-pos="${x},${i}" class="${on ? "on" : ""}"${off ? " disabled style=\"opacity:.3\"" : ""} aria-label="${LNAME[x]} ${c === "now" ? "지금" : TSHORT[c][1]}">${on ? s2 : s1}</button>`;
+  }).join("")).join("");
   dk.innerHTML = `<div class="dl${dir ? ` in-${dir}` : ""}">${rows.length ? rows.map(row).join("") : `<p class="hint">${r.wait ? "불러오는 중…" : "자료가 없습니다"}</p>`}</div>`;
 }
 function bindDeck() {
@@ -914,7 +938,7 @@ function bindDeck() {
       if (i >= 0 && i < LAYERS.length) setView(LAYERS[i], 0, dy < 0 ? "up" : "down");
     } else {
       const i = D.ti + (dx < 0 ? 1 : -1);
-      if (i >= 0 && i < TIMES(S.mode).length) setView(S.mode, i, dx < 0 ? "left" : "right");
+      if (i >= 0 && i < TIMES().length) setView(S.mode, i, dx < 0 ? "left" : "right");
     }
   });
   d.addEventListener("click", e => {
@@ -929,7 +953,7 @@ addEventListener("keydown", e => {
   const k = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key]; if (!k) return;
   e.preventDefault();
   if (k[0]) { const i = LAYERS.indexOf(S.mode) + k[0]; if (i >= 0 && i < LAYERS.length) setView(LAYERS[i], 0, k[0] > 0 ? "up" : "down"); }
-  else { const i = D.ti + k[1]; if (i >= 0 && i < TIMES(S.mode).length) setView(S.mode, i, k[1] > 0 ? "left" : "right"); }
+  else { const i = D.ti + k[1]; if (i >= 0 && i < TIMES().length) setView(S.mode, i, k[1] > 0 ? "left" : "right"); }
 });
 function paint() {
   paintHead();
