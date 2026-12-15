@@ -33,7 +33,7 @@ button{font:inherit;color:inherit}
 .map .br{position:absolute;right:6px;bottom:6px;z-index:1;display:flex;flex-direction:column;align-items:flex-end;gap:4px;pointer-events:none}
 .map .br>*{pointer-events:auto}
 .map .lg b{font-weight:500;font-size:10.5px;margin-right:4px;color:var(--tx)}
-.map .fit{border:1px solid var(--line);background:#000b;border-radius:9px;padding:5px 10px;font-size:12px;cursor:pointer}.map .fit[hidden]{display:none}
+.map .fit{position:absolute;left:8px;bottom:8px;z-index:2;border:1px solid var(--line);background:#000c;border-radius:10px;padding:8px 13px;font-size:13px;font-weight:600;cursor:pointer}   /* 왼쪽 아래 — 왼손 엄지로 전체로 */.map .fit[hidden]{display:none}
 .map .tabs{display:flex;background:#000b;border-radius:9px;padding:2px;gap:2px}
 .map .tabs button{border:0;background:none;font-size:12.5px;padding:5px 12px;border-radius:7px;cursor:pointer;color:#cfe}
 .map .tabs button.on{background:var(--acc);color:#fff}
@@ -53,6 +53,7 @@ button{font:inherit;color:inherit}
 .tg{display:flex;gap:5px;flex-wrap:wrap;margin:2px 0 6px}.tg button{border:1px solid var(--line);background:#101a25;border-radius:12px;padding:3px 9px;font-size:11.5px;cursor:pointer}.tg button.on{border-color:var(--acc);background:#18374f}
 .hb{display:grid;grid-template-columns:40px 1fr 62px;gap:6px;align-items:center;font-size:12.5px;padding:3px 2px;cursor:pointer;border-radius:6px}
 .hb.op{background:#1f3347}
+.hb.e{grid-template-columns:62px 1fr 62px;cursor:default}.hb.e>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* 읍면동 줄 — 이름이 길다 */
 .hb .bar{position:relative;height:14px;border-radius:3px;background:#0f1924;overflow:hidden;display:flex}
 .hb .bar i{display:block;height:100%}
 .hb .v{text-align:right;font-variant-numeric:tabular-nums}.hb .v small{color:#5EC3EE}
@@ -162,6 +163,6 @@ button{font:inherit;color:inherit}
 <div class="toast" id="toast"></div>
 <script src="/vendor/topojson-client.min.js"></script>
 <!-- ?v= — Cloudflare 가 js 를 4시간 캐시한다(html 은 no-cache). js/m.js 를 고치면 이 값을 올린다 -->
-<script src="/js/m.js?v=20261215b"></script>
+<script src="/js/m.js?v=20261215c"></script>
 </body>
 </html>

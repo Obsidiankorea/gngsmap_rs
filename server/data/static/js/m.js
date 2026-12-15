@@ -79,7 +79,7 @@ function alertSig() {
 
 /* ── 자료 ── */
 // ?sig=창원 — 그 시군을 펼친 채로 연다(링크로 보내기)
-const D = { day: {}, swp: 0, rain: null, rainErr: "", fc: null, grid: null, gridErr: "", now: {}, trend: {}, alerts: null, open: new URLSearchParams(location.search).get("sig"), stn: null, tm: null };
+const D = { day: {}, mapk: null, selc: null, eacc: null, enow: null, swp: 0, rain: null, rainErr: "", fc: null, grid: null, gridErr: "", now: {}, trend: {}, alerts: null, open: new URLSearchParams(location.search).get("sig"), stn: null, tm: null };
 
 async function loadRain() {
   const H = span(), q = P.past ? `hours=${H}&end=${ymdh(P.to)}` : `hours=${H}`;
@@ -105,6 +105,8 @@ async function loadGrid() {
   const H = span();
   D.gridErr = "";
   if (S.mode === "al") { D.grid = null; OFF = null; return; }          // 특보만 — 비 격자는 받지 않는다
+  // 아래 카드를 오늘 더 올 비 · 내일 올 비로 밀었으면 지도도 그 층(5km 를 500m 칸으로 옮겨 칠한다)
+  if (D.mapk) { try { const g = await fetchGrid(D.mapk, {}); D.grid = g.grid === "dfs" ? dfsToHr(g) : g; } catch (e) { D.grid = null; D.gridErr = e.message; } OFF = null; return; }
   try {
     if (S.mode === "acc" && !P.past) {
       D.grid = await fetchGrid("acc", { hours: H, since: "hours" });
@@ -163,6 +165,7 @@ async function loadAll() {
   if (S.on.now && nbNow() !== "grid") jobs.push(loadMinute());
   if ((S.on.alert || S.al || S.mode === "al") && !P.past) jobs.push(loadAlerts());
   if (S.on.chart && !P.past) jobs.push(loadDay("shrt_today"), loadDay("shrt_tomorrow"));
+  if (V?.sel && !P.past) { if (S.on.chart) jobs.push(loadEmdAcc(V.sel)); if (S.on.now && nbNow() === "grid") jobs.push(loadEmdNow(V.sel)); }   // 고른 시군 읍면동도 새로
   await Promise.all(jobs);
   D.tm = new Date();
   paint();
@@ -187,12 +190,13 @@ function mapHtml() {
   // 머리줄 · 칩이 지도 위에 떠 있으므로(m.html .top · .chips) 그 높이만큼 지도를 더 길게.
   // 확대 · 축소는 손가락(두 손가락 · 끌기)과 시군 누르기로 — 단추는 확대됐을 때 '전체'만. 글 · 단추는 오른쪽에 모은다(경남은 서쪽이 튀어나와서)
   return `<div class="map" id="map" style="height:${Math.round(innerHeight * S.mh / 100) + TOPH()}px"><canvas id="cv"></canvas><canvas id="cv2" class="ov"></canvas>
-    <div class="br"><div class="bb"><button class="fit" data-z="fit" id="m-fit" hidden>⤢ 전체</button><button class="alt cv" data-cv="1" id="m-cv" hidden></button><button class="alt${S.al ? " on" : ""}" data-al="1" id="m-al"${S.mode === "al" ? " hidden" : ""} aria-pressed="${S.al}">⚠ 특보</button></div><div class="lg" id="m-lg"></div><div class="lg" id="m-alg" hidden></div>
+    <button class="fit" data-z="fit" id="m-fit" hidden>‹ 전체</button>
+    <div class="br"><div class="bb"><button class="alt cv" data-cv="1" id="m-cv" hidden></button><button class="alt${S.al ? " on" : ""}" data-al="1" id="m-al"${S.mode === "al" ? " hidden" : ""} aria-pressed="${S.al}">⚠ 특보</button></div><div class="lg" id="m-lg"></div><div class="lg" id="m-alg" hidden></div>
     <div class="tabs">${Object.entries(M).map(([k, t]) => `<button data-mm="${k}" class="${k === S.mode ? "on" : ""}">${t}</button>`).join("")}</div></div>
     <div class="tip" id="m-tip" hidden></div><div class="msg" id="m-msg" hidden></div></div>`;
 }
 function stepsNow() {
-  if (S.mode !== "acc") return STEPS[S.mode] || STEPS.h60;
+  if (S.mode !== "acc" && !D.mapk) return STEPS[S.mode] || STEPS.h60;
   let hi = 0;
   const g = D.grid;
   if (g) for (let i = 0; i < g.u.length; i++) { const v = g.u[i]; if (v !== 65535 && MSIG[i] && v > hi) hi = v; }
@@ -436,11 +440,12 @@ function drawMap() {
   const M = { acc: P.past ? `${span()}시간 누적(60분 격자 합)` : `${P.H === "today" ? "오늘 0시부터" : `${span()}시간`} 누적`, h60: "60분 강수량", m15: "15분 강수량", al: "특보" };
   const gt = g?.tm && /^\d{12}$/.test(g.tm) ? ` · ${hm(tmDate(g.tm))}` : "";
   // 제목은 범례 앞에 짧게(층 이름은 아래 탭에 있다) — 오른쪽 아래 묶음을 두 줄로
-  const ttl = `${S.mode === "acc" ? M.acc : M[S.mode].replace(" 강수량", "")}${gt}${g?.miss ? ` · 빈 시각 ${g.miss}` : ""}`;
+  const ttl = D.mapk ? `${DAYS[D.mapk]} · 단기 5km` : `${S.mode === "acc" ? M.acc : M[S.mode].replace(" 강수량", "")}${gt}${g?.miss ? ` · 빈 시각 ${g.miss}` : ""}`;
   const st = o?.st || stepsNow();
   const lvs = [...new Set([...AL.values()].flat().map(it => it.lv))].sort((a, b) => LVR[b] - LVR[a]);
   const lvLg = cls => lvs.map(lv => `<i class="${cls}" style="--c:${LVC[lv]}"></i>${LVN[lv]}`).join(" ");
   const fb = $("m-fit"); if (fb) fb.hidden = V.s <= V.s0 * 1.02 && !V.sel;
+  selChanged();                                     // 시군을 고르거나 풀면 아래 칸도 그 시군 읍면동 ⇄ 시군
   const cb = $("m-cv"); if (cb) { cb.hidden = !ef; cb.textContent = S.cv === "grid" ? "500m 칸 ⇄" : "읍면동 ⇄"; }
   const msg = $("m-msg");
   if (fillAl) {
@@ -472,6 +477,7 @@ function sigAt(px, py) {
 }
 function zoomAt(f, px, py) {
   const s = Math.max(V.s0, Math.min(V.s0 * 40, V.s * f)), k = s / V.s;
+  if (s <= V.s0 * 1.001 && f < 1) { cancelAnimationFrame(zoomSig.raf); fitView(); return drawMap(); }   // 전체로 돌아오면 고정 자리로
   V.ox = px - (px - V.ox) * k; V.oy = py - (py - V.oy) * k; V.s = s;
   drawMap();
 }
@@ -483,7 +489,7 @@ function bindMap() {
     // 특보를 아직 안 받았으면(특보 칸을 꺼 두었으면) 그때 받는다
     const needAl = () => { if (!D.alerts && !P.past) loadAlerts().then(drawMap); };
     if (mm) {
-      S.mode = mm; save(); D.grid = null; OFF = null;
+      D.mapk = null; S.mode = mm; save(); D.grid = null; OFF = null;
       m.querySelectorAll("[data-mm]").forEach(b => b.classList.toggle("on", b.dataset.mm === mm));
       $("m-al").hidden = mm === "al";                     // 특보만 볼 때는 켬/끔이 뜻이 없다
       if (mm === "al") needAl();
@@ -521,7 +527,8 @@ function bindMap() {
     if (pts.size === 1 && last) {
       const dx = e.clientX - last[0], dy = e.clientY - last[1];
       moved += Math.abs(dx) + Math.abs(dy); last = [e.clientX, e.clientY];
-      if (moved > 6) { V.ox += dx; V.oy += dy; drawMap(); $("m-tip").hidden = true; }
+      if (moved > 6 && V.s > V.s0 * 1.02) {              // 전체 지도는 고정 — 확대했을 때만 끌어 옮긴다
+        V.ox += dx; V.oy += dy; drawMap(); $("m-tip").hidden = true; }
     }
   });
   const up = e => {
@@ -563,7 +570,76 @@ function sigRows() {
   if (S.sort === "많은 순") rows = rows.sort((a, b) => b.sum - a.sum || a.i - b.i);
   return rows;
 }
+/* 5km(단기 dfs) 격자 → 500m 칸 — grids.json dfs_to_hr(500m 칸 = a·5km 열 + b·5km 행 + c)를 거꾸로 풀어 칸마다 그 5km 칸 값 */
+function dfsToHr(g) {
+  const T = GEO.dfs_to_hr, db = GEO.dfs.bbox, u = new Uint16Array(HB.w * HB.h).fill(65535);
+  const [a, b, c] = T.col, [d, e, f] = T.row, det = a * e - b * d;
+  for (let r = 0; r < HB.h; r++) for (let col = 0; col < HB.w; col++) {
+    const X = HB.i0 + col - c, Y = HB.j0 + r - f;
+    const dx = Math.round((e * X - b * Y) / det) - db.i0, dy = Math.round((-d * X + a * Y) / det) - db.j0;
+    if (dx >= 0 && dy >= 0 && dx < g.w && dy < g.h) u[r * HB.w + col] = g.u[dy * g.w + dx];
+  }
+  return { u, h: HB.h, w: HB.w, grid: "hr", tm: g.tm };
+}
+// 아래 카드를 밀면 지도도 — 누적 장이면 원래 층(S.mode), 오늘 · 내일 장이면 그날 예보 합
+function swpMap(i) {
+  const k = SWP()[i], mk = k && k !== "chart" ? k : null;
+  if (mk === D.mapk) return;
+  D.mapk = mk; D.grid = null; OFF = null; EMV = null;
+  drawMap(); loadGrid().then(drawMap);
+}
+/* 시군을 고르면(지도에서 누름) 아래 칸도 그 시군 읍면동 — 누적은 /api/grid/acctable(PC 와 같다), 60분 · 15분은 /api/grid/emd,
+   오늘 · 내일은 이미 받은 emdday 의 그 시군 줄. ‹ 전체 로 돌아가면 시군 줄로 */
+function selChanged() {
+  const s = V?.sel || null;
+  if (s === D.selc) return;
+  D.selc = s;
+  if (s && !P.past) {
+    if (S.on.chart) loadEmdAcc(s).then(() => paintPart("chart"));
+    if (S.on.now && nbNow() === "grid") loadEmdNow(s).then(() => paintPart("now"));
+  }
+  paintPart("chart"); paintPart("now"); paintDays();
+}
+function paintDays() { for (const k of Object.keys(DAYS)) { const e = $("p-" + k); if (e) e.outerHTML = dayHtml(k); } }
+async function loadEmdAcc(s) {
+  try { D.eacc = { sig: s, j: await getJson(`/api/grid/acctable?hours=${Math.min(48, span())}&sigun=${encodeURIComponent(s)}`) }; }
+  catch (e) { D.eacc = { sig: s, err: e.message }; }
+}
+async function loadEmdNow(s) {
+  const q = l => getJson(`/api/grid/emd?sigun=${encodeURIComponent(s)}&layer=${l}`);
+  try { const [a, b] = await Promise.all([q("obs60"), q("obs15")]); D.enow = { sig: s, h60: a.rows || [], m15: b.rows || [] }; }
+  catch (e) { D.enow = { sig: s, err: e.message }; }
+}
+// 그 시군 읍면동 누적(칸 최대) + 예측 6시간(읍면동 예측이 있으면 — PC 예보 막대 꼴)
+function emdAccHtml(s) {
+  const H = `<div class="card" id="p-chart"><h3>${esc(s)} 읍면동 누적`, e = D.eacc;
+  if (!e || e.sig !== s) return `${H}</h3><p class="hint">불러오는 중…</p></div>`;
+  if (e.err) return `${H}</h3><p class="err">${esc(e.err)}</p></div>`;
+  const FE = Object.fromEntries((D.fc?.emd_sigun || D.fc?.emd || []).filter(x => x.sigun === s).map(x => [x.emd, x]));
+  const fcOn = S.fc, rows = (e.j.rows || []).map((r, ri) => ({ n: r.name, sum: +r.sum || 0, fc: fcOn ? (FE[r.name]?.d || []).slice(0, 6).reduce((a, v) => a + (+v || 0), 0) : 0, ri }))
+    .sort((a, b) => b.sum - a.sum);
+  const mx = Math.max(1, ...rows.map(r => r.sum + r.fc));
+  return `${H} <small>지난 ${span()}시간 · 500m 격자 읍면동 칸 최대${fcOn ? " + 예측 6시간" : ""} · 「‹ 전체」면 시군</small></h3>
+  ${rows.map((x, i) => `<div class="hb e"><span>${esc(x.n)}</span><div class="bar"><i style="width:${x.sum / mx * 100}%;background:var(--acc)"></i>${x.fc > 0 ? `<i class="fb" style="width:${x.fc / mx * 100}%;--sw:${(i % 6) * 420}ms"></i>` : ""}</div>
+    <span class="v">${f1(x.sum)}${x.fc >= 0.1 ? ` <small>+${f1(x.fc)}</small>` : ""}</span></div>`).join("") || '<p class="hint">읍면동 자료가 없습니다</p>'}
+  ${e.j.test ? '<p class="hint">합성 자료(시험)</p>' : ""}</div>`;
+}
+// 그 시군 읍면동 60분 · 15분(500m 격자 칸 최대)
+function nowEmd(s) {
+  const H = `<div class="card" id="p-now"><h3>${esc(s)} 읍면동 60분 · 15분`, e = D.enow;
+  if (!e || e.sig !== s) return `${H}</h3><p class="hint">불러오는 중…</p></div>`;
+  if (e.err) return `${H}</h3><p class="err">${esc(e.err)}</p></div>`;
+  const by = new Map();
+  for (const [k, l] of [["h60", e.h60], ["m15", e.m15]]) for (const r of l) { const o = by.get(r.name) || { lab: r.name }; o[k] = r.max == null ? null : +r.max; by.set(r.name, o); }
+  const rows = [...by.values()].sort((x, y) => (y.h60 ?? -1) - (x.h60 ?? -1) || (y.m15 ?? -1) - (x.m15 ?? -1));
+  const mx = { h60: Math.max(5, ...rows.map(r => r.h60 || 0)), m15: Math.max(2, ...rows.map(r => r.m15 || 0)) };
+  const cell = (r, k) => r[k] == null ? `<div class="nc ns"><span class="hint">—</span></div>` : `<div class="nc ns">${nowBar(r[k], k, mx)}<small></small></div>`;
+  return `${H} <small>500m 격자 읍면동 칸 최대 · 60분 많은 순 · 「‹ 전체」면 시군</small></h3>
+  <div class="nr nh wide"><span></span><span>60분</span><span>15분</span></div>
+  ${rows.map(r => `<div class="nr wide"><span>${esc(r.lab)}</span>${cell(r, "h60")}${cell(r, "m15")}</div>`).join("")}</div>`;
+}
 function chartHtml() {
+  if (V?.sel && !P.past) return emdAccHtml(V.sel);       // 시군을 골랐으면 그 시군 읍면동 누적
   const r = D.rain;
   if (!r) return `<div class="card"><h3>시군 기간 누적</h3><p class="err">${esc(D.rainErr || "불러오는 중…")}</p></div>`;
   const rows = sigRows(), fcOn = S.fc && !P.past;
@@ -633,6 +709,7 @@ const nowBar = (v, k, mx) => {
 function nowHtml() {
   const nb = nbNow();
   if (nb !== "grid") return nowStn(nb);
+  if (V?.sel && !P.past) return nowEmd(V.sel);           // 시군을 골랐으면 그 시군 읍면동
   const H = `<h3>시군별 60분 · 15분 강수량`;
   const a = D.now.h60, b = D.now.m15;
   if (!a && !b) return `<div class="card" id="p-now">${H} ${nbBtn(nb)}</h3><p class="hint">불러오는 중…</p></div>`;
@@ -673,7 +750,9 @@ function nowStn(nb) {
   const st = [...by.values()].filter(o => gn.has(o.sigun));
   const hi = k => (p, q) => ((q[k] ?? -1) > (p[k] ?? -1) ? q : p);
   let rows;
-  if (nb === "all") rows = st.map(o => ({ lab: o.name, sub: o.sigun, h60: o.h60, m15: o.m15 }));
+  const sel = V?.sel;                                // 시군을 골랐으면 그 시군 지점 전부
+  if (sel) rows = st.filter(o => o.sigun === sel).map(o => ({ lab: o.name, h60: o.h60, m15: o.m15 }));
+  else if (nb === "all") rows = st.map(o => ({ lab: o.name, sub: o.sigun, h60: o.h60, m15: o.m15 }));
   else rows = ORDER().map((s, i) => {
     const l = st.filter(o => o.sigun === s); if (!l.length) return null;
     if (nb === "rep") { const o = l.find(x => x.rep); return o ? { lab: s, i, h60: o.h60, m15: o.m15, n60: o.name, n15: o.name } : { lab: s, i, none: true }; }
@@ -685,7 +764,7 @@ function nowStn(nb) {
   const mx = { h60: Math.max(5, ...rows.map(r => r.h60 || 0)), m15: Math.max(2, ...rows.map(r => r.m15 || 0)) };
   const cell = (r, k, nm) => r.none || r[k] == null ? `<div class="nc ns"><span class="hint">—</span></div>`
     : `<div class="nc ns">${nowBar(r[k], k, mx)}<small>${esc(nm || "")}</small></div>`;
-  const what = { sig: "시군마다 가장 많이 온 지점(60분 · 15분 따로)", rep: "시군 대표지점", all: "경남 지점 많은 순 18곳" }[nb];
+  const what = sel ? `${sel} 지점 전부` : { sig: "시군마다 가장 많이 온 지점(60분 · 15분 따로)", rep: "시군 대표지점", all: "경남 지점 많은 순 18곳" }[nb];
   return `<div class="card" id="p-now">${H}<small>${esc(j.tm || "")} · 기상청 매분자료 · ${what} · 60분 많은 순</small></h3>
   <div class="nr nh${nb === "all" ? " wide" : ""}"><span></span><span>60분</span><span>15분</span></div>
   ${rows.map(r => `<div class="nr${nb === "all" ? " wide" : ""}"><span>${esc(r.lab)}${r.sub ? ` <small>${esc(r.sub)}</small>` : ""}</span>${cell(r, "h60", r.n60)}${cell(r, "m15", r.n15)}</div>`).join("")}
@@ -710,7 +789,7 @@ function dayHtml(k) {
   // 시군마다 합이 가장 큰 읍면동(지도 라벨과 같은 값) — 많은 순
   const best = {};
   for (const r of j.rows || []) if (!best[r.sig] || (r.sum ?? 0) > (best[r.sig].sum ?? 0)) best[r.sig] = r;
-  const rows = ORDER().filter(s => best[s]).map(s => best[s]).sort((a, b) => (b.sum ?? 0) - (a.sum ?? 0));
+  const rows = V?.sel ? (j.rows || []).filter(r => r.sig === V.sel).sort((a, b) => (b.sum ?? 0) - (a.sum ?? 0)) : ORDER().filter(s => best[s]).map(s => best[s]).sort((a, b) => (b.sum ?? 0) - (a.sum ?? 0));
   const mx = Math.max(1, ...rows.map(r => r.sum ?? 0));
   const t0 = j.times?.[0], dd = j.day ? `${+j.day.slice(4, 6)}.${+j.day.slice(6, 8)}.` : "";
   const span = t0 ? `${dd} ${p2(+t0.slice(8, 10) - 1)}~24시 합` : dd;
@@ -721,8 +800,8 @@ function dayHtml(k) {
     const pts = v.map((x, i) => `${(2 + i * k2).toFixed(1)},${(16 - x / m * 13).toFixed(1)}`).join(" ");
     return `<svg viewBox="0 0 ${w} 18"><polygon points="2,17 ${pts} ${w - 2},17" fill="#5EC3EE22"/><polyline points="${pts}" fill="none" stroke="#5EC3EE" stroke-width="1.3" stroke-dasharray="3 2"/></svg>`;
   };
-  return `${H} <small>${esc(span)}${bt ? ` · ${esc(bt)}` : ""} · 시군 최대 읍면동</small></h3>
-  ${rows.length ? rows.map((r, i) => `<div class="dr"><span><small>${esc(r.sig)}</small> ${esc(r.name)}</span><div class="bar"><i class="fb" style="width:${Math.max(2, (r.sum ?? 0) / mx * 100)}%;--sw:${(i % 6) * 420}ms"></i><b>~${Math.round(r.sum ?? 0)}</b></div>${sp(r.h)}</div>`).join("")
+  return `${H} <small>${esc(span)}${bt ? ` · ${esc(bt)}` : ""} · ${V?.sel ? `${esc(V.sel)} 읍면동` : "시군 최대 읍면동"}</small></h3>
+  ${rows.length ? rows.map((r, i) => `<div class="dr"><span>${V?.sel ? "" : `<small>${esc(r.sig)}</small> `}${esc(r.name)}</span><div class="bar"><i class="fb" style="width:${Math.max(2, (r.sum ?? 0) / mx * 100)}%;--sw:${(i % 6) * 420}ms"></i><b>~${Math.round(r.sum ?? 0)}</b></div>${sp(r.h)}</div>`).join("")
     : `<p class="hint">예보된 비가 없습니다</p>`}
   <div class="lgd"><span><i class="fb"></i>그날 예보 합(단기 매시 합 · 읍면동 최대, ㎜)</span><span>선 = 매시 값</span><span>이미 내린 비가 아니라 예보</span></div></div>`;
 }
@@ -745,7 +824,7 @@ function bindSwp() {
   sw.addEventListener("scroll", () => {
     const i = Math.round(sw.scrollLeft / pw());
     if (i === D.swp) return;
-    D.swp = i; fit();
+    D.swp = i; fit(); swpMap(i);
     document.querySelectorAll("#swd i").forEach((b, j) => b.classList.toggle("on", j === i));
   }, { passive: true });
   // 안에서 다시 그리면(시군 펼침 · 정렬) 높이도 다시
