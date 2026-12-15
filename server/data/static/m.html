@@ -48,6 +48,25 @@ button{font:inherit;color:inherit}
 .map .tip{position:absolute;pointer-events:none;background:#000d;border:1px solid var(--line);border-radius:7px;padding:3px 7px;font-size:12px;white-space:nowrap;transform:translate(-50%,-120%)}
 .map .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--tx);font-size:13px;text-align:center;padding:20px;pointer-events:none;background:#0a121bb8;text-shadow:0 1px 2px #000}
 .map .msg[hidden]{display:none}  /* display:flex 가 hidden 을 이기지 않게 — 지도를 그린 뒤에도 '불러오는 중…'이 남던 것 */
+/* 한 화면 고정 — 위 지도, 아래 순위 칸(위아래로 밀면 층, 좌우로 밀면 때). 페이지는 스크롤하지 않는다 */
+#scroll{overflow:hidden}
+.deck{margin-top:8px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 10px 4px;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden;display:flex;flex-direction:column}
+.dk{display:flex;flex-direction:column;height:100%;min-height:0}
+.deck .dh{display:flex;align-items:baseline;gap:6px;min-width:0;height:26px}.deck .dh b{font-size:14px;white-space:nowrap}
+.deck .dh small{font-size:11px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.tdots,.ldots{display:flex;gap:4px;align-items:center;flex:none}.tdots i,.ldots i{width:6px;height:6px;border-radius:50%;background:#3a4d63;transition:width .2s,background .2s}
+.tdots i.on{width:14px;border-radius:3px;background:var(--acc)}.ldots{flex-direction:column;gap:1px;margin-right:6px}.ldots i{width:4px;height:4px}.ldots i.on{height:8px;border-radius:2px;background:var(--acc)}
+.deck .dl{flex:1;min-height:0}
+.rr{display:grid;grid-template-columns:76px minmax(0,1fr) 58px;gap:6px;align-items:center;height:17px;font-size:12.5px;cursor:pointer}
+.rr>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rr>span small{font-size:10px;color:var(--sub)}
+.rr .bar{position:relative;height:11px;border-radius:3px;background:#0f1924;overflow:hidden;display:flex}.rr .bar i{display:block;height:100%}
+.rr .v{text-align:right;font-variant-numeric:tabular-nums}.rr .v small{color:#5EC3EE;font-size:10.5px;margin-left:2px}
+.rr .alc{grid-column:2/-1;display:flex;gap:4px;overflow:hidden}.rr .alc em{font-style:normal;font-size:11px;padding:0 6px;border-radius:7px;border:1px solid var(--c);color:var(--c);white-space:nowrap;line-height:15px}
+.deck .dft{display:flex;align-items:center;font-size:10.5px;color:var(--sub);height:26px;flex:none;border-top:1px solid var(--line);margin-top:2px}
+.dl.in-left{animation:dkL .22s ease-out}.dl.in-right{animation:dkR .22s ease-out}.dl.in-up{animation:dkU .22s ease-out}.dl.in-down{animation:dkD .22s ease-out}
+@keyframes dkL{from{transform:translateX(40px);opacity:0}}@keyframes dkR{from{transform:translateX(-40px);opacity:0}}
+@keyframes dkU{from{transform:translateY(30px);opacity:0}}@keyframes dkD{from{transform:translateY(-30px);opacity:0}}
+@media (prefers-reduced-motion:reduce){.dl[class*=in-]{animation:none}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 10px 8px;margin-top:10px}
 .card h3{margin:0 0 6px;font-size:14px;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}.card h3 small{font-weight:400;color:var(--sub);font-size:11.5px}
 .tg{display:flex;gap:5px;flex-wrap:wrap;margin:2px 0 6px}.tg button{border:1px solid var(--line);background:#101a25;border-radius:12px;padding:3px 9px;font-size:11.5px;cursor:pointer}.tg button.on{border-color:var(--acc);background:#18374f}
@@ -163,6 +182,6 @@ button{font:inherit;color:inherit}
 <div class="toast" id="toast"></div>
 <script src="/vendor/topojson-client.min.js"></script>
 <!-- ?v= — Cloudflare 가 js 를 4시간 캐시한다(html 은 no-cache). js/m.js 를 고치면 이 값을 올린다 -->
-<script src="/js/m.js?v=20261215c"></script>
+<script src="/js/m.js?v=20261215d"></script>
 </body>
 </html>
