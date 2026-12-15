@@ -209,7 +209,7 @@ tags: [gn-monitor-rs, 재난상황보고서, 보고서, 수집기, 계약]
 |---|---|
 | `GET /api/alerts/raw?tm=YYYYMMDDHHMM` | `wrn_now_data` disp=0 원문 행(JSON). 그 시각 수집이 없으면 404 → 직접 길 |
 | `GET /api/kma/raw?path=<경로>&q=<raw_key 인자>` | `nph-aws2_min` · `nph-dfs_vsrt_grd` · `sfc_aws_day.php` 원문(30시간). 열쇠 = 인자에서 `authKey` · `disp=0` · `help=0` 빼고 이름순 `k=v&…` |
-| `GET /api/kma/pass?path=/api/typ0N/…&<원래 인자>` | apihub-pub `typ01/02/03` 아래 아무것이나, 대시보드 키로. `authKey` 는 버린다. 같은 요청 1분 기억 · 동시 3개 · 실패면 한 번 더. **예보**(`fct_afs_*` · `VilageFcstMsgService` · `MidFcstInfoService` · `VilageFcstInfoService`)는 다음 발표 + 12분까지 같은 답을 주고(`GN_STATE/kma_keep.sqlite`, 다시 떠도 남는다), 36시간 안에 물은 주소는 발표가 지나면 스스로 다시 받아 둔다. **특보**(`wrn_*`)는 3분 · 1시간 안에 물은 주소는 3분마다 다시 받아 둔다(`server/src/raw/keep.rs`, 2026-12-14). 기상청이 실패하면 `502` + 머리 `X-GN-Kma-Fail: 1`(다시 묻지 말 것), 받지 않는 경로는 400 |
+| `GET /api/kma/pass?path=/api/typ0N/…&<원래 인자>` | apihub-pub `typ01/02/03` 아래 아무것이나, 대시보드 키로. `authKey` 는 버린다. 같은 요청 1분 기억 · 동시 3개 · 실패면 한 번 더. **예보**(`fct_afs_*` · `VilageFcstMsgService` · `MidFcstInfoService` · `VilageFcstInfoService`)는 다음 발표 + 12분까지 같은 답을 주고(`GN_STATE/kma_keep.sqlite`, 다시 떠도 남는다), 7일 안에 물은 주소는 발표가 지나면 스스로 다시 받아 둔다. **특보**(`wrn_*`)는 3분 · 36시간 안에 물은 주소는 3분마다 다시 받아 둔다(`server/src/raw/keep.rs`, 2026-12-14 · 기간 늘림 2026-12-15). 기상청이 실패하면 `502` + 머리 `X-GN-Kma-Fail: 1`(다시 묻지 말 것), 받지 않는 경로는 400 |
 | `GET /api/river` | 하천 수위(보고서 `server/river.py _행고르기` 가 읽는 `rows[kind=wl]`) |
 | `GET /api/sansatai` · `/api/sansatai/risk.png` | 산사태 위험도 · 그림 |
 

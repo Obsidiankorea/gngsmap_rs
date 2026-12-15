@@ -2,9 +2,9 @@
 //!
 //! - **예보**(단기 `fct_afs_*` · 기상개황 `VilageFcstMsgService` · 중기 `MidFcstInfoService` · 단기 `VilageFcstInfoService`):
 //!   다음 발표(02·05·06·08·11·14·17·18·20·23시) + 12분까지 같은 답 — 발표가 바뀌기 전에는 내용이 같다.
-//!   발표 직후 20분은 늦게 올라올 수 있어 3분만. 36시간 안에 물은 주소는 발표가 지나면 **스스로 다시 받아** 둔다.
+//!   발표 직후 20분은 늦게 올라올 수 있어 3분만. 7일 안에 물은 주소는 발표가 지나면 **스스로 다시 받아** 둔다.
 //!   `GN_STATE/kma_keep.sqlite` 에 써서 다시 떠도 남는다.
-//! - **특보**(`wrn_*`): 3분 — 1시간 안에 물은 주소는 3분마다 스스로 다시 받아, 보고서는 늘 받아 둔 것(바뀌면 3분 안에 들어온다).
+//! - **특보**(`wrn_*`): 3분 — 36시간 안에 물은 주소는 3분마다 스스로 다시 받아, 보고서는 늘 받아 둔 것(바뀌면 3분 안에 들어온다).
 //!   **지난 시각을 물은 특보**(`tm` · `tmfc2` 가 15분 넘게 지난 때 — 일일상황보고 06시 특보 등)는 답이 다시 바뀌지 않으니
 //!   30일 동안 같은 답으로 두고 파일에도 쓴다 — 쌓아 두고 다시 꺼내 쓴다(사용자 2026-12-14 "특보정보는 캐쉬로 축적").
 //!   새로 모으지는 않는다 — 보고서가 물은 것만(REPORT-DATA.md 계약).
@@ -51,9 +51,10 @@ pub const ALERT_HOLD: Duration = Duration::from_secs(180);
 pub const PAST_HOLD: Duration = Duration::from_secs(30 * 86400);
 /// 이만큼 지난 시각이면 '지난 특보'(그 사이 늦게 올라온 특보가 있을 수 있어 조금 둔다)
 const PAST_AFTER: Duration = Duration::from_secs(15 * 60);
-/// 스스로 다시 받는 것 — 예보는 36시간, 특보는 1시간 안에 물은 주소만
-pub const WARM_FORECAST: Duration = Duration::from_secs(36 * 3600);
-pub const WARM_ALERT: Duration = Duration::from_secs(3600);
+/// 스스로 다시 받는 것 — 예보는 7일, 특보는 36시간 안에 물은 주소(사용자 2026-12-15 "특보 · 정시 예보는 미리 받아 둬서 바로").
+/// 일일상황보고(아침) · 기상상황보고(저녁)는 하루에 한두 번 묻는다 — 예전 1시간 · 36시간이면 다음 보고 때 식어 있어 기상청을 새로 기다렸다
+pub const WARM_FORECAST: Duration = Duration::from_secs(7 * 86400);
+pub const WARM_ALERT: Duration = Duration::from_secs(36 * 3600);
 
 fn kst() -> FixedOffset {
     FixedOffset::east_opt(9 * 3600).expect("+9")
