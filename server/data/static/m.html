@@ -92,6 +92,9 @@ button{font:inherit;color:inherit}
 .rr{height:auto;flex:1 1 0;min-height:15px;max-height:26px}
 #body{height:100%;display:flex;flex-direction:column}#body>.map{flex:none}#body>.deck{flex:1;min-height:0}
 /* 지금 자리 — 지도 오른쪽 아래(거제 옆 바다) 3×3: 줄 = 누적 · 60분 · 15분, 칸 = 지금 · 오늘 더 · 내일. 지금 자리만 커지며 이름 */
+/* 제목은 오른쪽 위 한 줄(제목 · 기간 · ⚙ · ☰), 설명은 그 밑 오른쪽 — 왼쪽 위(거창 · 함양)는 지도에 */
+.top .tt{display:contents;pointer-events:none}.top .tt b{display:block;font-size:14px;white-space:nowrap;margin-right:2px;text-shadow:0 1px 3px #000,0 0 8px #0a121b}
+.top .tt small{order:9;flex-basis:100%;text-align:right;font-size:10.5px;color:var(--sub);margin:-3px 6px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 3px #000,0 0 8px #0a121b}
 .map .pos{display:grid;grid-template-columns:repeat(3,auto);gap:3px;align-items:center;justify-items:center;pointer-events:auto}
 .map .pos button{border:0;padding:0;width:16px;height:16px;border-radius:8px;background:#1c2a3acc;color:#7d90a5;font-size:8.5px;line-height:16px;cursor:pointer;white-space:nowrap;transition:all .2s}
 .map .pos button.on{width:auto;min-width:16px;height:20px;padding:0 7px;border-radius:10px;background:var(--acc);color:#fff;font-size:11px;font-weight:600;line-height:20px}
@@ -186,7 +189,7 @@ button{font:inherit;color:inherit}
 </head>
 <body>
 <div id="app">
-  <div class="top"><b>경남 강수</b><div class="chips" id="chips"></div><button class="ic" id="b-set" aria-label="화면 구성">⚙</button><button class="ic" id="b-menu" aria-label="메뉴">☰</button><span class="tm" id="tm">—</span></div>
+  <div class="top"><b>경남 강수</b><span class="tt" id="m-ttl"></span><div class="chips" id="chips"></div><button class="ic" id="b-set" aria-label="화면 구성">⚙</button><button class="ic" id="b-menu" aria-label="메뉴">☰</button><span class="tm" id="tm">—</span></div>
   <div id="scroll"><div id="body"></div></div>
 </div>
 <div class="edge" id="edge"></div>
@@ -210,6 +213,6 @@ button{font:inherit;color:inherit}
 <div class="toast" id="toast"></div>
 <script src="/vendor/topojson-client.min.js"></script>
 <!-- ?v= — Cloudflare 가 js 를 4시간 캐시한다(html 은 no-cache). js/m.js 를 고치면 이 값을 올린다 -->
-<script src="/js/m.js?v=20261215f"></script>
+<script src="/js/m.js?v=20261216a"></script>
 </body>
 </html>

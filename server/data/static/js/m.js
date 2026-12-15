@@ -189,7 +189,6 @@ function mapHtml() {
   // 한 화면 고정 — 층 탭은 없다(아래 순위 칸을 위아래로 민다). 왼쪽 위 = 지금 보는 것(제목 · 때 · 층 이름 — 눌러도 바뀐다),
   // 왼쪽 = 작은 세로 범례(하동 옆 빈 바다), 왼쪽 아래 = ‹ 전체, 오른쪽 아래 = 읍면동 ⇄. 특보 켬/끔은 위 칩 줄(paintHead)
   return `<div class="map" id="map" style="height:${mapH()}px"><canvas id="cv"></canvas><canvas id="cv2" class="ov"></canvas>
-    <div class="mt" id="m-ttl"></div>
     <button class="fit" data-z="fit" id="m-fit" hidden>‹ 전체</button>
     <div class="bl"><div class="lg v" id="m-lg"></div><div class="lg v" id="m-alg" hidden></div></div>
     <div class="br"><div class="bb"><button class="alt cv" data-cv="1" id="m-cv" hidden></button></div><div class="pos" id="m-pos"></div></div>
@@ -299,11 +298,12 @@ function landBox() {
   if (SIGB.size) {
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
     for (const b of SIGB.values()) { x0 = Math.min(x0, b.x0); x1 = Math.max(x1, b.x1); y0 = Math.min(y0, b.y0); y1 = Math.max(y1, b.y1); }
-    if (x1 > x0 && y1 > y0) return { x0, x1, y0, y1 };
+    // 아래 잔섬(남해 · 통영 · 거제 남쪽 바다)은 잘라도 된다 — 땅 높이의 7%
+    if (x1 > x0 && y1 > y0) return { x0, x1, y0, y1: y1 - (y1 - y0) * 0.07 };
   }
   return { x0: 20, x1: HB.w - 10, y0: 20, y1: HB.h - 30 };
 }
-const MAPTOP = 22;                       // 지도 맨 위 한 줄(제목 · 기간 · ⚙ · ☰) — 거창 머리와 조금 겹쳐도 된다
+const MAPTOP = 4;                        // 제목 · 기간 · ⚙ · ☰ 는 오른쪽 위(밀양 · 양산 위 빈 자리)에 떠 있어 지도는 맨 위부터
 // 지도 높이 = 폭에 맞춘 땅 높이 + 맨 위 줄. 순위 칸(18줄)이 적어도 15px 씩은 남게
 function mapH() {
   const W = Math.min(innerWidth, document.documentElement.clientWidth || innerWidth) - 16 - 2, b = HB ? landBox() : { x0: 0, x1: 390, y0: 0, y1: 330 };
@@ -471,7 +471,7 @@ function drawMap() {
     msg.textContent = P.past ? "지난 때 특보는 지도에 없습니다(지금 것만)" : !a ? "불러오는 중…" : a.err ? `특보를 못 받았습니다 — ${a.err}` : "경남에 내려진 특보가 없습니다";
     return;
   }
-  // 작은 세로 범례(큰 값이 위) — 제목은 지도 왼쪽 위(m-ttl), 누르면 단색 ⇄ 여러 색
+  // 작은 세로 범례(큰 값이 위) — 제목은 오른쪽 위 머리줄(m-ttl), 누르면 단색 ⇄ 여러 색
   void ttl;
   $("m-lg").innerHTML = st.map((v, i) => `<span><i style="background:${COLS[i]}"></i>${v}</span>`).reverse().join("") + `<span class="u">㎜ <em title="누르면 단색 ⇄ 여러 색">⇄</em></span>`;
   // 특보 테두리 범례는 따로 한 줄(비 범례가 길어 한 줄에 넣으면 깨진다)
@@ -909,7 +909,7 @@ function renderDeck(dir) {
       : `<i style="width:${w}%;background:${c}"></i>${x.fc > 0 ? `<i class="fb" style="width:${x.fc / mx * 100}%;--sw:${(i % 6) * 420}ms"></i>` : ""}`;
     return `<div class="rr" data-rs="${esc(x.n)}"><span>${esc(x.n)}${x.sub ? ` <small>${esc(x.sub)}</small>` : ""}</span><div class="bar">${bar}</div><span class="v">${r.fb ? "~" : ""}${f1(x.v)}${x.fc >= 0.1 ? `<small>+${f1(x.fc)}</small>` : ""}</span></div>`;
   };
-  // 순위 칸은 줄만(설명 없이 — 18줄이 한 화면에). 지금 보는 것은 지도 왼쪽 위(m-ttl): 제목 · 때 · 점(때), 층 이름(누르면 그 층)
+  // 순위 칸은 줄만(설명 없이 — 18줄이 한 화면에). 지금 보는 것은 오른쪽 위 머리줄(m-ttl): 제목 · 때 · 점(때), 층 이름(누르면 그 층)
   const rcv = t === "now" && D.tm && !P.past ? ` · ${hm(D.tm)}` : "";
   const mt = $("m-ttl");
   if (mt) mt.innerHTML = `<b>${sel ? `${esc(sel)} ` : ""}${esc(name)}</b>
