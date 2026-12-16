@@ -104,6 +104,9 @@ button{font:inherit;color:inherit}
 .map .pos{display:grid;grid-template-columns:repeat(3,auto);gap:3px;align-items:center;justify-items:center;pointer-events:auto}
 .map .pos button{border:0;padding:0;width:16px;height:16px;border-radius:8px;background:#1c2a3acc;color:#7d90a5;font-size:8.5px;line-height:16px;cursor:pointer;white-space:nowrap;transition:all .2s}
 .map .pos button.on{width:auto;min-width:16px;height:20px;padding:0 7px;border-radius:10px;background:var(--acc);color:#fff;font-size:11px;font-weight:600;line-height:20px}
+.map .pos button.tall{height:auto;align-self:stretch;min-height:54px;line-height:1.15;writing-mode:vertical-rl;text-orientation:upright;letter-spacing:-1px}
+.map .pos button.tall.on{width:20px;padding:4px 0;height:auto;line-height:20px}
+.map .pos button:disabled{opacity:.3}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 10px 8px;margin-top:10px}
 .card h3{margin:0 0 6px;font-size:14px;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}.card h3 small{font-weight:400;color:var(--sub);font-size:11.5px}
 .tg{display:flex;gap:5px;flex-wrap:wrap;margin:2px 0 6px}.tg button{border:1px solid var(--line);background:#101a25;border-radius:12px;padding:3px 9px;font-size:11.5px;cursor:pointer}.tg button.on{border-color:var(--acc);background:#18374f}
@@ -219,6 +222,6 @@ button{font:inherit;color:inherit}
 <div class="toast" id="toast"></div>
 <script src="/vendor/topojson-client.min.js"></script>
 <!-- ?v= — Cloudflare 가 js 를 4시간 캐시한다(html 은 no-cache). js/m.js 를 고치면 이 값을 올린다 -->
-<script src="/js/m.js?v=20261216b"></script>
+<script src="/js/m.js?v=20261216c"></script>
 </body>
 </html>
