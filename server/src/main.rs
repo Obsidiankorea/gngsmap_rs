@@ -478,6 +478,10 @@ fn router(state: AppState, writes: Option<Arc<write::Writes>>) -> Router {
             "/api/sansatai/risk.png",
             any(watch::sansatai::risk_png).layer(gzip.clone()),
         )
+        .route(
+            "/api/sansatai/at",
+            any(watch::sansatai::risk_at).layer(gzip.clone()),
+        )
     } else {
         app
     };

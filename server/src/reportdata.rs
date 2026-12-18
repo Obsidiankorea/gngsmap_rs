@@ -614,7 +614,10 @@ pub async fn nuri_img(State(app): State<AppState>, req: Request) -> Response {
 /// 마지막으로 푼 원본 등급(분석 시각, 등급) — 같은 분석을 거듭 물을 때 PNG 를 다시 풀지 않는다
 static SLIDE_LAST: std::sync::Mutex<Option<(String, Arc<Grades>)>> = std::sync::Mutex::new(None);
 
-fn slide_grades(store: &std::path::Path, anal: &str) -> Result<Option<Arc<Grades>>, String> {
+pub(crate) fn slide_grades(
+    store: &std::path::Path,
+    anal: &str,
+) -> Result<Option<Arc<Grades>>, String> {
     let path = store.join(format!("raw_{anal}.png"));
     let key = path.display().to_string();
     // 하루 지나 지운 원본은 기억에 있어도 내지 않는다

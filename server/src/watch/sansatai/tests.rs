@@ -181,3 +181,36 @@ fn png_query_grades() {
         assert!(png_query(Some(bad)).is_none(), "{bad}");
     }
 }
+
+#[test]
+fn around_counts_grades_in_the_circle() {
+    use super::risk::{Around, BBOX, Grades, PX, around};
+    // 원본 크기 가짜 — 모두 5등급, (128.5°, 35.2°) 자리 한 픽셀만 1등급, 그 동쪽 3픽셀(≈270m) 2등급, 동쪽 20픽셀은 산림 아님
+    let (w, h) = super::risk::raw_size();
+    let mut g = vec![5u8; w * h];
+    let (c, r) = (
+        ((128.5005 - BBOX[0]) / PX) as usize,
+        ((BBOX[3] - 35.2005) / PX) as usize,
+    );
+    g[r * w + c] = 1;
+    g[r * w + c + 3] = 2;
+    g[r * w + c + 20] = 0;
+    let src = Grades { w, h, g };
+    let a = around(&src, 35.2005, 128.5005, 300.0).unwrap();
+    assert_eq!(a.at, 1);
+    assert_eq!(a.worst(), 1);
+    assert_eq!((a.n[1], a.n[2], a.n[0]), (1, 1, 0));
+    assert!(a.n[5] > 20);
+    // 반경 0 — 그 자리 한 픽셀만
+    assert_eq!(
+        around(&src, 35.2005, 128.5005, 0.0),
+        Some(Around {
+            at: 1,
+            n: [0, 1, 0, 0, 0, 0]
+        })
+    );
+    // 2km — 산림 아님 픽셀도 센다
+    assert_eq!(around(&src, 35.2005, 128.5005, 2000.0).unwrap().n[0], 1);
+    // 상자 밖
+    assert_eq!(around(&src, 33.0, 128.5, 300.0), None);
+}

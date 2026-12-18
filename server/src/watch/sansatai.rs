@@ -1121,6 +1121,69 @@ pub async fn risk_png(
     .await
 }
 
+/// `GET /api/sansatai/at?lat=35.2&lon=128.1[&r=300]` — 받아 둔 최신 산림청 원본 등급(0.001°)에서 그 자리 등급과 둘레 r m(0~1000, 기본 300) 안
+/// 등급별 픽셀 수(상황판단 창 지구 '지역 여건'). 1 등급이 가장 위험. 등급 그림이 없으면 404 — 지어내지 않는다.
+pub async fn risk_at(
+    State(app): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    RawQuery(query): RawQuery,
+    req: Request,
+) -> Response {
+    let Some(s) = SWITCH.get().cloned() else {
+        return detail(StatusCode::SERVICE_UNAVAILABLE, "산사태 수집이 꺼져 있다");
+    };
+    let Some((lat, lon, r)) = at_query(query.as_deref()) else {
+        return detail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "lat · lon 은 경위도(경남 상자 안), r 은 0~1000m",
+        );
+    };
+    let anal = s.pick_anal(None);
+    let store = s.store();
+    ported::read(app, peer, req, move |_, _| {
+        let Some(anal) = anal else {
+            return Ok(Some(detail(
+                StatusCode::NOT_FOUND,
+                "받아 둔 산림청 위험도가 아직 없다",
+            )));
+        };
+        let Some(g) = crate::reportdata::slide_grades(&store, &anal).map_err(anyhow::Error::msg)?
+        else {
+            return Ok(Some(detail(
+                StatusCode::NOT_FOUND,
+                "원본 그림이 없다(하루만 둔다)",
+            )));
+        };
+        let Some(a) = risk::around(&g, lat, lon, r) else {
+            return Ok(Some(detail(
+                StatusCode::NOT_FOUND,
+                "그 자리는 산림청 등급 그림 밖이다",
+            )));
+        };
+        Ok(Some(ported::json(&serde_json::json!({
+            "anal": anal, "r": r, "at": a.at, "worst": a.worst(), "n": a.n,
+        }))))
+    })
+    .await
+}
+
+fn at_query(q: Option<&str>) -> Option<(f64, f64, f64)> {
+    let num = |k: &str| -> Option<Option<f64>> {
+        Some(match query_one(q, k)? {
+            None => None,
+            Some(v) => Some(v.trim().parse::<f64>().ok().filter(|f| f.is_finite())?),
+        })
+    };
+    let (Some(lat), Some(lon)) = (num("lat")?, num("lon")?) else {
+        return None;
+    };
+    let r = num("r")?.unwrap_or(300.0);
+    let ok = (risk::BBOX[1]..risk::BBOX[3]).contains(&lat)
+        && (risk::BBOX[0]..risk::BBOX[2]).contains(&lon)
+        && (0.0..=1000.0).contains(&r);
+    ok.then_some((lat, lon, r))
+}
+
 /// 켠다(watch::start).
 pub fn start(
     get: &impl Fn(&str) -> Option<String>,

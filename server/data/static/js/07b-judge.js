@@ -195,12 +195,12 @@ TIPS.set("sj-terrain", `<div class="doc">
 /* 상세 — 지역 여건 칸. 숫자는 지구 자리 기준(지형 30m · 하천 · 저수지 국토지리정보원 · 건물 국토교통부 · 침수흔적 행정안전부) */
 function sjTerrain(r) {
   const t = r.terrain;
-  if (!t) return `<div class="dsec"><h5>지역 여건</h5><p class="mute">${r.pos ? "이 지구는 지형 표를 만든 뒤 좌표가 생겼다 — tools/build_dz_terrain.py 를 다시 돌린다" : "지구 좌표가 없어 지형을 못 본다"}</p></div>`;
+  if (!t) return `<div class="dsec"><h5>지역 여건</h5>${sjLsGradeRow(r) ? `<div class="tt">${sjLsGradeRow(r)}</div>` : ""}<p class="mute">${r.pos ? "이 지구는 지형 표를 만든 뒤 좌표가 생겼다 — tools/build_dz_terrain.py 를 다시 돌린다" : "지구 좌표가 없어 지형을 못 본다"}</p></div>`;
   const row = (k, v) => v ? `<div class="tr"><span>${k}</span><b>${v}</b></div>` : "";
   const rv = t.rv, lk = t.lk;
   return `<div class="dsec"><h5>지역 여건 <i class="inf" data-tip="sj-terrain" aria-label="값마다 출처">i</i><span class="mute">판정 % 와 별개, 함께 본다</span></h5>
     ${t.flags?.length ? `<div class="tfs">${t.flags.map(f => `<em class="tf${f.lv === "w" ? "" : " i"}">${escH(f.t)}</em>`).join("")}</div>` : ""}
-    <div class="tt">${row("표고", t.el != null ? `${t.el.toFixed(0)}m${t.el <= 10 ? " · 저지대" : ""}` : "")}
+    <div class="tt">${sjLsGradeRow(r)}${row("표고", t.el != null ? `${t.el.toFixed(0)}m${t.el <= 10 ? " · 저지대" : ""}` : "")}
       ${row("경사", t.sl50 != null ? `등고선 — 둘레 가장 가파른 곳 ${t.sl50}° · 지구 자리 ${t.sl5}° <span class="mute">(30m 표고로는 ${t.sl}°)</span>` : t.sl != null ? `둘레 100m 가장 가파른 곳 ${t.sl}° · 지구 자리 ${t.sl0}°` : "")}
       ${row("붕괴위험", t.cz ? `${t.cz.d === 0 ? "지구 자리가 붕괴위험지역 안" : `붕괴위험지역까지 ${t.cz.d}m`}${t.cz.n ? ` — ${escH(t.cz.n)}` : ""}${t.cz.dt ? ` · 고시 ${escH(t.cz.dt.replace(/(\d{4})(\d\d)(\d\d)/, "$1.$2.$3"))}` : ""}` : "")}
       ${row("하천", rv ? `${escH(rv.n || (rv.g === 1 ? "국가하천" : "지방하천"))} ${rv.d}m · 지구가 ${rv.dh >= 0 ? `${rv.dh.toFixed(0)}m 높음` : `${(-rv.dh).toFixed(0)}m 낮음`}` : "")}
@@ -320,7 +320,7 @@ function sjDetail() {
   return `<div class="dbar"><button class="bk" data-unsel>← 단계 시간표</button><button class="dpm" data-dpop aria-pressed="${SJ.dpop}" title="${SJ.dpop ? "오른쪽에 고정해 보기" : "가운데 큰 창(팝업)으로 보기"} — 고른 것을 기억한다" aria-label="상세 보기 바꾸기 — 오른쪽 고정 · 팝업">${SJ.dpop ? "◨" : "⧉"}</button>`
     + `<button class="dx" data-unsel title="닫기 (Esc)" aria-label="상세 닫기">✕</button></div><div class="dt"><div class="dh"><b>${escH(sjName(r))}</b><span>${escH(r.sigun)} ${escH(sjAddr(r))}</span><span>${escH(r.kind || r.fam)}${r.shelter && r.shelter !== "–" ? ` · 대피 ${escH(r.shelter)}` : ""}</span>
       ${sl ? `<span class="slb">산사태${escH((r.slide.fcst || r.slide.pred).kind)} ${r.slide.fcst ? "예보" : "예측"} 발령 중</span>` : ""}</div>
-    <div class="dsec"><h5>위치</h5>${r.pos ? `<p>${r.pos[0].toFixed(5)}, ${r.pos[1].toFixed(5)} <span class="mute">— 지번 필지 중심</span></p>` : ""}
+    <div class="dsec"><h5>위치</h5>${sjMapHtml(r)}${r.pos ? `<p>${r.pos[0].toFixed(5)}, ${r.pos[1].toFixed(5)} <span class="mute">— 지번 필지 중심</span></p>` : ""}
       <p class="mute">${r.where === "지구" ? "판정 비 = 이 지구 자리(둘레 1.5km 가장 많이 온 칸) · 예보는 읍면동"
         : `${r.pos ? "지구 자리 비를 아직 못 받아" : SJ.geo?.state === "받는 중" ? `지구 위치 받는 중(${SJ.geo.done}/${SJ.geo.total}) —` : "지구 위치가 없어"} 읍면동에서 가장 많이 온 칸으로 판정`}</p></div>
     ${sjLandslide(r)}
@@ -501,7 +501,7 @@ function sjRender() {
     + (gs.length > shown.length ? `<button class="more" id="sj-more">나머지 ${gs.length - shown.length}묶음 더 보기</button>` : "")
     + `<p class="mute foot">좌표가 있는 지구는 그 자리 비, 없으면(*) 읍면동 최대 칸 · 예보는 읍면동 · 색: 50 · 70 · 80 · 90 · 100% 이상</p>`;
   $("sj-d").innerHTML = sjDetail();
-  sjDpop();
+  sjDpop(); sjMapDraw();
   if (!$("sj-l").querySelector(".mtab")) $("sj-l").innerHTML = `<div class="mtab"></div><div class="mbd"></div>`;
   $("sj-l").querySelector(".mtab").innerHTML = sjTabs().map(n => `<button data-tab="${escH(n)}" data-tip="${escH(n)}" aria-label="${escH(n)}">`
     + `<svg viewBox="0 0 16 16" aria-hidden="true">${SJ_TI[n] || SJ_TI.book}</svg><span>${escH(SJ_TN[n] || n)}</span></button>`).join("");
@@ -722,7 +722,7 @@ $("sj").addEventListener("click", async ev => {
   if (t.closest("[data-dpop]")) {
     SJ.dpop = !SJ.dpop;
     try { localStorage.setItem("gn-sj-dpop", SJ.dpop ? "1" : "0"); } catch {}
-    $("sj-d").innerHTML = sjDetail(); sjDpop();
+    $("sj-d").innerHTML = sjDetail(); sjDpop(); sjMapDraw();
     return $("sj-d").querySelector("[data-dpop]").focus();   // 키보드로 바꾼 뒤에도 같은 단추에
   }
   if (t.closest("#sj-x")) return sjToggle(false);

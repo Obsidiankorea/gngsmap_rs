@@ -1890,6 +1890,17 @@ body.sj-on > header, body.sj-on #stage, body.sj-on #tl, body.sj-on #rail { displ
 #sj .slb { align-self: flex-start; margin-top: 4px; font-size: 11.5px; font-weight: 600; color: #1a1400 !important; background: var(--lv-watch); border-radius: 4px; padding: 0 7px; }
 #sj .dsec { padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
 #sj .dsec h5 { margin: 0 0 6px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); display: flex; gap: 8px; align-items: baseline; }
+/* 상세 '위치' — 작은 지도(07f) · 레이어 단추 · 다음지도 */
+#sj .sjm { position: relative; height: 210px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+#sj .sjm canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; } #sj .sjm canvas:active { cursor: grabbing; }
+#sj .sjm-z { position: absolute; top: 6px; right: 6px; display: flex; flex-direction: column; gap: 3px; }
+#sj .sjm-z button { width: 24px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: color-mix(in oklab, var(--panel) 85%, transparent); color: var(--ink); font-size: 14px; line-height: 1; }
+#sj .sjm-n { position: absolute; top: 6px; left: 6px; font-size: 11px; padding: 1px 6px; border-radius: 4px; background: rgba(0, 0, 0, .55); color: #fff; }
+#sj .sjm-ly { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 2px; align-items: center; }
+#sj .sjm-ly button { font-size: 11.5px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--ink-3); }
+#sj .sjm-ly button.on { border-color: var(--accent); color: var(--ink); background: color-mix(in oklab, var(--accent) 18%, transparent); }
+#sj .sjm-kk { margin-left: auto; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 6px; background: var(--accent); color: #06121f; text-decoration: none; }
+#sj .lsg { font-style: normal; font-weight: 700; padding: 0 6px; border-radius: 4px; background: var(--c); color: #0b0f17; }
 #sj .acs { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 #sj .ac { font-size: 12.5px; font-weight: 600; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 0; }
 #sj .ac:hover { border-color: var(--accent); } #sj .ac.on { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 22%, transparent); color: var(--ink); }

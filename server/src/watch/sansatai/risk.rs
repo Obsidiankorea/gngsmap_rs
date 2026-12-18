@@ -27,6 +27,51 @@ const RGB_GRADE: [([u8; 3], u8); 5] = [
 /// PIL `Image.MAX_IMAGE_PIXELS` — 이보다 큰 그림은 풀지 않는다(파이썬 판은 두 배까지 경고만 — 압축 폭탄 막기)
 const MAX_PIXELS: u64 = 89_478_485;
 
+/// 한 자리 둘레 — 그 자리 등급(0 = 산림 아님 · 등급 없음)과 둘레 r m 안 등급별 픽셀 수(`n[0]` 은 산림 아님)
+#[derive(Debug, PartialEq, Eq)]
+pub struct Around {
+    pub at: u8,
+    pub n: [u32; 6],
+}
+
+impl Around {
+    /// 둘레에서 가장 위험한(작은) 등급 — 없으면 0
+    pub fn worst(&self) -> u8 {
+        (1..=5u8).find(|&g| self.n[g as usize] > 0).unwrap_or(0)
+    }
+}
+
+/// 원본 등급(0.001° · `BBOX`)에서 경위도 자리와 둘레 r m(원). 그 자리 픽셀과, 가운데가 원 안인 픽셀을 센다. 상자 밖이면 None.
+/// 경도 0.001° ≈ 111km × cos(위도) · 위도 0.001° ≈ 111m.
+pub fn around(src: &Grades, lat: f64, lon: f64, r_m: f64) -> Option<Around> {
+    if !(BBOX[0]..BBOX[2]).contains(&lon) || !(BBOX[1]..BBOX[3]).contains(&lat) {
+        return None;
+    }
+    let (fx, fy) = ((lon - BBOX[0]) / PX, (BBOX[3] - lat) / PX);
+    let (c, r) = (fx.floor() as usize, fy.floor() as usize);
+    if c >= src.w || r >= src.h {
+        return None;
+    }
+    let my = 111_320.0 * PX;
+    let mx = my * lat.to_radians().cos();
+    let (rx, ry) = ((r_m / mx).ceil() as usize, (r_m / my).ceil() as usize);
+    let mut n = [0u32; 6];
+    for y in r.saturating_sub(ry)..=(r + ry).min(src.h - 1) {
+        for x in c.saturating_sub(rx)..=(c + rx).min(src.w - 1) {
+            let (dx, dy) = ((x as f64 + 0.5 - fx) * mx, (y as f64 + 0.5 - fy) * my);
+            if (x, y) == (c, r) || dx * dx + dy * dy <= r_m * r_m {
+                let g = src.g[y * src.w + x];
+                n[if (1..=5).contains(&g) { g as usize } else { 0 }] += 1;
+            }
+        }
+    }
+    let at = src.g[r * src.w + c];
+    Some(Around {
+        at: if (1..=5).contains(&at) { at } else { 0 },
+        n,
+    })
+}
+
 /// `raw_size()` — (2410, 1810)
 pub fn raw_size() -> (usize, usize) {
     (
