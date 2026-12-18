@@ -44,7 +44,9 @@ button{font:inherit;color:inherit}
 .map .bb{display:flex;gap:4px}
 .map .alt{border:1px solid var(--line);background:#000b;border-radius:9px;padding:5px 10px;font-size:12px;cursor:pointer;color:var(--sub)}
 .map .alt.on{border-color:#E8B23A;color:#ffd27a;background:#2b230fdd}.map .alt[hidden]{display:none}
-.map .lg i.ab{background:none;box-shadow:inset 0 0 0 2px var(--c)}.map .lg i.af{background:var(--c)}
+.map .lg i.ab{background:none;box-shadow:inset 0 0 0 2px var(--c)}
+.map .lg i.ln{width:14px;height:0;border-top:2px solid #c9d6e3;background:none}.map .lg i.ln.watch{border-top-style:dashed}
+.map .lg i.ln.severe{border-top-width:3px;border-top-color:#fff}   /* 중대경보 — 굵은 실선(지도에서는 흐른다) */.map .lg i.af{background:var(--c)}
 .map .tip{position:absolute;pointer-events:none;background:#000d;border:1px solid var(--line);border-radius:7px;padding:3px 7px;font-size:12px;white-space:nowrap;transform:translate(-50%,-120%)}
 .map .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--tx);font-size:13px;text-align:center;padding:20px;pointer-events:none;background:#0a121bb8;text-shadow:0 1px 2px #000}
 .map .msg[hidden]{display:none}  /* display:flex 가 hidden 을 이기지 않게 — 지도를 그린 뒤에도 '불러오는 중…'이 남던 것 */
@@ -250,6 +252,6 @@ i.sw[data-d]{background:color-mix(in oklab,var(--c) 18%,transparent);border:1.2p
 <div class="toast" id="toast"></div>
 <script src="/vendor/topojson-client.min.js"></script>
 <!-- ?v= — Cloudflare 가 js 를 4시간 캐시한다(html 은 no-cache). js/m.js 를 고치면 이 값을 올린다 -->
-<script src="/js/m.js?v=20261217b"></script>
+<script src="/js/m.js?v=20261217c"></script>
 </body>
 </html>

@@ -404,13 +404,15 @@ function drawMap() {
     // 특보만 볼 때 칠한 첫 특보가 경보 이상이면 — 바깥 고리만 움직인다
     if (fillAl && LVR[list[0].lv] >= 2) ANIM.push({ path: b.path, w: (ls.length + 1) * bw * 2, wIn: ls.length * bw * 2 });
     if (!ls.length) continue;
-    x.save(); x.clip(b.path);
+    const bp = b.land || b.path;                     // 섬은 빼고 땅 테두리만(작은 섬마다 띠가 흩어지지 않게)
+    x.save(); x.clip(bp);
     ls.forEach((it, k) => {
       const w = (ls.length - k) * bw * 2;                // 바깥 띠가 가장 높은 단계
-      x.strokeStyle = "#0a121bcc"; x.lineWidth = w + 1.6 / V.s; x.stroke(b.path);
-      x.strokeStyle = LVC[it.lv]; x.lineWidth = w; x.stroke(b.path);
-      // 경보 · 중대 — 띠 위로 밝은 마디가 흘러간다(위 캔버스 cv2). 비 색과 섞여도 '특보'로 읽히게
-      if (LVR[it.lv] >= 2) ANIM.push({ path: b.path, w, wIn: (ls.length - k - 1) * bw * 2 });
+      // 색 = 특보 종류, 선 = 단계(주의보 점선 · 경보 실선 · 중대경보 실선 위로 밝은 마디가 흐른다 — 위 캔버스 cv2)
+      x.setLineDash([]); x.strokeStyle = "#0a121bcc"; x.lineWidth = w + 1.6 / V.s; x.stroke(bp);
+      if (it.lv === "watch") x.setLineDash([7 / V.s, 4 / V.s]);
+      x.strokeStyle = alCol(alType(it.name)); x.lineWidth = w; x.stroke(bp); x.setLineDash([]);
+      if (it.lv === "severe") ANIM.push({ path: bp, w, wIn: (ls.length - k - 1) * bw * 2 });
     });
     x.restore();
   }
@@ -490,7 +492,12 @@ function drawMap() {
   void ttl;
   $("m-lg").innerHTML = st.map((v, i) => `<span><i style="background:${COLS[i]}"></i>${v}</span>`).reverse().join("") + `<span class="u">㎜ <em title="누르면 단색 ⇄ 여러 색">⇄</em></span>`;
   // 특보 테두리 범례는 따로 한 줄(비 범례가 길어 한 줄에 넣으면 깨진다)
-  const alg = $("m-alg"); alg.hidden = !(lineAl && lvs.length); if (!alg.hidden) alg.innerHTML = lvLg("ab");
+  const alg = $("m-alg"); alg.hidden = !(lineAl && lvs.length);
+  if (!alg.hidden) {                                 // 특보 테두리 범례 — 색은 종류, 선은 단계
+    const tys = [...new Set([...AL.values()].flat().map(it => alType(it.name)))].sort((a, b) => (ALO.indexOf(a) + 99) % 99 - (ALO.indexOf(b) + 99) % 99);
+    alg.innerHTML = tys.map(t => `<span><i class="ab" style="--c:${alCol(t)}"></i>${esc(t)}</span>`).join("")
+      + lvs.slice().reverse().map(lv => `<span class="u"><i class="ln ${lv}"></i>${LVN[lv]}</span>`).join("");
+  }
   msg.hidden = !!o;
   if (!o) msg.textContent = D.gridErr ? `지도를 못 받았습니다 — ${D.gridErr}` : g ? "이 격자 모양은 아직 그리지 않습니다" : "불러오는 중…";
 }
@@ -573,7 +580,7 @@ function bindMap() {
       if (sg && sg !== V.sel && SIGB.has(sg)) { tip.hidden = true; zoomSig(sg); return; }
       // 그 시군 특보도 같이(켜 두었거나 특보만 볼 때)
       const al = (S.al || S.mode === "al") && sg ? alertSig().get(sg) : null;
-      const alT = al ? al.map(it => `<span style="color:${LVC[it.lv]}">${esc(it.name)}</span>`).join(" · ") : "";
+      const alT = al ? al.map(it => `<span style="color:${alCol(alType(it.name))}">${esc(it.name)}</span>`).join(" · ") : "";
       const val = c && c.v !== 65535 && S.mode !== "al" ? `${(c.v / 10).toFixed(1)}㎜` : "";
       if (!val && !alT) { tip.hidden = true; return; }
       const en = emdAt(px, py);
@@ -981,7 +988,8 @@ function paintPos() {
    보기 셋(S.alv): 나눠(split) = 특보 종류 수만큼 칸(1 · 2 · 3 · 4 …, 2열), 겹쳐(over) = 한 장에 다(한 시군에 둘 이상이면 첫째는 칠,
    나머지는 안쪽 띠), 하나씩(one) = 한 장에 한 종류 — 지도를 좌우로 밀면 다음 특보(끝에서 돈다). 예비특보는 옵션(S.alpre)으로 칸 하나 더.
    바다 특보(풍랑 등)는 지도 밑 글자 줄. 섬은 그리지 않는다(SIGB.land — 30㎢ 넘는 땅만) ── */
-const ALC = { 태풍: "#FF5A5A", 호우: "#3D7BFF", 대설: "#DDE6F0", 폭염: "#E040C8", 한파: "#6FD3FF", 강풍: "#25C2A0", 건조: "#F5A623", 황사: "#C08A4A" };
+// 특보 색 = 종류(단계는 선 모양 — 주의보 점선 · 경보 실선 · 중대경보 흐르는 실선). 비 청색 위에서도 보이게 파랑은 안 쓴다 — 호우 · 태풍은 같이 나지 않아 같은 색
+const ALC = { 태풍: "#FFD23F", 호우: "#FFD23F", 대설: "#F4F8FC", 폭염: "#FF5FD2", 한파: "#7FDBFF", 강풍: "#2EE6B8", 건조: "#FF8A3D", 황사: "#C49A6C" };
 const ALO = Object.keys(ALC), alCol = t => ALC[t] || "#9aa8b8", ALK = { severe: "중대경보", warn: "경보", watch: "주의보" };
 // 세부구역이 있는 시군(collect/src/alerts.rs SUBZONES) — 세부구역이 다 걸리면 시군 전체
 const ALSUB = { 합천: 3, 산청: 3, 함양: 2, 거창: 2, 하동: 2 };
