@@ -27,7 +27,7 @@ function toast(t, ms = 2600) { const e = $("toast"); e.textContent = t; e.style.
 
 /* ── 설정(이 휴대폰에만) ── */
 const PARTS = { chart: "시군 기간 누적 · 오늘/내일 올 비(옆으로 밀기)", now: "시군별 60분 · 15분 강수량", alert: "기상특보" };
-const DEF = { order: ["chart", "now", "alert"], on: { chart: true, now: true, alert: true }, mh: 32, sort: "관제순", fc: true, h1: true, mode: "h60", H: 12, al: true, pal: "mono", nb: "grid", cv: "emd" };
+const DEF = { order: ["chart", "now", "alert"], on: { chart: true, now: true, alert: true }, mh: 32, sort: "관제순", fc: true, h1: true, mode: "h60", H: 12, al: true, pal: "mono", nb: "grid", cv: "emd", alv: "split", alpre: false };
 let S = (() => { try { const s = JSON.parse(localStorage.getItem("gn-m") || "{}"); return { ...DEF, ...s, on: { ...DEF.on, ...(s.on || {}) } }; } catch { return { ...DEF }; } })();
 // 예전 설정(60분 · 15분 칸이 따로) — 처음 나온 자리를 합친 칸으로, 둘 중 하나라도 켜져 있었으면 켠다
 if ((S.order || []).some(k => k === "h60" || k === "m15") && !S.order.includes("now")) {
@@ -35,7 +35,7 @@ if ((S.order || []).some(k => k === "h60" || k === "m15") && !S.order.includes("
   S.on.now = S.on.h60 !== false || S.on.m15 !== false;
 }
 S.order = [...new Set([...(S.order || []).filter(k => PARTS[k]), ...DEF.order])];
-if (!["acc", "h60", "m15"].includes(S.mode)) S.mode = "acc";          // 특보 층은 없앴다(특보는 지도 테두리 — ⚙ 에서 켬/끔)
+if (!["acc", "h60", "m15", "al"].includes(S.mode)) S.mode = "acc";          // 옛 층 이름이면 누적으로(특보 층은 2026-12-17 다시 — 넷째 줄)
 const save = () => { try { localStorage.setItem("gn-m", JSON.stringify(S)); } catch {} };
 try { localStorage.removeItem("gn-desktop"); document.cookie = "gn_desktop=; path=/; max-age=0; SameSite=Lax"; } catch {}          // 모바일 주소로 왔다 = 모바일로 보겠다
 
@@ -192,6 +192,7 @@ function mapHtml() {
     <button class="fit" data-z="fit" id="m-fit" hidden>‹ 전체</button>
     <div class="bl"><div class="lg v" id="m-lg"></div><div class="lg v" id="m-alg" hidden></div></div>
     <div class="br"><div class="bb"><button class="alt cv" data-cv="1" id="m-cv" hidden></button></div><div class="pos" id="m-pos"></div></div>
+    <div class="alv" id="alv" hidden></div>
     <div class="tip" id="m-tip" hidden></div><div class="msg" id="m-msg" hidden></div></div>`;
 }
 function stepsNow() {
@@ -238,7 +239,17 @@ function buildGeo() {
       if (i) one.path.lineTo(px, py); else one.path.moveTo(px, py);
       one.x0 = Math.min(one.x0, px); one.x1 = Math.max(one.x1, px); one.y0 = Math.min(one.y0, py); one.y1 = Math.max(one.y1, py);
     });
-    if (one) SIGB.set(p.sigun, one);
+    // 특보 지도용 — 섬 뺀 땅(고리 넓이 30㎢ 넘는 것과 그 시군에서 가장 큰 것만. 남해 창선도는 남고 통영 한산도 · 욕지도는 빠진다)
+    if (one) {
+      const ar = r => { let a = 0; for (let i = 0; i < r.length; i++) { const [p1, q1] = r[i], [p2, q2] = r[(i + 1) % r.length]; a += p1 * q2 - p2 * q1; } return Math.abs(a / 2); };
+      const as = polys.map(pl => ar(pl[0])), big = Math.max(...as);
+      one.land = new Path2D(); one.lx0 = 1e9; one.lx1 = -1e9; one.ly0 = 1e9; one.ly1 = -1e9;
+      polys.forEach((pl, k) => { if (as[k] < 120 && as[k] < big) return;          // 칸 하나 = 0.25㎢ → 120칸 = 30㎢
+        for (const ring of pl) ring.forEach(([x, y], i) => { const px = X(x), py = Y(y);
+          if (i) one.land.lineTo(px, py); else one.land.moveTo(px, py);
+          one.lx0 = Math.min(one.lx0, px); one.lx1 = Math.max(one.lx1, px); one.ly0 = Math.min(one.ly0, py); one.ly1 = Math.max(one.ly1, py); }); });
+      SIGB.set(p.sigun, one);
+    }
     if (gn && p.lx != null) LABELS.push({ n: p.sigun, x: X(p.lx), y: Y(p.ly) });
   }
 }
@@ -366,6 +377,10 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) star
 function drawMap() {
   const cv = $("cv"), m = $("map");
   if (!cv || !HB) return;
+  m.classList.toggle("alm", S.mode === "al");
+  if (S.mode === "al") return drawAlv();
+  $("alv").hidden = true;
+  if (m.style.height !== `${mapH()}px`) m.style.height = `${mapH()}px`;   // 특보 칸에서 돌아오면 지도 높이 되돌림
   const dpr = devicePixelRatio || 1, W = m.clientWidth, H = m.clientHeight;
   if (!V || V.W !== W || V.H !== H) fitView();
   cv.width = W * dpr; cv.height = H * dpr;
@@ -523,9 +538,11 @@ function bindMap() {
     if (e.target.dataset.cv) { S.cv = S.cv === "grid" ? "emd" : "grid"; save(); return drawMap(); }
     if (z === "fit") { cancelAnimationFrame(zoomSig.raf); fitView(); drawMap(); $("m-tip").hidden = true; }
   };
-  m.addEventListener("wheel", e => { e.preventDefault(); const r = m.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+  m.addEventListener("wheel", e => { e.preventDefault(); if (S.mode === "al") return; const r = m.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+  let alP = null;                                          // 특보 층 — 지도는 끌지 않고 밀기만(좌우 = 하나씩 보기의 다음 특보, 아래로 = 15분 층)
   m.addEventListener("pointerdown", e => {
     if (e.target.closest("button, #m-lg")) return;
+    if (S.mode === "al") { alP = [e.clientX, e.clientY, e.target.closest("[data-ap]")?.dataset.ap]; return; }
     m.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); moved = 0;
     if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]) }; }
     last = [e.clientX, e.clientY];
@@ -565,6 +582,17 @@ function bindMap() {
     }
   };
   m.addEventListener("pointerup", up); m.addEventListener("pointercancel", up);
+  m.addEventListener("pointercancel", () => { alP = null; });
+  m.addEventListener("pointerup", e => {
+    if (S.mode !== "al" || !alP) return;
+    const [x0, y0, ap] = alP, dx = e.clientX - x0, dy = e.clientY - y0; alP = null;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 35) {     // 나눠 본 칸을 누르면 그 특보 하나씩 보기로
+      if (ap != null && S.alv === "split" && alPanels().length > 1) { S.alv = "one"; D.alI = +ap; save(); drawMap(); renderDeck(); }
+      return;
+    }
+    if (Math.abs(dy) > Math.abs(dx)) { if (dy > 0) setView(LAYERS[LAYERS.length - 2], 0, "down"); return; }
+    if (S.alv === "one") alStep(dx < 0 ? 1 : -1);
+  });
 }
 
 /* ── 칸: 시군 기간 누적 차트 ── */
@@ -848,15 +876,15 @@ function paintPart(k) { const e = $("p-" + k); if (e && S.on[k]) e.outerHTML = k
    어느 층에서도 좌우가 된다 — 오늘 · 내일 칸은 층과 무관하게 단기 예보 하루 합. 지금 자리는 지도 오른쪽 아래 3×3(m-pos).
    지도도 같이 바뀐다(D.mapk). 특보는 층이 아니라 지도 테두리(⚙ 에서 켬/끔). 시군을 누르면(지도 · 순위) 그 시군 읍면동 순위 —
    값은 지금 지도 격자의 읍면동 칸 최대(emdVals). 지난 때는 '지금'만 ── */
-const LAYERS = ["acc", "h60", "m15"];
+const LAYERS = ["acc", "h60", "m15", "al"];
 const LNAME = { acc: "누적", h60: "60분", m15: "15분", al: "특보" };
-const TIMES = () => P.past ? ["now"] : ["now", "shrt_today", "shrt_tomorrow"];
-const TSHORT = { shrt_today: ["오", "오늘 더"], shrt_tomorrow: ["내", "내일"] }, LSHORT = { acc: "누", h60: "60", m15: "15" };
+const TIMES = () => P.past || S.mode === "al" ? ["now"] : ["now", "shrt_today", "shrt_tomorrow"];   // 특보 층은 지금만
+const TSHORT = { shrt_today: ["오", "오늘 더"], shrt_tomorrow: ["내", "내일"] }, LSHORT = { acc: "누", h60: "60", m15: "15", al: "특" };
 function mapkOf() { const t = TIMES()[D.ti] ?? "now"; return t === "now" ? null : t; }
 const mapkName = k => !k ? "" : k.startsWith("vsrt") ? `60분 예측 +${k.slice(4)}시간` : DAYS[k];
 function setView(l, ti, dir) {
-  ti = Math.max(0, Math.min(TIMES().length - 1, ti));
-  S.mode = l; D.ti = ti; save();
+  S.mode = l; ti = Math.max(0, Math.min(TIMES().length - 1, ti));
+  D.ti = ti; save();
   D.mapk = mapkOf(); D.grid = null; OFF = null; EMV = null;
   document.querySelectorAll("#map [data-mm]").forEach(b => b.classList.toggle("on", b.dataset.mm === l));
   paintHead();                                       // 위 칩 줄의 ⚠ 특보(특보 층이면 감춘다)
@@ -902,6 +930,7 @@ function renderDp() {
 }   // 높이 = 지도 밑 남은 자리 전부(CSS flex)
 function renderDeck(dir) {
   const dk = $("dk"); if (!dk) return;
+  if (S.mode === "al") return renderAlDeck(dir);
   const l = S.mode, ts = TIMES(), t = ts[D.ti] ?? "now", sel = V?.sel;
   const name = t !== "now" ? DAYS[t] : LNAME[l];
   const r = deckRows();
@@ -931,22 +960,174 @@ function renderDeck(dir) {
     <small>${esc(sel ? `읍면동 최대${more ? ` · 큰 순 18곳` : ""}` : deckSub())}${rcv}</small>`;
   // 지금 자리 — 왼쪽 세 칸 = 층의 '지금'(누 · 60 · 15), 그 오른쪽 길쭉한 두 칸 = 오늘 더 · 내일(층과 무관한 하루 합이라 하나씩).
   // 지금 자리만 커지며 이름, 나머지는 작게 첫 글자. 눌러도 간다
-  const pos = $("m-pos");
+  paintPos();
+  dk.innerHTML = `<div class="dl${dir ? ` in-${dir}` : ""}">${rows.length ? rows.map(row).join("") : `<p class="hint">${r.wait ? "불러오는 중…" : "자료가 없습니다"}</p>`}</div>`;
+  if (D.open && !canOp) D.open = null;                 // 읍면동 · 특보 줄로 바뀌면 펼침 닫음
+  renderDp();
+}
+function paintPos() {
+  const pos = $("m-pos"), l = S.mode, ts = TIMES();
   if (pos) pos.innerHTML = LAYERS.map((x, r) => {
     const on = x === l && D.ti === 0;
     return `<button data-pos="${x},0" class="${on ? "on" : ""}" style="grid-area:${r + 1}/1" aria-label="${LNAME[x]} 지금">${on ? LNAME[x] : LSHORT[x]}</button>`;
   }).join("") + ["shrt_today", "shrt_tomorrow"].map((c, k) => {
     const i = k + 1, on = D.ti === i, off = i >= ts.length;
-    return `<button data-pos="${l},${i}" class="tall${on ? " on" : ""}" style="grid-area:1/${i + 1}/4"${off ? " disabled" : ""} aria-label="${TSHORT[c][1]}">${on ? TSHORT[c][1].replace(" ", "") : TSHORT[c][0]}</button>`;
+    return `<button data-pos="${l === "al" ? "acc" : l},${i}" class="tall${on ? " on" : ""}" style="grid-area:1/${i + 1}/4"${off && l !== "al" ? " disabled" : ""} aria-label="${TSHORT[c][1]}">${on ? TSHORT[c][1].replace(" ", "") : TSHORT[c][0]}</button>`;
   }).join("");
-  dk.innerHTML = `<div class="dl${dir ? ` in-${dir}` : ""}">${rows.length ? rows.map(row).join("") : `<p class="hint">${r.wait ? "불러오는 중…" : "자료가 없습니다"}</p>`}</div>`;
-  if (D.open && !canOp) D.open = null;                 // 읍면동 · 특보 줄로 바뀌면 펼침 닫음
-  renderDp();
+}
+/* ── 특보 층(넷째 줄) — 위 지도는 특보 종류마다 색(경보 칠 · 주의보 빗금), 아래는 특보별 세부(시군 나열과 다른 꼴).
+   보기 셋(S.alv): 나눠(split) = 특보 종류 수만큼 칸(1 · 2 · 3 · 4 …, 2열), 겹쳐(over) = 한 장에 다(한 시군에 둘 이상이면 첫째는 칠,
+   나머지는 안쪽 띠), 하나씩(one) = 한 장에 한 종류 — 지도를 좌우로 밀면 다음 특보(끝에서 돈다). 예비특보는 옵션(S.alpre)으로 칸 하나 더.
+   바다 특보(풍랑 등)는 지도 밑 글자 줄. 섬은 그리지 않는다(SIGB.land — 30㎢ 넘는 땅만) ── */
+const ALC = { 태풍: "#FF5A5A", 호우: "#3D7BFF", 대설: "#DDE6F0", 폭염: "#E040C8", 한파: "#6FD3FF", 강풍: "#25C2A0", 건조: "#F5A623", 황사: "#C08A4A" };
+const ALO = Object.keys(ALC), alCol = t => ALC[t] || "#9aa8b8", ALK = { severe: "중대경보", warn: "경보", watch: "주의보" };
+// 세부구역이 있는 시군(collect/src/alerts.rs SUBZONES) — 세부구역이 다 걸리면 시군 전체
+const ALSUB = { 합천: 3, 산청: 3, 함양: 2, 거창: 2, 하동: 2 };
+const alType = n => String(n || "").replace(/(중대경보|경보|주의보|예비특보|예비)$/, "") || String(n || "");
+// D.alerts → { types: Map(종류 → [{lv, tm, sig: Map(시군 → [세부구역…] | [])}]), sea: [그룹], pre: [{t, name, when, sig: Map}] }
+function alModel() {
+  const a = D.alerts, M = { types: new Map(), sea: [], pre: [] };
+  if (!a || a.err || P.past) return M;
+  const sigOf = reg => { for (const s of SIGB.keys()) if (String(reg).startsWith(s)) return s; return null; };
+  const add = (m, reg) => { const s = sigOf(reg); if (!s) return; const sub = String(reg).slice(s.length).replace(/^[시군]/, "");
+    const l = m.get(s); if (!sub) m.set(s, []); else if (!l) m.set(s, [sub]); else if (l.length && !l.includes(sub)) l.push(sub); };
+  for (const g of a.groups || []) {
+    if (g.sea) { M.sea.push(g); continue; }
+    const sig = new Map(); for (const r of (g.regions?.length ? g.regions : g.siguns) || []) add(sig, r);
+    if (!sig.size) continue;
+    const t = alType(g.name), L = M.types.get(t) || [];
+    L.push({ lv: LVR[g.lv] ? g.lv : "watch", tm: g.tmfc || "", sig }); M.types.set(t, L);
+  }
+  for (const L of M.types.values()) L.sort((p, q) => LVR[q.lv] - LVR[p.lv]);
+  for (const L of M.types.values()) for (const it of L) for (const [s, sub] of it.sig) if (sub.length && sub.length >= (ALSUB[s] || 99)) it.sig.set(s, []);
+  M.types = new Map([...M.types].sort((p, q) => (ALO.indexOf(p[0]) + 99) % 99 - (ALO.indexOf(q[0]) + 99) % 99));
+  // 예비특보 · 발효 예정 — 같은 이름 · 때끼리 묶는다(바다는 뺀다)
+  const pk = new Map();
+  for (const p of a.pending || []) {
+    if (p.sea) continue;
+    const later = p.kind === "later", t = alType(p.name);
+    const when = later ? (/^\d{12}$/.test(p.tmef || "") ? `${+p.tmef.slice(6, 8)}일 ${p.tmef.slice(8, 10)}:${p.tmef.slice(10, 12)} 발효` : "발효 예정") : (p.when || "");
+    const name = later ? p.name : `${p.name}${/특보$/.test(p.name) ? "" : " 예비특보"}`, k = `${name}|${when}`;
+    const o = pk.get(k) || { t, name, when, sig: new Map() }; add(o.sig, p.sigun || p.reg || ""); pk.set(k, o);
+  }
+  M.pre = [...pk.values()].filter(o => o.sig.size);
+  return M;
+}
+// 칸 목록 — { k: 종류 | "*"(겹쳐) | "pre" | "none" }
+function alPanels(M = alModel()) {
+  const ts = [...M.types.keys()];
+  let ps = S.alv === "over" ? (ts.length ? [{ k: "*" }] : []) : ts.map(k => ({ k }));
+  if (S.alpre && M.pre.length) ps.push({ k: "pre" });
+  return ps.length ? ps : [{ k: "none" }];
+}
+function alBox() {
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const b of SIGB.values()) if (b.land) { x0 = Math.min(x0, b.lx0); x1 = Math.max(x1, b.lx1); y0 = Math.min(y0, b.ly0); y1 = Math.max(y1, b.ly1); }
+  return x1 > x0 ? { x0, x1, y0, y1 } : landBox();
+}
+function alHatch(x, col) {
+  const c = document.createElement("canvas"); c.width = c.height = 6;
+  const g = c.getContext("2d"); g.strokeStyle = col; g.lineWidth = 1.6; g.beginPath(); g.moveTo(-1, 7); g.lineTo(7, -1); g.stroke();
+  return x.createPattern(c, "repeat");
+}
+// 시군 → 칠할 것 [{ c 색, lv, part 일부만, dash 예비 }](첫째 = 칠, 나머지 = 안쪽 띠)
+function alPaint(M, k) {
+  const m = new Map(), put = (s, it) => { const l = m.get(s) || []; l.push(it); m.set(s, l); };
+  if (k === "pre") { for (const p of M.pre) for (const s of p.sig.keys()) if (!(m.get(s) || []).some(it => it.t === p.t)) put(s, { t: p.t, c: alCol(p.t), lv: "watch", dash: true }); return m; }
+  for (const [t, L] of M.types) {
+    if (k !== "*" && k !== t) continue;
+    for (const s of new Set(L.flatMap(it => [...it.sig.keys()]))) {
+      const top = L.find(it => it.sig.has(s)), part = L.every(it => !it.sig.has(s) || it.sig.get(s).length);
+      put(s, { t, c: alCol(t), lv: top.lv, part });
+    }
+  }
+  for (const l of m.values()) l.sort((p, q) => LVR[q.lv] - LVR[p.lv] || (ALO.indexOf(p.t) + 99) % 99 - (ALO.indexOf(q.t) + 99) % 99);
+  return m;
+}
+function drawAlPanel(cv, W, H, M, k, top) {
+  const dpr = devicePixelRatio || 1; cv.width = W * dpr; cv.height = H * dpr; cv.style.width = `${W}px`; cv.style.height = `${H}px`;
+  const b = alBox(), v = boxView(b.x0, b.x1, b.y0, b.y1, W, H, top, 3, 3), x = cv.getContext("2d");
+  x.setTransform(dpr * v.s, 0, 0, dpr * v.s, dpr * v.ox, dpr * v.oy);
+  const P2 = alPaint(M, k);
+  for (const [n, sb] of SIGB) {
+    if (!sb.land) continue;
+    x.fillStyle = "#1b2634"; x.fill(sb.land);
+    const l = P2.get(n); if (!l) continue;
+    const p = l[0];
+    if (p.dash) { x.globalAlpha = .18; x.fillStyle = p.c; x.fill(sb.land); x.globalAlpha = 1; }
+    else if (p.lv !== "watch") { x.globalAlpha = p.part ? .55 : .88; x.fillStyle = p.c; x.fill(sb.land); x.globalAlpha = 1; }
+    else { x.globalAlpha = .2; x.fillStyle = p.c; x.fill(sb.land); x.globalAlpha = p.part ? .6 : 1;
+      const pt = alHatch(x, p.c); pt.setTransform(new DOMMatrix().scale(1 / v.s)); x.fillStyle = pt; x.fill(sb.land); x.globalAlpha = 1; }
+    // 겹친 특보 · 예비 — 시군 안쪽 띠(바깥에서 안으로 차례로). 예비는 점선
+    const rings = p.dash ? l : l.slice(1);
+    rings.forEach((q, i) => { x.save(); x.clip(sb.land); x.strokeStyle = q.c; x.lineWidth = (i + 1) * 2 * (q.lv === "watch" ? 2.4 : 3.2) / v.s;
+      if (q.lv === "watch") x.setLineDash([4 / v.s, 2.5 / v.s]); x.stroke(sb.land); x.restore(); });
+    if (p.lv === "severe") { x.strokeStyle = "#fff"; x.lineWidth = 2 / v.s; x.stroke(sb.land); }
+  }
+  x.strokeStyle = "#5b6d82"; x.lineWidth = .8 / v.s; for (const sb of SIGB.values()) if (sb.land) x.stroke(sb.land);
+  x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const fs = W < 250 ? 8.5 : 10.5;
+  x.font = `600 ${fs}px system-ui, sans-serif`; x.textAlign = "center"; x.textBaseline = "middle"; x.lineJoin = "round";
+  for (const L of LABELS) { const px = L.x * v.s + v.ox, py = L.y * v.s + v.oy;
+    if (py > H - 4) continue;
+    x.lineWidth = 3; x.strokeStyle = "#0d1520cc"; x.strokeText(L.n, px, py); x.fillStyle = P2.has(L.n) ? "#fff" : "#9fb2c6"; x.fillText(L.n, px, py); }
+}
+const alSw = (c, lv, sz = 10, dash) => `<i class="sw" style="--c:${c};width:${sz}px;height:${sz - 2}px"${dash ? ' data-d="1"' : lv === "watch" ? ' data-h="1"' : ""}></i>`;
+function alHead(M, p, one, n) {
+  const nav = "";                                        // 몇째인지는 아래 점(adots)으로 — 머리는 짧게(오른쪽 위 제목과 안 겹치게)
+  if (p.k === "none") return `<b>특보 없음</b>`;
+  if (p.k === "*") return `<span class="lvk">${[...M.types.keys()].map(t => `<span>${alSw(alCol(t), "warn", 8)}${esc(t)}</span>`).join("")}</span>${nav}`;
+  if (p.k === "pre") return `<b>예비특보</b><span class="lvk">${[...new Set(M.pre.map(o => o.t))].map(t => `<span>${alSw(alCol(t), "", 9, 1)}${esc(t)}</span>`).join("")}</span>${nav}`;
+  const L = M.types.get(p.k) || [];
+  return `<b><i class="dot" style="background:${alCol(p.k)}"></i>${esc(p.k)}</b><span class="lvk">${L.map(it => `<span>${alSw(alCol(p.k), it.lv, 9)}${ALK[it.lv]}</span>`).join("")}</span>${nav}`;
+}
+function drawAlv(dir) {
+  const m = $("map"), box = $("alv"); if (!m || !box) return;
+  const M = alModel(), all = alPanels(M), one = S.alv === "one";
+  D.alI = ((D.alI || 0) % all.length + all.length) % all.length;
+  const ps = one ? [all[D.alI]] : all, n = ps.length;
+  const W = m.clientWidth, b = alBox(), asp = (b.y1 - b.y0) / (b.x1 - b.x0), maxH = innerHeight - 18 * 15 - 30;
+  const T = 40;                                          // 맨 위 머리줄(제목 · 기간 · ⚙ · ☰)이 떠 있는 자리
+  let cols = 1, w = W, h;
+  if (n === 1) h = Math.min(maxH, Math.round(MAPTOP + W * asp + 6));
+  else { cols = 2; w = Math.floor((W - 3) / 2); h = Math.round(w * asp) + 20; }
+  const rows = Math.ceil(n / cols), info = n === 3;      // 셋이면 넷째 칸에 범례
+  m.style.height = `${n === 1 ? h : T + rows * h + (rows - 1) * 3}px`;
+  box.hidden = false;
+  box.style.cssText = `padding-top:${n === 1 ? 0 : T}px;grid-template-columns:repeat(${cols},${w}px);grid-auto-rows:${h}px`;
+  box.innerHTML = ps.map((p, i) => `<div class="ap${dir ? ` in-${dir}` : ""}" data-ap="${one ? D.alI : i}"><canvas></canvas><div class="aph${n === 1 ? " big" : ""}">${alHead(M, p, one, all.length)}</div>`
+    + (p.k === "none" ? `<p class="anone">${D.alerts ? D.alerts.err ? `특보를 못 받았습니다 — ${esc(D.alerts.err)}` : P.past ? "지난 기간은 특보를 보여 주지 않습니다" : "지금 경남 육상 특보가 없습니다" : "불러오는 중…"}</p>` : "")
+    + (one && all.length > 1 ? `<div class="adots">${all.map((_, j) => `<i${j === D.alI ? ' class="on"' : ""}></i>`).join("")}</div>` : "") + `</div>`).join("")
+    + (info ? `<div class="ap ainf"><span>${alSw("#9fb2c6", "warn")} 경보 — 칠</span><span>${alSw("#9fb2c6", "watch")} 주의보 — 빗금</span><span>옅게 = 시군 일부(○○남부)</span><span>칸을 누르면 그 특보 하나씩</span></div>` : "");
+  box.querySelectorAll(".ap[data-ap] canvas").forEach((cv, i) => drawAlPanel(cv, w, h, M, ps[i].k, n === 1 ? MAPTOP + 22 : 16));
+}
+function alStep(d) {
+  const n = alPanels().length; if (n < 2) return;
+  D.alI = ((D.alI || 0) + d + n) % n;
+  drawAlv(d > 0 ? "left" : "right"); renderDeck();
+}
+// 아래 칸 — 보기 단추 · 바다 특보 글자 줄 · 특보별 세부(종류 → 경보 · 주의보 → 시군, 일부 구역은 작게)
+function renderAlDeck(dir) {
+  const dk = $("dk"), M = alModel(), all = alPanels(M), one = S.alv === "one", cur = one ? all[D.alI % all.length]?.k : null;
+  const mt = $("m-ttl"), bt = D.alerts?.base || "";
+  if (mt) mt.innerHTML = `<b>기상특보</b><small>${bt ? `${esc(bt.slice(5).replace("-", ".").replace(" ", ". "))} 발표 기준` : "기상청 특보"}</small>`;
+  paintPos();
+  const seg = [["split", "나눠"], ["over", "겹쳐"], ["one", "하나씩"]].map(([k, t]) => `<button data-alv="${k}" class="${S.alv === k ? "on" : ""}">${t}</button>`).join("");
+  const sig = m => [...m].map(([s, sub]) => `${esc(s)}${sub.length ? `<sup>${esc(sub.join("·"))}</sup>` : ""}`).join(" · ");
+  const sea = M.sea.map(g => `<div class="asea"><span class="k">⚓ 바다</span><b>${esc(g.name)}</b><span class="r">${esc((g.regions || []).join(" · "))}</span><span class="t">${esc(g.tmfc || "")}</span></div>`).join("");
+  const cards = [...M.types].filter(([t]) => !one || cur === t || cur === "*").map(([t, L]) => `<div class="acd" style="--c:${alCol(t)}"><div class="ah"><b>${esc(t)}</b><small>${new Set(L.flatMap(it => [...it.sig.keys()])).size}개 시군</small></div>`
+    + L.map(it => `<div class="al1"><div class="alh">${alSw(alCol(t), it.lv, 11)}<b>${ALK[it.lv]}</b><small>${it.tm ? `발표 ${esc(it.tm)}` : ""}</small></div><div class="als">${sig(it.sig)}</div></div>`).join("") + `</div>`).join("");
+  const pre = M.pre.length && (!one || cur === "pre" || !S.alpre) ? `<div class="apre"><b>예비특보</b>${M.pre.map(o => `<div>${alSw(alCol(o.t), "", 10, 1)} ${esc(o.name)} <small>${esc(o.when)}</small> — ${sig(o.sig)}</div>`).join("")}</div>` : "";
+  const none = !M.types.size && !M.sea.length && !M.pre.length ? `<p class="hint">${D.alerts ? D.alerts.err ? "특보를 못 받았습니다" : P.past ? "지난 기간은 특보를 보여 주지 않습니다" : "지금 경남에 특보가 없습니다" : "불러오는 중…"}</p>` : "";
+  dk.innerHTML = `<div class="dl alk${dir ? ` in-${dir}` : ""}"><div class="alb"><span class="sg">${seg}</span>`
+    + `<button data-alpre class="pre${S.alpre ? " on" : ""}" aria-pressed="${S.alpre}">${S.alpre ? "☑" : "☐"} 예비특보 칸${M.pre.length ? ` ${M.pre.length}` : ""}</button></div>${sea}${cards}${pre}${none}</div>`;
+  const l = dk.firstChild; l.classList.toggle("scr", l.scrollHeight > l.clientHeight + 2);
+  D.open = null; renderDp();
 }
 function bindDeck() {
   const d = $("deck"); if (!d) return;
   let p0 = null, swiped = false;
-  d.addEventListener("pointerdown", e => { p0 = e.target.closest("#dp, [data-op]") ? null : [e.clientX, e.clientY]; swiped = false; });   // 펼침 안 · ▾ 는 밀기 아님
+  d.addEventListener("pointerdown", e => { p0 = e.target.closest("#dp, [data-op], .alk.scr") ? null : [e.clientX, e.clientY]; swiped = false; });   // 넘치는 특보 목록은 스크롤(층은 지도를 밀어서)   // 펼침 안 · ▾ 는 밀기 아님
   d.addEventListener("pointercancel", () => { p0 = null; });
   d.addEventListener("pointerup", e => {
     if (!p0) return;
@@ -963,6 +1144,9 @@ function bindDeck() {
   });
   d.addEventListener("click", e => {
     if (swiped) { swiped = false; return; }
+    const av = e.target.closest("[data-alv]")?.dataset.alv;   // 특보 보기 — 나눠 · 겹쳐 · 하나씩
+    if (av) { S.alv = av; D.alI = 0; save(); drawMap(); return renderDeck(); }
+    if (e.target.closest("[data-alpre]")) { S.alpre = !S.alpre; D.alI = 0; save(); drawMap(); return renderDeck(); }
     const op = e.target.closest("[data-op]")?.dataset.op;
     if (op) { D.open = D.open === op ? null : op; D.stn = null; return renderDp(); }
     if (e.target.closest("[data-dpx]")) { D.open = null; return renderDp(); }
@@ -979,6 +1163,7 @@ addEventListener("keydown", e => {
   const k = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key]; if (!k) return;
   e.preventDefault();
   if (k[0]) { const i = LAYERS.indexOf(S.mode) + k[0]; if (i >= 0 && i < LAYERS.length) setView(LAYERS[i], 0, k[0] > 0 ? "up" : "down"); }
+  else if (S.mode === "al") { if (S.alv === "one") alStep(k[1]); }
   else { const n = TIMES().length; if (n > 1) setView(S.mode, (D.ti + k[1] + n) % n, k[1] > 0 ? "left" : "right"); }
 });
 function paint() {
