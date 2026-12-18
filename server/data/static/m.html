@@ -33,7 +33,7 @@ button{font:inherit;color:inherit}
 .map .br{position:absolute;right:6px;bottom:6px;z-index:1;display:flex;flex-direction:column;align-items:flex-end;gap:4px;pointer-events:none}
 .map .br>*{pointer-events:auto}
 .map .lg b{font-weight:500;font-size:10.5px;margin-right:4px;color:var(--tx)}
-.map .fit{position:absolute;left:8px;bottom:8px;z-index:2;border:1px solid var(--line);background:#000c;border-radius:10px;padding:8px 13px;font-size:13px;font-weight:600;cursor:pointer}   /* 왼쪽 아래 — 왼손 엄지로 전체로 */.map .fit[hidden]{display:none}
+.map .fit{position:absolute;left:8px;top:8px;z-index:2;border:1px solid var(--line);background:#000c;border-radius:10px;padding:8px 13px;font-size:13px;font-weight:600;cursor:pointer}   /* 왼쪽 위(왼쪽 아래는 지금 자리 표시) */.map .fit[hidden]{display:none}
 .map .tabs{display:flex;background:#000b;border-radius:9px;padding:2px;gap:2px}
 .map .tabs button{border:0;background:none;font-size:12.5px;padding:5px 12px;border-radius:7px;cursor:pointer;color:#cfe}
 .map .tabs button.on{background:var(--acc);color:#fff}
@@ -74,7 +74,7 @@ button{font:inherit;color:inherit}
 .map .mt .lvs{display:flex;gap:2px;align-items:center;pointer-events:auto}
 .map .mt .lvs button{border:0;background:#000a;color:var(--sub);font-size:10.5px;padding:1px 6px;border-radius:7px;cursor:pointer}.map .mt .lvs button.on{background:var(--acc);color:#fff}
 /* 왼쪽 작은 세로 범례(하동 옆 빈 바다) — 누르면 단색 ⇄ 여러 색 */
-.map .bl{position:absolute;left:6px;bottom:48px;z-index:1;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.map .bl{position:absolute;left:6px;bottom:6px;z-index:1;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
 .map .lg.v{flex-direction:column;align-items:flex-start;gap:0;padding:3px 5px;font-size:9.5px;line-height:12px}
 .map .lg.v span{display:flex;align-items:center;gap:3px}.map .lg.v i{width:9px;height:8px}.map .lg.v .u{color:var(--sub)}
 .top .tm{display:none}
@@ -104,13 +104,13 @@ button{font:inherit;color:inherit}
 .map .pos{display:grid;grid-template-columns:repeat(3,auto);gap:3px;align-items:center;justify-items:center;pointer-events:auto}
 .map .pos button{border:0;padding:0;width:16px;height:16px;border-radius:8px;background:#1c2a3acc;color:#7d90a5;font-size:8.5px;line-height:16px;cursor:pointer;white-space:nowrap;transition:all .2s}
 .map .pos button.on{width:auto;min-width:16px;height:20px;padding:0 7px;border-radius:10px;background:var(--acc);color:#fff;font-size:11px;font-weight:600;line-height:20px}
-.map .pos button.tall{height:auto;align-self:stretch;min-height:54px;line-height:1.15;writing-mode:vertical-rl;text-orientation:upright;letter-spacing:-1px}
+.map .pos button.tall{height:auto;align-self:stretch;justify-self:center;min-height:54px;line-height:1.15;writing-mode:vertical-rl;text-orientation:upright;letter-spacing:-1px}
 .map .pos button.tall.on{width:20px;padding:4px 0;height:auto;line-height:20px}
 .map .pos button:disabled{opacity:.3}
 /* 특보 층 — 지도 자리에 특보 칸들(나눠 · 겹쳐 · 하나씩), 아래 특보별 세부 */
 .map .alv[hidden]{display:none}
 .map .alv{position:absolute;inset:0;z-index:0;display:grid;gap:3px;background:#0a121b;align-content:start;justify-content:space-between}
-.map.alm #cv,.map.alm #cv2,.map.alm .bl,.map.alm #m-fit,.map.alm .bb,.map.alm #m-tip{display:none}
+.map.alm #cv,.map.alm #cv2,.map.alm #m-lg,.map.alm #m-alg,.map.alm #m-fit,.map.alm .bb,.map.alm #m-tip,.map.alm #m-msg{display:none}
 .alv .ap{position:relative;border-radius:8px;overflow:hidden;background:#0d1520}.alv .ap canvas{display:block}
 .alv .aph{position:absolute;left:6px;top:3px;right:5px;display:flex;align-items:center;gap:5px;font-size:12px;pointer-events:none;white-space:nowrap}
 .alv .aph.big{top:6px;right:auto}.alv .aph b{display:flex;align-items:center;gap:4px}
@@ -118,7 +118,7 @@ button{font:inherit;color:inherit}
 .alv .aph .lvk span{display:flex;align-items:center;gap:2px}.alv .anv{font-size:10.5px;color:var(--sub);margin-left:6px}
 .alv .anone{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;margin:0;color:var(--sub);font-size:12.5px}
 .alv .adots{position:absolute;left:0;right:0;bottom:5px;display:flex;justify-content:center;gap:5px}.alv .adots i{width:6px;height:6px;border-radius:3px;background:#3a4b5e}.alv .adots i.on{background:var(--acc)}
-.alv .ainf{display:flex;flex-direction:column;justify-content:flex-start;gap:5px;padding:10px 60px 8px 10px;font-size:10.5px;color:#b8c7d6}.alv .ainf span{display:flex;align-items:center;gap:5px}
+.alv .ainf{display:flex;flex-direction:column;justify-content:center;gap:5px;padding:8px 10px;font-size:10.5px;color:#b8c7d6}.alv .ainf span{display:flex;align-items:center;gap:5px}
 .alv .ap.in-left{animation:dkL .22s ease-out}.alv .ap.in-right{animation:dkR .22s ease-out}
 i.sw{display:inline-block;border-radius:2px;background:var(--c);flex:none}i.sw[data-h]{background:repeating-linear-gradient(135deg,var(--c) 0 1.6px,color-mix(in oklab,var(--c) 20%,transparent) 1.6px 4px)}
 i.sw[data-d]{background:color-mix(in oklab,var(--c) 18%,transparent);border:1.2px dashed var(--c);box-sizing:border-box}
@@ -250,6 +250,6 @@ i.sw[data-d]{background:color-mix(in oklab,var(--c) 18%,transparent);border:1.2p
 <div class="toast" id="toast"></div>
 <script src="/vendor/topojson-client.min.js"></script>
 <!-- ?v= — Cloudflare 가 js 를 4시간 캐시한다(html 은 no-cache). js/m.js 를 고치면 이 값을 올린다 -->
-<script src="/js/m.js?v=20261217a"></script>
+<script src="/js/m.js?v=20261217b"></script>
 </body>
 </html>

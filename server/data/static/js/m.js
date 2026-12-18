@@ -187,11 +187,11 @@ function paintHead() {
 let V = null, OFF = null;               // 보기(칸 → 화면) · 칠한 그림
 function mapHtml() {
   // 한 화면 고정 — 층 탭은 없다(아래 순위 칸을 위아래로 민다). 왼쪽 위 = 지금 보는 것(제목 · 때 · 층 이름 — 눌러도 바뀐다),
-  // 왼쪽 = 작은 세로 범례(하동 옆 빈 바다), 왼쪽 아래 = ‹ 전체, 오른쪽 아래 = 읍면동 ⇄. 특보 켬/끔은 위 칩 줄(paintHead)
+  // 왼쪽 아래 = 지금 자리 표시(m-pos), 오른쪽 아래 = 읍면동 ⇄ · 작은 세로 범례(거제 옆 바다), 왼쪽 위 = ‹ 전체
   return `<div class="map" id="map" style="height:${mapH()}px"><canvas id="cv"></canvas><canvas id="cv2" class="ov"></canvas>
     <button class="fit" data-z="fit" id="m-fit" hidden>‹ 전체</button>
-    <div class="bl"><div class="lg v" id="m-lg"></div><div class="lg v" id="m-alg" hidden></div></div>
-    <div class="br"><div class="bb"><button class="alt cv" data-cv="1" id="m-cv" hidden></button></div><div class="pos" id="m-pos"></div></div>
+    <div class="bl"><div class="pos" id="m-pos"></div></div>
+    <div class="br"><div class="bb"><button class="alt cv" data-cv="1" id="m-cv" hidden></button></div><div class="lg v" id="m-lg"></div><div class="lg v" id="m-alg" hidden></div></div>
     <div class="alv" id="alv" hidden></div>
     <div class="tip" id="m-tip" hidden></div><div class="msg" id="m-msg" hidden></div></div>`;
 }
@@ -590,7 +590,7 @@ function bindMap() {
       if (ap != null && S.alv === "split" && alPanels().length > 1) { S.alv = "one"; D.alI = +ap; save(); drawMap(); renderDeck(); }
       return;
     }
-    if (Math.abs(dy) > Math.abs(dx)) { if (dy > 0) setView(LAYERS[LAYERS.length - 2], 0, "down"); return; }
+    if (Math.abs(dy) > Math.abs(dx)) return layerStep(dy < 0 ? 1 : -1);   // 위아래 — 다른 층(끝에서 돈다)
     if (S.alv === "one") alStep(dx < 0 ? 1 : -1);
   });
 }
@@ -873,15 +873,17 @@ function paintPart(k) { const e = $("p-" + k); if (e && S.on[k]) e.outerHTML = k
 
 /* ── 한 화면 고정 — 위 지도, 아래 18개 시군 순위(페이지는 스크롤하지 않는다).
    3×3 — 위아래로 밀면 층(누적 → 60분 → 15분, 늘 '지금' 칸으로), 좌우로 밀면 때(지금 → 오늘 더 올 비 → 내일 올 비).
-   어느 층에서도 좌우가 된다 — 오늘 · 내일 칸은 층과 무관하게 단기 예보 하루 합. 지금 자리는 지도 오른쪽 아래 3×3(m-pos).
+   어느 층에서도 좌우가 된다 — 오늘 · 내일 칸은 층과 무관하게 단기 예보 하루 합. 지금 자리는 지도 왼쪽 아래(m-pos).
    지도도 같이 바뀐다(D.mapk). 특보는 층이 아니라 지도 테두리(⚙ 에서 켬/끔). 시군을 누르면(지도 · 순위) 그 시군 읍면동 순위 —
    값은 지금 지도 격자의 읍면동 칸 최대(emdVals). 지난 때는 '지금'만 ── */
-const LAYERS = ["acc", "h60", "m15", "al"];
+const LAYERS = ["al", "acc", "h60", "m15"];          // 위에서 아래 — 지금 자리 표시도 이 차례(특보는 오늘 칸 위), 위아래 밀기는 끝에서 돈다
 const LNAME = { acc: "누적", h60: "60분", m15: "15분", al: "특보" };
 const TIMES = () => P.past || S.mode === "al" ? ["now"] : ["now", "shrt_today", "shrt_tomorrow"];   // 특보 층은 지금만
 const TSHORT = { shrt_today: ["오", "오늘 더"], shrt_tomorrow: ["내", "내일"] }, LSHORT = { acc: "누", h60: "60", m15: "15", al: "특" };
 function mapkOf() { const t = TIMES()[D.ti] ?? "now"; return t === "now" ? null : t; }
 const mapkName = k => !k ? "" : k.startsWith("vsrt") ? `60분 예측 +${k.slice(4)}시간` : DAYS[k];
+// 위아래로 민 것 — 다음 · 앞 층, 끝에서 반대 끝으로(좌우 때와 같다)
+function layerStep(d) { const n = LAYERS.length; setView(LAYERS[(LAYERS.indexOf(S.mode) + d + n) % n], 0, d > 0 ? "up" : "down"); }
 function setView(l, ti, dir) {
   S.mode = l; ti = Math.max(0, Math.min(TIMES().length - 1, ti));
   D.ti = ti; save();
@@ -968,11 +970,11 @@ function renderDeck(dir) {
 function paintPos() {
   const pos = $("m-pos"), l = S.mode, ts = TIMES();
   if (pos) pos.innerHTML = LAYERS.map((x, r) => {
-    const on = x === l && D.ti === 0;
-    return `<button data-pos="${x},0" class="${on ? "on" : ""}" style="grid-area:${r + 1}/1" aria-label="${LNAME[x]} 지금">${on ? LNAME[x] : LSHORT[x]}</button>`;
+    const on = x === l && D.ti === 0, ga = x === "al" ? "1/2" : `${r + 1}/1`;   // 특보는 둘째 열 맨 위(오늘 칸 위), 층 셋은 첫째 열
+    return `<button data-pos="${x},0" class="${on ? "on" : ""}" style="grid-area:${ga}" aria-label="${LNAME[x]} 지금">${on ? LNAME[x] : LSHORT[x]}</button>`;
   }).join("") + ["shrt_today", "shrt_tomorrow"].map((c, k) => {
     const i = k + 1, on = D.ti === i, off = i >= ts.length;
-    return `<button data-pos="${l === "al" ? "acc" : l},${i}" class="tall${on ? " on" : ""}" style="grid-area:1/${i + 1}/4"${off && l !== "al" ? " disabled" : ""} aria-label="${TSHORT[c][1]}">${on ? TSHORT[c][1].replace(" ", "") : TSHORT[c][0]}</button>`;
+    return `<button data-pos="${l === "al" ? "acc" : l},${i}" class="tall${on ? " on" : ""}" style="grid-area:2/${i + 1}/5"${off && l !== "al" ? " disabled" : ""} aria-label="${TSHORT[c][1]}">${on ? TSHORT[c][1].replace(" ", "") : TSHORT[c][0]}</button>`;
   }).join("");
 }
 /* ── 특보 층(넷째 줄) — 위 지도는 특보 종류마다 색(경보 칠 · 주의보 빗금), 아래는 특보별 세부(시군 나열과 다른 꼴).
@@ -1135,8 +1137,7 @@ function bindDeck() {
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 35) return;
     swiped = true;
     if (Math.abs(dy) > Math.abs(dx)) {
-      const i = LAYERS.indexOf(S.mode) + (dy < 0 ? 1 : -1);
-      if (i >= 0 && i < LAYERS.length) setView(LAYERS[i], 0, dy < 0 ? "up" : "down");
+      layerStep(dy < 0 ? 1 : -1);
     } else {
       const n = TIMES().length;                          // 좌우는 돈다 — 왼쪽 끝에서 한 번 더 밀면 오른쪽 끝으로
       if (n > 1) setView(S.mode, (D.ti + (dx < 0 ? 1 : -1) + n) % n, dx < 0 ? "left" : "right");
@@ -1162,7 +1163,7 @@ addEventListener("keydown", e => {
   if (e.target.closest?.("input, select, textarea") || document.querySelector(".page.on, .sheet.on")) return;
   const k = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key]; if (!k) return;
   e.preventDefault();
-  if (k[0]) { const i = LAYERS.indexOf(S.mode) + k[0]; if (i >= 0 && i < LAYERS.length) setView(LAYERS[i], 0, k[0] > 0 ? "up" : "down"); }
+  if (k[0]) layerStep(k[0]);
   else if (S.mode === "al") { if (S.alv === "one") alStep(k[1]); }
   else { const n = TIMES().length; if (n > 1) setView(S.mode, (D.ti + k[1] + n) % n, k[1] > 0 ? "left" : "right"); }
 });
