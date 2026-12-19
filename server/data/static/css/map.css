@@ -323,6 +323,7 @@ body.tools-auto.moving #tools { opacity: 1; pointer-events: auto; }
 #over text { paint-order: stroke; stroke: var(--halo); stroke-linejoin: round; }
 #over .nm { font-weight: 700; fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
 #over .nm.nb { fill: var(--nb-ink); font-weight: 600; }
+#over .nm.sn-snow { fill: var(--sn-snow, #F2D23C); } #over .nm.sn-mix { fill: var(--sn-mix, #14C9A8); }   /* 지금 눈 · 비/눈 시군(06f-snow.js snowNames) */
 #over .mx { font-family: var(--mono); font-weight: 700; fill: var(--ink); }
 #over .mxw { font-weight: 500; fill: var(--ink-2); }
 #over .pin { fill: var(--ink); stroke: var(--halo); }

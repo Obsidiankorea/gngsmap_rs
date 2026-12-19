@@ -155,6 +155,7 @@ setInterval(loadSnow, 300e3);
 function drawSnow() {
   const g = $("wsnow");
   if (!g) return;
+  snowNames();
   if (!snowOn() || !V || !V.s) { g.innerHTML = ""; return; }
   const only = snowOnly(), sc = V.u / 3.3, gap = Math.max(6, 7 * sc), dim = sg => selOn() && !isSel(sg) ? " dim" : "";
   const defs = "";
@@ -229,6 +230,14 @@ function snowFall(sig, emd) {
   if (!v) return "";
   const has = k => emd ? v[k]?.includes(emd) : v[k]?.length;
   return has("snow") ? "snow" : has("mix") ? "mix" : "";
+}
+/* 지도 위 시군 이름 — 지금 눈 오는 시군은 눈 색, 비/눈은 비/눈 색(사용자 12-19). 색은 CSS 변수라 범례에서 바꾸면 같이 바뀐다.
+   특보 · 상황 이름 색(.nm.wa)이 있으면 그것이 앞선다 */
+function snowNames() {
+  for (const t of $("names")?.querySelectorAll(".nm") || []) {
+    const k = snowFall(t.dataset.s);
+    t.classList.toggle("sn-snow", k === "snow"); t.classList.toggle("sn-mix", k === "mix");
+  }
 }
 /* 강수 누적 한 줄의 눈 — k: 지금 눈 · 비/눈(그 줄 자리의 읍면동), cm: 쌓인 눈 · at: 어디서 잰 값.
    격자 줄은 이름이 읍면동이다. 지점 줄은 자리(500m 칸)로 읍면동을 찾고, 읍면동 지도를 아직 못 받았으면 시군 줄만 시군째로.
