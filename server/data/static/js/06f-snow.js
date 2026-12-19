@@ -395,8 +395,15 @@ function snowInfo(close) {
 /* '지금 볼 것' — 하동 옆(왼쪽 아래 범례 위) 상자. 지도 자료에서 저절로 만든 중요한 문장을 아래로 쌓는다(새 것이 맨 아래).
    강수형태 바뀜(수집기 changes · 2시간) · 앞으로 바뀔 곳(fc) · 대설 기준 70% 이상 · 대설특보. 30분 지난 바뀜은 흐리게. 접으면 머리만(이 브라우저에 기억) */
 const SN_KIND = { snow: "눈", mix: "비/눈", rain: "비", "": "없음" };
-let SNMSG_SEEN = null, SNMSG_FOLD = false;
-try { SNMSG_FOLD = localStorage.getItem("gn-snmsg-fold") === "1"; } catch {}
+let SNMSG_SEEN = null, SNMSG_FOLD = false, SNMSG_HIDE = false;
+try { SNMSG_FOLD = localStorage.getItem("gn-snmsg-fold") === "1"; SNMSG_HIDE = localStorage.getItem("gn-snmsg-hide") === "1"; } catch {}
+/* 숨기기 · 나오기(사용자 12-20) — 숨기면 '💬 건수' 작은 단추만 남는다(눌러서 다시). 이 브라우저에 기억 */
+function snowMsgHide(on) {
+  SNMSG_HIDE = on;
+  try { localStorage.setItem("gn-snmsg-hide", on ? "1" : "0"); } catch {}
+  document.body.classList.remove("sm-idle");
+  drawSnowMsg();
+}
 function snowMsgs() {
   const out = [], tmOf = t => /^\d{12}$/.test(t || "") ? t : null, now = Date.now();
   const age = t => { const m = tmOf(t); return m ? (now - new Date(`${m.slice(0, 4)}-${m.slice(4, 6)}-${m.slice(6, 8)}T${m.slice(8, 10)}:${m.slice(10, 12)}:00+09:00`)) / 6e4 : 0; };
@@ -428,13 +435,24 @@ function drawSnowMsg() {
   if (!ms.length) { if (box) box.hidden = true; document.body.classList.remove("sm-idle"); return; }
   if (!box) {
     box = document.createElement("div"); box.id = "snowmsg"; $("stage").appendChild(box); snowShield(box);
-    box.addEventListener("click", ev => { if (ev.target.closest(".x")) { SNMSG_FOLD = !SNMSG_FOLD; try { localStorage.setItem("gn-snmsg-fold", SNMSG_FOLD ? "1" : "0"); } catch {} drawSnowMsg(); } });
+    box.addEventListener("click", ev => {
+      if (ev.target.closest(".hide")) { snowMsgHide(true); return; }
+      if (ev.target.closest(".show")) { snowMsgHide(false); return; }
+      if (ev.target.closest(".x")) { SNMSG_FOLD = !SNMSG_FOLD; try { localStorage.setItem("gn-snmsg-fold", SNMSG_FOLD ? "1" : "0"); } catch {} drawSnowMsg(); }
+    });
   }
   const seen = SNMSG_SEEN, max = innerHeight < 820 ? 3 : 6, shown = ms.slice(-max);
   SNMSG_SEEN = new Set(ms.map(m => m.k));
   box.hidden = false;
+  box.classList.toggle("off", SNMSG_HIDE);
+  if (SNMSG_HIDE) {
+    const nw = seen ? ms.filter(m => !seen.has(m.k)).length : 0;
+    box.innerHTML = `<button type="button" class="show${nw ? " nw" : ""}" title="'지금 볼 것' 펴기 — ${ms.length}건${nw ? ` · 새 것 ${nw}` : ""}">💬 <b>${ms.length}</b></button>`;
+    placeSnowMsg();
+    return;
+  }
   box.classList.toggle("fold", SNMSG_FOLD);
-  box.innerHTML = `<div class="hd"><b>지금 볼 것</b><span>${ms.length}건${SNOW.sample ? " · 샘플" : ""}</span><button type="button" class="x">${SNMSG_FOLD ? "펼치기 ▴" : "접기 ▾"}</button></div>`
+  box.innerHTML = `<div class="hd"><b>지금 볼 것</b><span>${ms.length}건${SNOW.sample ? " · 샘플" : ""}</span><button type="button" class="x">${SNMSG_FOLD ? "펼치기 ▴" : "접기 ▾"}</button><button type="button" class="hide" title="숨기기 — 작은 💬 단추만 남는다(눌러서 다시)" aria-label="숨기기">✕</button></div>`
     + (SNMSG_FOLD ? "" : `<div class="ms">${shown.map(m => `<div class="m ${m.cls}${m.old ? " old" : ""}${seen && !seen.has(m.k) ? " new" : ""}"><span class="ic">${m.ic}</span><span class="t">${m.t}</span><span>${m.html}</span></div>`).join("")}</div>`);
   placeSnowMsg();
   smWake();
@@ -462,11 +480,11 @@ let SM_IDLE_T = null;
 function smWake() {
   if (document.body.classList.contains("sm-idle")) { document.body.classList.remove("sm-idle"); placeSnowMsg(); }
   clearTimeout(SM_IDLE_T);
-  if ($("snowmsg")?.hidden !== false) return;
+  if ($("snowmsg")?.hidden !== false || SNMSG_HIDE) return;
   SM_IDLE_T = setTimeout(function chk() {
     const busy = $("lefttop")?.matches(":hover") || [...($("layers")?.querySelectorAll(".ly-pop") || [])].some(p => p.id !== "ly-alerts" && !p.hidden);
     if (busy) { SM_IDLE_T = setTimeout(chk, 1000); return; }
-    if ($("snowmsg")?.hidden === false) { document.body.classList.add("sm-idle"); placeSnowMsg(); }
+    if ($("snowmsg")?.hidden === false && !SNMSG_HIDE) { document.body.classList.add("sm-idle"); placeSnowMsg(); }
   }, 3000);
 }
 addEventListener("pointermove", () => smWake(), { passive: true });

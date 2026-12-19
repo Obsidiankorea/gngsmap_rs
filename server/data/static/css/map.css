@@ -2810,6 +2810,12 @@ body.bv #bv-b::after { animation: bvGlow 1.4s .9s ease-out; }
 #snowmsg { position: absolute; left: 18px; top: 330px; z-index: 4; width: 300px; overflow-y: auto; overscroll-behavior: contain; transition: top .35s ease; display: flex; flex-direction: column; gap: 4px; padding: 7px 8px;
   background: color-mix(in oklab, #06101F 86%, transparent); border: 1px solid #2A4466; border-radius: 10px; font: 500 12px/1.35 var(--sans); color: #C9D6E4; }
 #snowmsg[hidden] { display: none; }
+#snowmsg .hide { border: 0; background: none; color: #8FA3B8; font: 700 12px var(--sans); cursor: pointer; padding: 2px 5px; border-radius: 6px; } #snowmsg .hide:hover { background: #14223A; color: #E8F1FB; }
+#snowmsg.off { width: auto; padding: 0; background: none; border: 0; overflow: visible; }
+#snowmsg .show { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border-radius: 16px; border: 1px solid #2A4466; cursor: pointer;
+  background: color-mix(in oklab, #06101F 86%, transparent); color: #C9D6E4; font: 600 12px var(--sans); }
+#snowmsg .show b { color: var(--sn-snow, #F2D23C); } #snowmsg .show:hover { border-color: #E8F1FB; }
+#snowmsg .show.nw { box-shadow: 0 0 0 2px var(--sn-snow, #F2D23C); }
 #snowmsg .hd { display: flex; align-items: center; gap: 6px; color: #8FA3B8; font-size: 11.5px; } #snowmsg .hd b { color: #E8F1FB; font-size: 12.5px; }
 #snowmsg .x { margin-left: auto; border: 0; background: none; color: #8FA3B8; font: 500 11px var(--sans); cursor: pointer; padding: 2px 4px; border-radius: 6px; } #snowmsg .x:hover { background: #14223A; color: #E8F1FB; }
 #snowmsg .ms { display: flex; flex-direction: column; gap: 3px; }
