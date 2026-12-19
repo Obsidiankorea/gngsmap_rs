@@ -7,7 +7,7 @@
 
 use std::sync::LazyLock;
 
-use chrono::Datelike;
+use chrono::{Datelike, Duration, NaiveDateTime, Timelike};
 use rusqlite::OptionalExtension;
 
 use crate::{
@@ -605,6 +605,25 @@ pub async fn collect(cx: &Ctx<'_>) -> Result<(), Fail> {
         &pty_v,
         pty_tm.as_deref(),
     );
+    let mut data = data;
+    if let Some(now_tm) = pty_tm.as_deref() {
+        // 앞으로 3시간 강수형태(초단기예측) → 지도 칩 · 지난 판과 견준 바뀜 기록 → '지금 볼 것' 상자(사용자 12-20)
+        let fc = match pty_fc(cx).await? {
+            Ok(fcs) => fc_val(&pty_v, &fcs),
+            Err(e) => {
+                errs.push(format!("강수형태 예측: {}", py::head(&e.0, 60)));
+                Val::Obj(Vec::new())
+            }
+        };
+        let cutoff = (cx.now - Duration::hours(2))
+            .format("%Y%m%d%H%M")
+            .to_string();
+        let ch = changes_val(prev_snow(cx)?.as_ref(), now_tm, &pty_v, &cutoff);
+        if let Val::Obj(v) = &mut data {
+            v.push(("fc".into(), fc));
+            v.push(("changes".into(), ch));
+        }
+    }
     let base = match tm.as_deref() {
         Some(t) if !t.is_empty() => t,
         _ => &at,
@@ -633,9 +652,305 @@ pub async fn collect(cx: &Ctx<'_>) -> Result<(), Fail> {
     Ok(())
 }
 
+// ── 앞으로 바뀔 강수형태 · 바뀐 기록 ──────────────────────────────────────────────────────────
+// 지도 시군 이름 위 칩('14시~ 눈')과 '지금 볼 것' 상자가 읽는다. 스냅숏에 fc · changes 로 붙는다(실황을 받은 판만).
+
+/// 한 시군의 강수형태 하나 — 눈 > 비/눈 > 비 > 없음("")
+fn kind_of(p: &Pty, sg: &str) -> &'static str {
+    match p.iter().find(|(s, _)| s == sg) {
+        Some((_, [snow, _, _])) if !snow.is_empty() => "snow",
+        Some((_, [_, mix, _])) if !mix.is_empty() => "mix",
+        Some((_, [_, _, rain])) if !rain.is_empty() => "rain",
+        _ => "",
+    }
+}
+
+fn rank(k: &str) -> u8 {
+    match k {
+        "snow" => 3,
+        "mix" => 2,
+        "rain" => 1,
+        _ => 0,
+    }
+}
+
+fn emds_of<'a>(p: &'a Pty, sg: &str, k: &str) -> &'a [String] {
+    let i = match k {
+        "snow" => 0,
+        "mix" => 1,
+        "rain" => 2,
+        _ => return &[],
+    };
+    p.iter()
+        .find(|(s, _)| s == sg)
+        .map_or(&[], |(_, a)| a[i].as_slice())
+}
+
+fn strs3(v: &[String]) -> Val {
+    Val::List(v.iter().take(3).map(|e| pyjson::s(e)).collect())
+}
+
+/// 스냅숏의 pty({시군: {snow, mix, rain}}) → Pty
+fn pty_from_val(v: Option<&Val>) -> Pty {
+    let Some(Val::Obj(items)) = v else {
+        return Vec::new();
+    };
+    let list = |o: &Val, k: &str| match o.get(k) {
+        Some(Val::List(xs)) => xs
+            .iter()
+            .filter_map(|x| {
+                if let Val::Str(s) = x {
+                    Some(s.clone())
+                } else {
+                    None
+                }
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    items
+        .iter()
+        .map(|(sg, o)| {
+            (
+                sg.clone(),
+                [list(o, "snow"), list(o, "mix"), list(o, "rain")],
+            )
+        })
+        .collect()
+}
+
+/// 지난 판 — (실황 시각, 강수형태, 바뀜 기록)
+type Prev = (String, Pty, Vec<Val>);
+
+fn prev_snow(cx: &Ctx<'_>) -> Result<Option<Prev>, Fail> {
+    let raw: Option<String> = cx
+        .st
+        .con
+        .query_row(
+            "SELECT payload FROM snapshot WHERE kind='snow' ORDER BY base_time DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(v) = raw.and_then(|t| pyjson::loads(&t).ok()) else {
+        return Ok(None);
+    };
+    let Some(Val::Str(tm)) = v.get("pty_tm") else {
+        return Ok(None);
+    };
+    let ch = match v.get("changes") {
+        Some(Val::List(xs)) => xs.clone(),
+        _ => Vec::new(),
+    };
+    Ok(Some((tm.clone(), pty_from_val(v.get("pty")), ch)))
+}
+
+/// 바뀜 기록 — 지난 판의 기록 중 cutoff(2시간 전) 뒤 것 + 이번에 바뀐 시군(눈 · 비/눈이 끼인 바뀜만). 최근 30건
+fn changes_val(prev: Option<&Prev>, now_tm: &str, now: &Pty, cutoff: &str) -> Val {
+    let mut out: Vec<Val> = Vec::new();
+    if let Some((ptm, pp, ch)) = prev {
+        out.extend(
+            ch.iter()
+                .filter(|c| matches!(c.get("tm"), Some(Val::Str(t)) if t.as_str() >= cutoff))
+                .cloned(),
+        );
+        if ptm != now_tm {
+            let mut sgs: Vec<&String> = pp.iter().chain(now.iter()).map(|(s, _)| s).collect();
+            sgs.sort();
+            sgs.dedup();
+            for sg in sgs {
+                let (a, b) = (kind_of(pp, sg), kind_of(now, sg));
+                if a == b || (rank(a) < 2 && rank(b) < 2) {
+                    continue;
+                }
+                let at = if rank(b) >= 2 {
+                    emds_of(now, sg, b)
+                } else {
+                    emds_of(pp, sg, a)
+                };
+                out.push(pyjson::obj([
+                    ("tm", pyjson::s(now_tm)),
+                    ("sigun", pyjson::s(sg)),
+                    ("from", pyjson::s(a)),
+                    ("to", pyjson::s(b)),
+                    ("emd", strs3(at)),
+                    ("n", pyjson::int(at.len() as i64)),
+                ]));
+            }
+        }
+    }
+    let skip = out.len().saturating_sub(30);
+    Val::List(out.into_iter().skip(skip).collect())
+}
+
+/// 앞으로 바뀔 곳 — 시군마다 지금보다 센 눈 · 비/눈이 처음 나오는 시각. fcs = [(정시 "14", 강수형태)] 이른 차례
+fn fc_val(now: &Pty, fcs: &[(String, Pty)]) -> Val {
+    let mut sgs: Vec<&String> = fcs
+        .iter()
+        .flat_map(|(_, p)| p.iter().map(|(s, _)| s))
+        .collect();
+    sgs.sort();
+    sgs.dedup();
+    let mut out = Vec::new();
+    for sg in sgs {
+        let cur = rank(kind_of(now, sg));
+        if let Some((h, p, k)) = fcs.iter().find_map(|(h, p)| {
+            let k = kind_of(p, sg);
+            (rank(k) >= 2 && rank(k) > cur).then_some((h, p, k))
+        }) {
+            let at = emds_of(p, sg, k);
+            out.push((
+                sg.clone(),
+                pyjson::obj([
+                    ("k", pyjson::s(k)),
+                    ("h", pyjson::s(h)),
+                    ("emd", strs3(at)),
+                    ("n", pyjson::int(at.len() as i64)),
+                ]),
+            ));
+        }
+    }
+    Val::Obj(out)
+}
+
+/// 초단기예측 강수형태 — 앞으로 1~3시간 정시. 발표분은 10분 칸에서 한 칸 물러선 것(forecast 와 같다), 비었으면 그 앞 발표분
+async fn pty_fc(cx: &Ctx<'_>) -> Result<Result<Vec<(String, Pty)>, KmaError>, Fail> {
+    let t: NaiveDateTime = cx
+        .now
+        .with_second(0)
+        .and_then(|t| t.with_nanosecond(0))
+        .expect("분");
+    let base = t - Duration::minutes(i64::from(t.minute() % 10)) - Duration::minutes(10);
+    let mut out = Vec::new();
+    for h in 1..=3 {
+        let target = (base + Duration::hours(h)).with_minute(0).expect("정시");
+        let tmef = target.format("%Y%m%d%H%M").to_string();
+        let mut vals = Vec::new();
+        for fc in [base, base - Duration::minutes(10)] {
+            let q = [
+                ("tmef", tmef.clone()),
+                ("vars", "PTY".to_string()),
+                ("tmfc", fc.format("%Y%m%d%H%M").to_string()),
+            ];
+            match cx
+                .kma
+                .fetch_text(cx.st, "/api/typ01/cgi-bin/url/nph-dfs_vsrt_grd", &q, true)
+                .await
+            {
+                Ok(text) => vals = gridstore::parse_grid(&text),
+                Err(e) => return Ok(Err(e)),
+            }
+            if !gridstore::empty(&vals) {
+                break;
+            }
+        }
+        if !gridstore::empty(&vals) {
+            out.push((target.format("%H").to_string(), pty_by_emd(&vals)?));
+        }
+    }
+    Ok(Ok(out))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    type Row<'a> = (&'a str, &'a [&'a str], &'a [&'a str], &'a [&'a str]);
+
+    fn pt(rows: &[Row<'_>]) -> Pty {
+        let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        rows.iter()
+            .map(|(s, a, b, c)| (s.to_string(), [v(a), v(b), v(c)]))
+            .collect()
+    }
+
+    #[test]
+    fn 앞으로_바뀔_강수형태() {
+        let now = pt(&[
+            ("거창", &["북상면"], &[], &[]),
+            ("합천", &[], &[], &["가야면"]),
+        ]);
+        let fcs = vec![
+            (
+                "14".to_string(),
+                pt(&[
+                    ("거창", &["북상면"], &[], &[]),
+                    ("합천", &[], &["가야면"], &[]),
+                ]),
+            ),
+            (
+                "15".to_string(),
+                pt(&[
+                    ("합천", &["가야면", "야로면"], &[], &[]),
+                    ("산청", &[], &["시천면"], &[]),
+                ]),
+            ),
+        ];
+        let v = fc_val(&now, &fcs).dumps();
+        // 거창은 이미 눈이라 없다 · 합천은 14시 비/눈이 먼저 · 산청은 15시 비/눈
+        assert_eq!(
+            v,
+            r#"{"산청": {"k": "mix", "h": "15", "emd": ["시천면"], "n": 1}, "합천": {"k": "mix", "h": "14", "emd": ["가야면"], "n": 1}}"#
+        );
+        assert_eq!(fc_val(&now, &[]).dumps(), "{}");
+    }
+
+    #[test]
+    fn 바뀜_기록() {
+        let old = pt(&[
+            ("창녕", &[], &[], &["창녕읍"]),
+            ("거창", &[], &["위천면"], &[]),
+        ]);
+        let new = pt(&[
+            ("창녕", &[], &["창녕읍", "성산면", "유어면", "대지면"], &[]),
+            ("거창", &[], &["위천면"], &[]),
+            ("밀양", &[], &[], &["산내면"]),
+        ]);
+        let keep = pyjson::obj([
+            ("tm", pyjson::s("202612201030")),
+            ("sigun", pyjson::s("함양")),
+        ]);
+        let gone = pyjson::obj([
+            ("tm", pyjson::s("202612200700")),
+            ("sigun", pyjson::s("산청")),
+        ]);
+        let prev = ("202612201040".to_string(), old.clone(), vec![gone, keep]);
+        let v = changes_val(Some(&prev), "202612201050", &new, "202612200850").dumps();
+        // 2시간 지난 산청은 빠지고, 창녕 비 → 비/눈이 더해진다(읍면동은 셋까지 · n 은 모두). 거창은 그대로, 밀양은 비만이라 없다
+        assert_eq!(
+            v,
+            r#"[{"tm": "202612201030", "sigun": "함양"}, {"tm": "202612201050", "sigun": "창녕", "from": "rain", "to": "mix", "emd": ["창녕읍", "성산면", "유어면"], "n": 4}]"#
+        );
+        // 같은 실황 시각을 두 번 받으면 새 기록이 없다
+        let same = ("202612201050".to_string(), old, Vec::new());
+        assert_eq!(
+            changes_val(Some(&same), "202612201050", &new, "202612200850").dumps(),
+            "[]"
+        );
+        assert_eq!(changes_val(None, "202612201050", &new, "x").dumps(), "[]");
+        // 비/눈 → 없음(그침)도 남긴다
+        let stop = (
+            "202612201040".to_string(),
+            pt(&[("거창", &[], &["위천면"], &[])]),
+            Vec::new(),
+        );
+        let v = changes_val(Some(&stop), "202612201050", &pt(&[]), "0").dumps();
+        assert_eq!(
+            v,
+            r#"[{"tm": "202612201050", "sigun": "거창", "from": "mix", "to": "", "emd": ["위천면"], "n": 1}]"#
+        );
+    }
+
+    #[test]
+    fn 스냅숏_강수형태_읽기() {
+        let v = pyjson::loads(r#"{"거창": {"snow": ["북상면"], "mix": [], "rain": ["x", 1]}}"#)
+            .expect("읽기");
+        assert_eq!(
+            pty_from_val(Some(&v)),
+            pt(&[("거창", &["북상면"], &[], &["x"])])
+        );
+        assert!(pty_from_val(None).is_empty());
+    }
 
     #[test]
     fn stations_and_values() {

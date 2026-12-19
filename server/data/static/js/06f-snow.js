@@ -12,6 +12,9 @@ const SNOW_SAMPLE = {
          함양: { snow: ["서상면", "서하면", "안의면"], mix: ["함양읍", "수동면"], rain: [] }, 산청: { snow: [], mix: ["시천면", "삼장면"], rain: ["단성면"] } },
   siguns: { 거창: { sd: 4.2, d3: 3.1, d24: 5.5, stn: "거창" }, 함양: { sd: 2.5, d3: 2.0, d24: 3.0, stn: "함양군" },
             산청: { sd: 1.0, d3: 0, d24: 1.0, stn: "산청" }, 합천: { sd: 0.5, d3: 0.5, d24: 0.5, stn: "합천" } },
+  fc: { 합천: { k: "snow", h: "14", emd: ["가야면", "야로면"], n: 2 }, 산청: { k: "snow", h: "15", emd: ["시천면", "삼장면"], n: 2 } },
+  changes: [{ tm: "샘플1040", sigun: "함양", from: "mix", to: "snow", emd: ["서상면", "서하면", "안의면"], n: 3 },
+            { tm: "샘플1100", sigun: "산청", from: "rain", to: "mix", emd: ["시천면", "삼장면"], n: 2 }],
   stations: [
     { stn: "946", name: "북상", sigun: "거창", lon: 127.8183, lat: 35.7798, ht: 325, sd: 7.5, d3: 4.0, d24: 8.0 },
     { stn: "284", name: "거창", sigun: "거창", lon: 127.9099, lat: 35.6674, ht: 228, sd: 4.2, d3: 3.1, d24: 5.5 },
@@ -157,7 +160,8 @@ function drawSnow() {
   const g = $("wsnow");
   if (!g) return;
   snowNames();
-  if (!snowOn() || !V || !V.s) { g.innerHTML = ""; return; }
+  if (!snowOn() || !V || !V.s) { g.innerHTML = ""; drawSnowMsg(); if (SNOW_ROT_T) { clearInterval(SNOW_ROT_T); SNOW_ROT_T = null; SNOW_CI = 0; } return; }
+  if (SNOW_ROT && !SNOW_ROT_T) SNOW_ROT_T = setInterval(snowRotTick, 4000);
   const only = snowOnly(), sc = V.u / 3.3, gap = Math.max(6, 7 * sc), dim = sg => selOn() && !isSel(sg) ? " dim" : "";
   const defs = "";
   // 지금 눈이 오는 곳 — 읍면동 경계가 있으면 읍면동마다, 받는 동안은 시군째(눈이 하나라도 있으면 촘촘히)
@@ -187,10 +191,22 @@ function drawSnow() {
   const r = Math.max(10, Math.min(16, V.u * 1.3)), fs = Math.max(12, Math.min(17, V.u * 2.0));
   // 눈만 보기 · 시군을 골랐으면 0cm 지점도(어디서 재는지) — 아니면 쌓인 곳만
   const pick = s => (s.sd > 0) || (only && s.sd === 0 && (!selOn() || isSel(s.sigun)));
-  SNBOX = [];                                            // 이번에 놓은 적설 딱지 자리(서로 비키게) — 많이 쌓인 곳이 나중에 놓여 위에 온다
+  SNBOX = [];                                            // 이번에 놓은 칩 · 적설 딱지 자리(서로 비키게) — 많이 쌓인 곳이 나중에 놓여 위에 온다
+  // 시군 이름 위 칩 — 앞으로 3시간 안에 눈 · 비/눈으로 바뀔 시군(초단기예측 강수형태 · 점선 = 아직 안 온 것). 사용자 12-20 시안
+  const chips = Object.entries((!CASE && SNOW.fc) || {}).map(([sg, c]) => {
+    const ft = FEAT.find(f => f.properties.sigun === sg);
+    if (!ft) return "";
+    const f = FSN * 0.46, txt = `${+c.h}시~ ${c.k === "snow" ? "눈" : "비/눈"}`, w = txt.length * f * 0.66 + f * 1.3, h = f * 1.55;
+    const x = V.toX(ft.properties.lx), y = V.toY(ft.properties.ly) - FSN * 0.62 - h - 3;
+    SNBOX.push({ x0: x - w / 2, x1: x + w / 2, y0: y, y1: y + h, sn: true });
+    const at = (c.emd || []).join(" · ") + (c.n > (c.emd || []).length ? ` 등 ${c.n}곳` : "");
+    return `<g class="snc2 ${c.k}${dim(sg)}"><title>${escH(`${sg} ${+c.h}시부터 ${c.k === "snow" ? "눈" : "비/눈"} 예상(초단기예측 강수형태)${at ? ` — ${at}` : ""}`)}</title>
+      <rect x="${(x - w / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${(h / 2).toFixed(1)}"/>
+      <text x="${x.toFixed(1)}" y="${(y + h / 2).toFixed(1)}" style="font-size:${f.toFixed(1)}px">${escH(txt)}</text></g>`;
+  }).join("");
   const marks = (SNOW.stations || []).filter(pick).sort((a, b) => (a.sd || 0) - (b.sd || 0)).map(s => {
     const [cx, cy] = LCCF(s.lon, s.lat), x = V.toX(cx), y = V.toY(cy), zero = !(s.sd > 0), rr = zero ? r * 0.4 : r * 0.42;
-    const lab = zero ? (selOn() && isSel(s.sigun) ? `${s.name} 0` : "") : `${s.mt ? "▲" : "❄"} ${snowTxt(s.sd)}cm`;
+    const lab = zero ? (selOn() && isSel(s.sigun) ? `${s.name} 0` : "") : snowLab(s, 0);
     // 딱지가 시군 이름 · 그 밑 기온 줄 · 앞서 놓은 딱지와 겹치면 비킨다(사용자 12-20 함양 '❄ 2.5cm' 가 기온을 가렸다).
     // 차례: 점 위 → 점 아래 → 작게(0.75배) 위 → 작게 아래 → 그래도 겹치면 처음 자리(어쩔 수 없음)
     let lf = fs, w = 0, bh = 0, by = 0;
@@ -204,12 +220,12 @@ function drawSnow() {
     return `<g class="snp${zero ? " z" : ""}${s.mt ? " mt" : ""}${dim(s.sigun)}" data-s="${escH(s.stn)}">
       <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${rr.toFixed(1)}"/>
       ${lab ? `<rect x="${(x - w / 2).toFixed(1)}" y="${by.toFixed(1)}" width="${w.toFixed(1)}" height="${bh.toFixed(1)}" rx="${(lf * 0.4).toFixed(1)}"/>
-      <text x="${x.toFixed(1)}" y="${(by + lf * 1.0).toFixed(1)}" text-anchor="middle" style="font-size:${lf.toFixed(1)}px">${escH(lab)}</text>` : ""}
+      <text x="${x.toFixed(1)}" y="${(by + lf * 1.0).toFixed(1)}" text-anchor="middle" style="font-size:${lf.toFixed(1)}px">${escH(zero ? lab : snowLab(s, SNOW_ROT ? SNOW_CI : 0))}</text>` : ""}
       <title>${escH(`${s.name}(${s.sigun}${s.mt ? ` · 산지 ${Math.round(s.ht)}m` : ""}) 적설 ${s.sd == null ? "결측" : snowTxt(s.sd) + "cm"}`
         + (s.d3 > 0 ? ` · 3시간 동안 ${snowTxt(s.d3)}cm 쌓임` : "") + (s.d24 > 0 ? ` · 24시간 신적설 ${snowTxt(s.d24)}cm` : ""))}</title></g>`;
   }).join("");
-  g.innerHTML = defs + areas + fallArea + marks;
-  snowList(); snowHl(SNOW_HL);
+  g.innerHTML = defs + areas + fallArea + chips + marks;
+  snowList(); snowHl(SNOW_HL); drawSnowMsg();
 }
 /* 범례 옆 — 빗금 뜻(눈만 보기면 깊이 색) · 적설 표(많이 쌓인 곳부터, 산지는 ▲) · 관측 시각 */
 function snowLegend() {
@@ -295,15 +311,133 @@ function snowList() {
     box.addEventListener("pointerdown", ev => { const r = ev.target.closest(".lr"); if (r) dn = { x: ev.clientX, l: r.scrollLeft, r, m: false }; });
     addEventListener("pointermove", ev => { if (dn) { const d = ev.clientX - dn.x; if (Math.abs(d) > 4) dn.m = true; dn.r.scrollLeft = dn.l - d; } });
     addEventListener("pointerup", () => { if (dn?.m) { const k = dn; box.dataset.drag = "1"; setTimeout(() => { delete box.dataset.drag; }, 0); dn = null; } else dn = null; });
-    box.addEventListener("click", ev => { const b = ev.target.closest(".sl"); if (b && !box.dataset.drag) snowTable(b.dataset.s); else if (ev.target.closest(".lh")) snowTable(); });
+    box.addEventListener("click", ev => {
+      if (ev.target.closest(".inf")) { snowInfo(); return; }                 // ⓘ — 대설 기준 설명(목록 머리를 눌러 표가 열리지 않게 먼저)
+      if (ev.target.closest(".rot")) { snowRot(!SNOW_ROT); return; }         // ⟳ — 지도 적설 딱지 돌려 보기
+      const b = ev.target.closest(".sl"); if (b && !box.dataset.drag) snowTable(b.dataset.s); else if (ev.target.closest(".lh")) snowTable();
+    });
     box.addEventListener("mouseover", ev => { const b = ev.target.closest(".sl"); if (b) snowHl(b.dataset.s); });
     box.addEventListener("mouseleave", () => snowHl(null));
   }
   const keep = box.querySelector(".lr")?.scrollLeft || 0;
   box.hidden = false;
-  box.innerHTML = `<div class="lh" title="눌러서 전체 표 보기">❄ 쌓인 눈 <b>${st.length}</b>곳<small>${SNOW.sample ? "샘플" : /^\d{12}$/.test(SNOW.tm || "") ? `${SNOW.tm.slice(8, 10)}:${SNOW.tm.slice(10)} 관측` : ""} · 눌러서 전체 표</small></div>
-    <div class="lr">${st.map(s => `<button type="button" class="sl${(s.d24 || 0) >= 5 ? " big" : ""}" data-s="${escH(s.stn)}"><small>${escH(s.sigun)}</small><b>${escH(s.name)}</b><i>${snowTxt(s.sd)}<u>cm</u></i><em>${s.d3 > 0 ? "+" + snowTxt(s.d3) : "&nbsp;"}</em></button>`).join("")}</div>`;
+  box.innerHTML = `<div class="lh" title="눌러서 전체 표 보기">❄ 쌓인 눈 <b>${st.length}</b>곳<small>${SNOW.sample ? "샘플" : /^\d{12}$/.test(SNOW.tm || "") ? `${SNOW.tm.slice(8, 10)}:${SNOW.tm.slice(10)} 관측` : ""} · 눌러서 전체 표</small><button type="button" class="rot${SNOW_ROT ? " on" : ""}" aria-pressed="${SNOW_ROT}" title="지도 적설 딱지를 4초마다 지금 쌓인 → 3시간 → 24시간 → 오늘(0시부터) 차례로 바꾼다">⟳<small>${SNOW_ROT ? SNOW_CYC[SNOW_CI][1] : "돌려 보기"}</small></button><button type="button" class="inf" title="대설특보 기준 — 카드 아래 %는 무엇인가" aria-label="대설 기준 설명">i</button></div>
+    <div class="lr">${st.map(s => `<button type="button" class="sl${(s.d24 || 0) >= 5 ? " big" : ""}" data-s="${escH(s.stn)}"><small>${escH(s.sigun)}</small><b>${escH(s.name)}</b><i>${snowTxt(s.sd)}<u>cm</u></i><em>${s.d3 > 0 ? "+" + snowTxt(s.d3) : "&nbsp;"}</em>${snowLvTag(s)}</button>`).join("")}</div>`;
   box.querySelector(".lr").scrollLeft = keep;
+}
+/* 적설 딱지 돌려 보기 — 바다 위젯처럼 몇 초마다 지금 쌓인 → 3시간 → 24시간 → 오늘(0시부터 새로 쌓인 양) 차례로 바꾼다(사용자 12-20).
+   쌓인 눈 목록 머리의 ⟳ 로 켜고 끈다(이 브라우저에 기억). 딱지 글만 바꾸고 자리(겹침 비키기)는 '지금 쌓인' 글 기준 그대로 */
+const SNOW_CYC = [["sd", "지금 쌓인"], ["d3", "3시간"], ["d24", "24시간"], ["day", "오늘"]];
+let SNOW_ROT = false, SNOW_CI = 0, SNOW_ROT_T = null;
+try { SNOW_ROT = localStorage.getItem("gn-snow-rot") === "1"; } catch {}
+function snowLab(s, i) {
+  if (i === 0) return `${s.mt ? "▲" : "❄"} ${snowTxt(s.sd)}cm`;
+  const [k, n] = SNOW_CYC[i], v = s[k];
+  return `${n} ${v > 0 ? (k === "d3" ? "+" : "") + snowTxt(v) + "cm" : "0"}`;
+}
+function snowRotTick() {
+  SNOW_CI = (SNOW_CI + 1) % SNOW_CYC.length;
+  const by = new Map((SNOW?.stations || []).map(s => [s.stn, s]));
+  for (const g of $("wsnow")?.querySelectorAll(".snp:not(.z)") || []) {
+    const s = by.get(g.dataset.s), t = g.querySelector("text"), r = g.querySelector("rect");
+    if (!s || !t || !r) continue;
+    t.textContent = snowLab(s, SNOW_CI);
+    const f = parseFloat(t.style.fontSize) || 12, w = t.textContent.length * f * 0.6 + 10, cx = +r.getAttribute("x") + +r.getAttribute("width") / 2;
+    r.setAttribute("x", (cx - w / 2).toFixed(1)); r.setAttribute("width", w.toFixed(1));
+  }
+  const m = $("snowlist")?.querySelector(".rot small");
+  if (m) m.textContent = SNOW_CYC[SNOW_CI][1];
+}
+function snowRot(on) {
+  if (on != null) { SNOW_ROT = on; try { localStorage.setItem("gn-snow-rot", on ? "1" : "0"); } catch {} }
+  clearInterval(SNOW_ROT_T); SNOW_ROT_T = null; SNOW_CI = 0;
+  if (SNOW_ROT && snowOn()) SNOW_ROT_T = setInterval(snowRotTick, 4000);
+  drawSnow();
+}
+/* 대설특보 기준에 얼마나 왔나 — 24시간 새로 쌓인 눈 ÷ 주의보 5cm, 주의보를 넘으면 ÷ 경보 20cm(▲ 산지 30cm).
+   기상청 대설 특보 기준(24시간 신적설 주의보 5cm · 경보 20cm, 산지 30cm). 특보는 '예상'으로 내므로 이 값은 관측 참고(사용자 12-20) */
+const SN_WATCH = 5, SN_WARN = 20, SN_WARN_MT = 30;
+function snowLv(s) {
+  const d = s.d24 || 0, wn = s.mt ? SN_WARN_MT : SN_WARN;
+  if (!(d > 0)) return null;
+  if (d < SN_WATCH) return { lv: "w1", name: "주의보", base: SN_WATCH, d, pct: Math.round(d / SN_WATCH * 100) };
+  return { lv: d < wn ? "w2" : "w3", name: "경보", base: wn, d, pct: Math.round(d / wn * 100), over: d >= wn };
+}
+function snowLvTag(s) {
+  const t = snowLv(s);
+  if (!t) return "";
+  // 주의보를 넘으면 경보 쪽으로 센다 — 주의보 범위를 지났다는 뜻이라 흐리게 하지 않는다
+  const lab = t.over ? "경보 기준 넘음" : `${s.mt && t.name === "경보" ? "▲" : ""}${t.name} ${t.pct}%`;
+  return `<span class="th ${t.lv}${t.lv === "w1" && t.pct < 50 ? " lo" : ""}" title="${escH(`24시간 새로 쌓인 눈 ${snowTxt(t.d)}cm ÷ 대설${t.name} 기준 ${t.base}cm${s.mt ? "(산지)" : ""} — 관측 참고, 특보는 예상으로 낸다`)}">${lab}</span>`;
+}
+/* ⓘ — 대설 기준 · % 셈법. 목록 아래에 펼친다. 바깥 · Esc 로 닫는다 */
+function snowInfo(close) {
+  let w = $("sninfo");
+  if (close || (w && !w.hidden)) { if (w) w.hidden = true; return; }
+  if (!w) {
+    w = document.createElement("div"); w.id = "sninfo"; w.hidden = true; $("stage").appendChild(w); snowShield(w);
+    document.addEventListener("pointerdown", ev => { if (!w.hidden && !ev.target.closest?.("#sninfo, #snowlist .inf")) w.hidden = true; }, true);
+    addEventListener("keydown", ev => { if (ev.key === "Escape" && !w.hidden) { w.hidden = true; ev.stopPropagation(); } }, true);
+  }
+  w.innerHTML = `<div class="it">대설특보 기준 — 카드 아래 %는 무엇인가요</div>
+    <table><tr><th></th><th>24시간 새로 쌓인 눈</th></tr><tr><td><span class="th w1">주의보</span></td><td>${SN_WATCH}cm 이상</td></tr>
+    <tr><td><span class="th w2">경보</span></td><td>${SN_WARN}cm 이상 <small>(산지 ${SN_WARN_MT}cm 이상)</small></td></tr></table>
+    <ul><li><b>% = 지금까지 24시간 동안 새로 쌓인 눈 ÷ 기준</b> — 예: 4.0cm ÷ 주의보 ${SN_WATCH}cm = 80%</li>
+    <li>주의보 기준에 닿으면 경보 기준(${SN_WARN} · 산지 ${SN_WARN_MT}cm)으로 넘어가 셉니다.</li>
+    <li>▲ 산지 지점(해발 ${MT_NOTE}m 이상)은 경보를 ${SN_WARN_MT}cm 로 셉니다. 공식 산지 구역과는 다를 수 있습니다.</li>
+    <li>특보는 기상청이 <b>예상</b>으로 발표합니다. 이 %는 <b>관측값</b>이라 특보와 꼭 맞지는 않습니다 — 참고용.</li>
+    <li>색: 50% 미만 흐리게 · 주의보 범위 노랑 · 경보 범위 주황 · 기준을 넘으면 빨강.</li></ul>
+    <div class="src">기준: 기상청 기상특보 발표 기준(대설)</div>`;
+  const b = $("snowlist"), st = $("stage").getBoundingClientRect(), r = b?.getBoundingClientRect(), kk = V?.k || 1;
+  w.hidden = false;
+  if (r) { w.style.top = (r.bottom - st.top + 8) / kk + "px"; w.style.left = Math.max(8, (r.left + r.width / 2 - st.left) / kk - w.offsetWidth / 2) + "px"; }
+}
+/* '지금 볼 것' — 하동 옆(왼쪽 아래 범례 위) 상자. 지도 자료에서 저절로 만든 중요한 문장을 아래로 쌓는다(새 것이 맨 아래).
+   강수형태 바뀜(수집기 changes · 2시간) · 앞으로 바뀔 곳(fc) · 대설 기준 70% 이상 · 대설특보. 30분 지난 바뀜은 흐리게. 접으면 머리만(이 브라우저에 기억) */
+const SN_KIND = { snow: "눈", mix: "비/눈", rain: "비", "": "없음" };
+let SNMSG_SEEN = null, SNMSG_FOLD = false;
+try { SNMSG_FOLD = localStorage.getItem("gn-snmsg-fold") === "1"; } catch {}
+function snowMsgs() {
+  const out = [], tmOf = t => /^\d{12}$/.test(t || "") ? t : null, now = Date.now();
+  const age = t => { const m = tmOf(t); return m ? (now - new Date(`${m.slice(0, 4)}-${m.slice(4, 6)}-${m.slice(6, 8)}T${m.slice(8, 10)}:${m.slice(10, 12)}:00+09:00`)) / 6e4 : 0; };
+  const hmOf = t => tmOf(t) ? hm(t) : /^샘플(\d\d)(\d\d)$/.test(t || "") ? t.replace(/^샘플(\d\d)(\d\d)$/, "$1:$2") : "";
+  const at = c => (c.emd || []).length ? ` (${c.emd.join(" · ")}${c.n > c.emd.length ? ` 등 ${c.n}곳` : ""})` : "";
+  for (const c of SNOW.changes || []) {
+    const a = age(c.tm);
+    if (!SNOW.sample && a > 120) continue;
+    out.push({ k: `c|${c.tm}|${c.sigun}`, tm: c.tm, t: hmOf(c.tm), cls: c.to === "snow" ? "c-sn" : c.to === "mix" ? "c-mx" : "c-in", ic: "❄", old: a > 30,
+      html: `<b>${escH(c.sigun)}</b> ${SN_KIND[c.from] || "없음"} → <b>${c.to ? SN_KIND[c.to] : "그침"}</b>${escH(at(c))}` });
+  }
+  for (const [sg, c] of Object.entries(SNOW.fc || {}))
+    out.push({ k: `f|${sg}|${c.k}|${c.h}`, tm: SNOW.pty_tm || SNOW.tm, t: hmOf(SNOW.pty_tm || SNOW.tm), cls: c.k === "snow" ? "c-sn" : "c-mx", ic: "➜",
+      html: `<b>${escH(sg)}</b> <b>${+c.h}시부터 ${c.k === "snow" ? "눈" : "비/눈"}</b> 예상${escH(at(c))}` });
+  const best = new Map();                                // 시군마다 24시간 새 눈이 가장 많은 지점 — 주의보 70% 이상이거나 주의보를 넘은 곳
+  for (const s of SNOW.stations || []) { const t = snowLv(s); if (t && (t.lv !== "w1" || t.pct >= 70) && !(best.get(s.sigun)?.t.d >= t.d)) best.set(s.sigun, { s, t }); }
+  for (const [sg, { s, t }] of best)
+    out.push({ k: `t|${sg}|${t.lv}|${t.pct}`, tm: SNOW.tm, t: hmOf(SNOW.tm), cls: t.lv === "w3" ? "c-w3" : t.lv === "w1" ? "c-w1" : "c-w2", ic: "▲",
+      html: `<b>${escH(sg)}</b> ${t.lv === "w1" ? `대설<b>주의보 기준 ${t.pct}%</b>` : t.lv === "w2" ? `대설<b>주의보 기준 넘음</b> · 경보 ${t.pct}%` : `대설<b>경보 기준 넘음</b>`}`
+        + ` — 24시간 ${snowTxt(t.d)}cm (${escH(s.name)}${s.mt ? " · 산지" : ""})` });
+  for (const [sg, list] of Object.entries((!CASE && ALERTS?.bySig) || {}))
+    for (const it of list) if (/대설/.test(it.name) && !out.some(m => m.k === `a|${sg}|${it.name}`))
+      out.push({ k: `a|${sg}|${it.name}`, tm: ALERTS.base, t: hmOf(ALERTS.base), cls: "c-w3", ic: "●", html: `<b>${escH(sg)}</b> <b>${escH(it.name)}</b> 발효 중` });
+  return out.sort((a, b) => String(a.tm || "").localeCompare(String(b.tm || "")));
+}
+function drawSnowMsg() {
+  let box = $("snowmsg");
+  const ms = snowOn() ? snowMsgs() : [];
+  if (!ms.length) { if (box) box.hidden = true; return; }
+  if (!box) {
+    box = document.createElement("div"); box.id = "snowmsg"; $("stage").appendChild(box); snowShield(box);
+    box.addEventListener("click", ev => { if (ev.target.closest(".x")) { SNMSG_FOLD = !SNMSG_FOLD; try { localStorage.setItem("gn-snmsg-fold", SNMSG_FOLD ? "1" : "0"); } catch {} drawSnowMsg(); } });
+  }
+  const seen = SNMSG_SEEN, max = innerHeight < 820 ? 3 : 6, shown = ms.slice(-max);
+  SNMSG_SEEN = new Set(ms.map(m => m.k));
+  box.hidden = false;
+  box.classList.toggle("fold", SNMSG_FOLD);
+  box.innerHTML = `<div class="hd"><b>지금 볼 것</b><span>${ms.length}건${SNOW.sample ? " · 샘플" : ""}</span><button type="button" class="x">${SNMSG_FOLD ? "펼치기 ▴" : "접기 ▾"}</button></div>`
+    + (SNMSG_FOLD ? "" : `<div class="ms">${shown.map(m => `<div class="m ${m.cls}${m.old ? " old" : ""}${seen && !seen.has(m.k) ? " new" : ""}"><span class="ic">${m.ic}</span><span class="t">${m.t}</span><span>${m.html}</span></div>`).join("")}</div>`);
+  const lg = $("legend");                                  // 범례 바로 위 — 겹치지 않게
+  box.style.bottom = (lg && !lg.hidden && lg.offsetHeight ? lg.offsetTop > 0 ? $("stage").clientHeight - lg.offsetTop + 10 : lg.offsetHeight + 32 : 22) + "px";
 }
 /* 가운데 전체 표 — 모든 지점(쌓인 눈 많은 순, 0cm 는 뒤에). 바깥 · Esc 로 닫는다 */
 function snowTable(pick) {

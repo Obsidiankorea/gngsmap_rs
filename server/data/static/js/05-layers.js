@@ -614,6 +614,7 @@ function drawAlerts() {
   gl.innerHTML = `<defs>${defs.join("")}</defs>${lines.join("")}`;
   gb.innerHTML = badges.join("");
   drawHeat();                                  // 기온은 이름 밑 딱지들 다음 줄(nameStack)
+  if (typeof drawSnowMsg === "function" && SNOW) drawSnowMsg();   // '지금 볼 것'의 대설특보 줄
 }
 
 const seaShort = r => r.replace(/^남해동부/, "").replace(/시동부앞바다$/, "앞바다").replace(/(먼바다|앞바다)$/, " $1").trim();
