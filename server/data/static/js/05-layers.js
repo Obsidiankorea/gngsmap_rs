@@ -197,6 +197,7 @@ function fitAlCol() {
   const lg = $("legend").getBoundingClientRect();
   const bottom = r.left < lg.right && r.right > lg.left ? lg.top - 14 : st.bottom - 16;
   al.style.maxHeight = Math.max(140, (bottom - r.top) / k).toFixed(0) + "px";
+  if (typeof placeSnowMsg === "function") placeSnowMsg();     // '지금 볼 것'은 특보 줄 밑
 }
 /* 특보 줄 자리(설정 › 화면 › 특보 알림) — below: 아이콘들 밑(기본) · rail: 아이콘 자리.
    rail 이면 마우스가 3초 쉬면 왼쪽 아이콘이 숨고 특보 줄이 맨 위로 올라간다. 마우스를 움직이면 아이콘이 다시 뜨고 줄은 그 밑으로.

@@ -968,6 +968,7 @@ body.tl-on.panel-cards .card { transform: none; opacity: 1; }
 body.al-railm #layers > .ly-ic, body.al-railm #ly-act { transition: opacity .3s ease; }
 body.al-railm #ly-alerts:not(.drag) { transition: top .35s ease, max-height .35s ease; }
 body.al-idle #layers > .ly-ic, body.al-idle #ly-act { opacity: 0; pointer-events: none; }
+body.sm-idle #layers > .ly-ic, body.sm-idle #ly-act { opacity: 0; pointer-events: none; transition: opacity .3s ease; }   /* '지금 볼 것'이 그 자리를 쓴다(06f-snow.js) */
 /* 설정 › 특보 알림 › 미리 보기 — 그동안 설정창을 비켜 지도가 보이게 */
 #prefs.peek { background: transparent; transition: background .3s; }
 #prefs.peek .box { opacity: .08; transition: opacity .3s; }
@@ -2806,7 +2807,7 @@ body.bv #bv-b::after { animation: bvGlow 1.4s .9s ease-out; }
 #wsnow .snc2 { --c: var(--sn-snow, #F2D23C); } #wsnow .snc2.mix { --c: var(--sn-mix, #14C9A8); } #wsnow .snc2.dim { opacity: .35; }
 #wsnow .snc2 rect { fill: color-mix(in oklab, #06101F 88%, transparent); stroke: var(--c); stroke-width: 1.5; stroke-dasharray: 4 3; }
 #wsnow .snc2 text { fill: var(--c); font-weight: 800; font-family: var(--sans); text-anchor: middle; dominant-baseline: central; }
-#snowmsg { position: absolute; left: 22px; bottom: 140px; z-index: 4; width: 330px; display: flex; flex-direction: column; gap: 4px; padding: 7px 8px;
+#snowmsg { position: absolute; left: 18px; top: 330px; z-index: 4; width: 300px; overflow-y: auto; overscroll-behavior: contain; transition: top .35s ease; display: flex; flex-direction: column; gap: 4px; padding: 7px 8px;
   background: color-mix(in oklab, #06101F 86%, transparent); border: 1px solid #2A4466; border-radius: 10px; font: 500 12px/1.35 var(--sans); color: #C9D6E4; }
 #snowmsg[hidden] { display: none; }
 #snowmsg .hd { display: flex; align-items: center; gap: 6px; color: #8FA3B8; font-size: 11.5px; } #snowmsg .hd b { color: #E8F1FB; font-size: 12.5px; }

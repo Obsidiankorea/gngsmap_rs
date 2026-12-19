@@ -425,7 +425,7 @@ function snowMsgs() {
 function drawSnowMsg() {
   let box = $("snowmsg");
   const ms = snowOn() ? snowMsgs() : [];
-  if (!ms.length) { if (box) box.hidden = true; return; }
+  if (!ms.length) { if (box) box.hidden = true; document.body.classList.remove("sm-idle"); return; }
   if (!box) {
     box = document.createElement("div"); box.id = "snowmsg"; $("stage").appendChild(box); snowShield(box);
     box.addEventListener("click", ev => { if (ev.target.closest(".x")) { SNMSG_FOLD = !SNMSG_FOLD; try { localStorage.setItem("gn-snmsg-fold", SNMSG_FOLD ? "1" : "0"); } catch {} drawSnowMsg(); } });
@@ -436,9 +436,41 @@ function drawSnowMsg() {
   box.classList.toggle("fold", SNMSG_FOLD);
   box.innerHTML = `<div class="hd"><b>지금 볼 것</b><span>${ms.length}건${SNOW.sample ? " · 샘플" : ""}</span><button type="button" class="x">${SNMSG_FOLD ? "펼치기 ▴" : "접기 ▾"}</button></div>`
     + (SNMSG_FOLD ? "" : `<div class="ms">${shown.map(m => `<div class="m ${m.cls}${m.old ? " old" : ""}${seen && !seen.has(m.k) ? " new" : ""}"><span class="ic">${m.ic}</span><span class="t">${m.t}</span><span>${m.html}</span></div>`).join("")}</div>`);
-  const lg = $("legend");                                  // 범례 바로 위 — 겹치지 않게
-  box.style.bottom = (lg && !lg.hidden && lg.offsetHeight ? lg.offsetTop > 0 ? $("stage").clientHeight - lg.offsetTop + 10 : lg.offsetHeight + 32 : 22) + "px";
+  placeSnowMsg();
+  smWake();
 }
+/* 자리 — 왼쪽 아이콘 줄 밑(지도 왼쪽 빈자리). 지도를 가렸다(사용자 12-20 '하동 옆은 지도를 가린다 — 두번째 자리에, 마우스 움직이면 아이콘').
+   마우스가 3초 쉬면 왼쪽 아이콘이 숨고 상자가 그 자리(맨 위)로 올라간다. 움직이면 아이콘이 다시 뜨고 상자는 그 밑으로.
+   특보 줄(#ly-alerts)이 아이콘 밑에 펼쳐져 있으면 그 밑. 밑 끝은 범례 위까지(넘치면 상자 안에서 밀린다) */
+function placeSnowMsg() {
+  const box = $("snowmsg"), st = $("stage");
+  if (!box || box.hidden || !st) return;
+  const k = V?.k || 1, sr = st.getBoundingClientRect(), al = $("ly-alerts");
+  const alOn = al && !al.hidden && al.offsetHeight > 0 && !document.body.classList.contains("al-idle");
+  const idle = document.body.classList.contains("sm-idle") && !alOn;
+  const parts = idle ? [$("ly-btn")] : [...document.querySelectorAll("#layers > .ly-ic, #ly-act"), ...(alOn ? [al] : [])];
+  const rs = parts.filter(e => e && e.offsetHeight).map(e => e.getBoundingClientRect());
+  if (!rs.length) return;
+  const left = Math.min(...rs.map(r => r.left)), y = idle ? Math.min(...rs.map(r => r.top)) : Math.max(...rs.map(r => r.bottom)) + 12;
+  box.style.left = Math.max(8, (left - sr.left) / k) + "px";
+  box.style.top = ((y - sr.top) / k) + "px";
+  box.style.bottom = "auto";
+  const lg = $("legend")?.getBoundingClientRect(), bt = lg && lg.height ? lg.top - 12 : sr.bottom - 16;
+  box.style.maxHeight = Math.max(90, (bt - y) / k).toFixed(0) + "px";
+}
+let SM_IDLE_T = null;
+function smWake() {
+  if (document.body.classList.contains("sm-idle")) { document.body.classList.remove("sm-idle"); placeSnowMsg(); }
+  clearTimeout(SM_IDLE_T);
+  if ($("snowmsg")?.hidden !== false) return;
+  SM_IDLE_T = setTimeout(function chk() {
+    const busy = $("lefttop")?.matches(":hover") || [...($("layers")?.querySelectorAll(".ly-pop") || [])].some(p => p.id !== "ly-alerts" && !p.hidden);
+    if (busy) { SM_IDLE_T = setTimeout(chk, 1000); return; }
+    if ($("snowmsg")?.hidden === false) { document.body.classList.add("sm-idle"); placeSnowMsg(); }
+  }, 3000);
+}
+addEventListener("pointermove", () => smWake(), { passive: true });
+addEventListener("resize", () => placeSnowMsg());
 /* 가운데 전체 표 — 모든 지점(쌓인 눈 많은 순, 0cm 는 뒤에). 바깥 · Esc 로 닫는다 */
 function snowTable(pick) {
   let w = $("sntbl");
