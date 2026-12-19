@@ -651,8 +651,8 @@ function renderAcc() {
     const inside = o + f > 62;
     const lastObs = r.d.reduce((a, v, j) => (typeof v === "number" ? [r.dt[j], v] : a), null);
     const po = sline(r.dt, r.d), pf = sline(r.ft, r.fcd, lastObs);
-    // 눈(사용자 12-19 시안 C3): 이름 뒤 색 점 · 막대 앞쪽 [쌓인 cm 칩][내리는 눈송이]. 막대가 짧으면 cm 는 값 뒤 괄호로. 순위 동그라미는 뺐다
-    const sw = rowSnow(r, A), sf = sw.k, roomy = o + f >= 28, cmIn = sw.cm > 0 && roomy, cmOut = sw.cm > 0 && !roomy;
+    // 눈(사용자 12-19 시안 C3): 이름 뒤 색 점 · 막대 앞쪽 [쌓인 cm 칩][내리는 눈송이]. 막대가 짧아도 같은 칩 — 값은 칩 · 눈송이 뒤로 민다(cm → ㎜ 차례, 사용자 12-19 '칩으로 통일'). 순위 동그라미는 뺐다
+    const sw = rowSnow(r, A), sf = sw.k, cmIn = sw.cm > 0;
     const lead = (cmIn ? 40 : 0) + (sf ? 36 : 0);
     const ge = r.part ? ` title="일부 시각이 빠진 합 — 실제는 이보다 클 수 있다"` : "";
     const at = r.pos ? ` data-x="${r.pos.x}" data-y="${r.pos.y}"` : "";
@@ -666,7 +666,7 @@ function renderAcc() {
       <div class="abar" title="${stt}막대를 누르면 색 — ${tone ? "한 색으로" : "지도 범례 색조로(값마다 그 범주 색)"}"${tone && tcol(r.sum) ? ` style="--tc:${tcol(r.sum)}"` : ""}><div class="o${fore ? (o > 0 ? " fb" : "") : hw >= o - 0.05 && !r.fc ? " all" : ""}" style="width:${o.toFixed(1)}%"></div>
         ${h1 >= 0.1 ? `<div class="h${r.fc ? "" : " end"}${hw >= o - 0.05 ? " all" : ""}" style="left:${(o - hw).toFixed(1)}%;width:${hw.toFixed(1)}%" title="그중 최근 1시간 ${h1.toFixed(1)}㎜"></div>` : ""}
         ${r.fc ? `<div class="f" style="left:${o.toFixed(1)}%;width:${f.toFixed(1)}%"></div>` : ""}${sk}
-        <span class="v${r.dead ? " dead" : ""}" style="${vpos}"${ge}>${r.dead ? "결측" : fore ? `~${+r.sum.toFixed(r.sum >= 10 ? 0 : 1)}` : r.sum.toFixed(1)}${r.fc ? `<i>+${fcTxt(r.fc)}</i>` : ""}${cmOut ? `<em class="cmp">(${snowTxt(sw.cm)}cm)</em>` : ""}</span></div>
+        <span class="v${r.dead ? " dead" : ""}" style="${vpos}"${ge}>${r.dead ? "결측" : fore ? `~${+r.sum.toFixed(r.sum >= 10 ? 0 : 1)}` : r.sum.toFixed(1)}${r.fc ? `<i>+${fcTxt(r.fc)}</i>` : ""}</span></div>
       <svg viewBox="0 0 ${SW.toFixed(0)} ${SH.toFixed(0)}" preserveAspectRatio="none">${spBack}
         <path class="sp-a" d="${po.a}"/><path class="sp-l" d="${po.d}"/>
         <path class="sp-fa" d="${pf.a}"/><path class="sp-fl" d="${pf.d}"/>
