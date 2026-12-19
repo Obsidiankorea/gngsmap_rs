@@ -23,6 +23,7 @@ const SNOW_SAMPLE = {
   ],
 };
 let SNOW = Q.get("snow") === "sample" || test ? SNOW_SAMPLE : null, SNOW_OFF = false;
+let SNBOX = [];                                         // 적설 딱지 자리(drawSnow — 서로 비키게)
 const snowOn = () => !!(SNOW && OV.has("snow") && !CASE);
 const snowOnly = () => snowOn() && OV.has("snowonly");
 /* 눈 색 — 파랑 강수 면과 안 헷갈리게 눈은 초록, 비/눈은 청록이 기본. 범례 항목을 오른쪽 클릭해 바꾼다(이 브라우저에 기억) */
@@ -186,14 +187,24 @@ function drawSnow() {
   const r = Math.max(10, Math.min(16, V.u * 1.3)), fs = Math.max(12, Math.min(17, V.u * 2.0));
   // 눈만 보기 · 시군을 골랐으면 0cm 지점도(어디서 재는지) — 아니면 쌓인 곳만
   const pick = s => (s.sd > 0) || (only && s.sd === 0 && (!selOn() || isSel(s.sigun)));
+  SNBOX = [];                                            // 이번에 놓은 적설 딱지 자리(서로 비키게) — 많이 쌓인 곳이 나중에 놓여 위에 온다
   const marks = (SNOW.stations || []).filter(pick).sort((a, b) => (a.sd || 0) - (b.sd || 0)).map(s => {
     const [cx, cy] = LCCF(s.lon, s.lat), x = V.toX(cx), y = V.toY(cy), zero = !(s.sd > 0), rr = zero ? r * 0.4 : r * 0.42;
     const lab = zero ? (selOn() && isSel(s.sigun) ? `${s.name} 0` : "") : `${s.mt ? "▲" : "❄"} ${snowTxt(s.sd)}cm`;
-    const w = lab.length * fs * 0.6 + 10, by = y - rr - fs * 1.55;
+    // 딱지가 시군 이름 · 그 밑 기온 줄 · 앞서 놓은 딱지와 겹치면 비킨다(사용자 12-20 함양 '❄ 2.5cm' 가 기온을 가렸다).
+    // 차례: 점 위 → 점 아래 → 작게(0.75배) 위 → 작게 아래 → 그래도 겹치면 처음 자리(어쩔 수 없음)
+    let lf = fs, w = 0, bh = 0, by = 0;
+    if (lab) {
+      const hit = t => [...NAMEBOX, ...SNBOX].some(n => x + w / 2 > n.x0 && x - w / 2 < n.x1 && t + bh > n.y0 && t < n.y1 + (n.sn ? 2 : FSN * 0.9));
+      const tries = [[fs, "up"], [fs, "dn"], [fs * 0.75, "up"], [fs * 0.75, "dn"]];
+      const put = ([f, d]) => { lf = f; w = lab.length * f * 0.6 + 10; bh = f * 1.35; by = d === "up" ? y - rr - f * 1.55 : y + rr + f * 0.2; };
+      if (!tries.some(t => (put(t), !hit(by)))) put(tries[0]);
+      SNBOX.push({ x0: x - w / 2, x1: x + w / 2, y0: by, y1: by + bh, sn: true });
+    }
     return `<g class="snp${zero ? " z" : ""}${s.mt ? " mt" : ""}${dim(s.sigun)}" data-s="${escH(s.stn)}">
       <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${rr.toFixed(1)}"/>
-      ${lab ? `<rect x="${(x - w / 2).toFixed(1)}" y="${by.toFixed(1)}" width="${w.toFixed(1)}" height="${(fs * 1.35).toFixed(1)}" rx="${(fs * 0.4).toFixed(1)}"/>
-      <text x="${x.toFixed(1)}" y="${(by + fs * 1.0).toFixed(1)}" text-anchor="middle" style="font-size:${fs.toFixed(1)}px">${escH(lab)}</text>` : ""}
+      ${lab ? `<rect x="${(x - w / 2).toFixed(1)}" y="${by.toFixed(1)}" width="${w.toFixed(1)}" height="${bh.toFixed(1)}" rx="${(lf * 0.4).toFixed(1)}"/>
+      <text x="${x.toFixed(1)}" y="${(by + lf * 1.0).toFixed(1)}" text-anchor="middle" style="font-size:${lf.toFixed(1)}px">${escH(lab)}</text>` : ""}
       <title>${escH(`${s.name}(${s.sigun}${s.mt ? ` · 산지 ${Math.round(s.ht)}m` : ""}) 적설 ${s.sd == null ? "결측" : snowTxt(s.sd) + "cm"}`
         + (s.d3 > 0 ? ` · 3시간 동안 ${snowTxt(s.d3)}cm 쌓임` : "") + (s.d24 > 0 ? ` · 24시간 신적설 ${snowTxt(s.d24)}cm` : ""))}</title></g>`;
   }).join("");
