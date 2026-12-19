@@ -431,7 +431,8 @@ function snowMsgs() {
 }
 function drawSnowMsg() {
   let box = $("snowmsg");
-  const ms = snowOn() ? snowMsgs() : [];
+  // 꺼 둔다(사용자 12-20 '지도를 가리고 테마와도 안 맞는다 — 숨기자'). 주소에 ?snowmsg=1 일 때만 보인다
+  const ms = snowOn() && Q.get("snowmsg") === "1" ? snowMsgs() : [];
   if (!ms.length) { if (box) box.hidden = true; document.body.classList.remove("sm-idle"); return; }
   if (!box) {
     box = document.createElement("div"); box.id = "snowmsg"; $("stage").appendChild(box); snowShield(box);
