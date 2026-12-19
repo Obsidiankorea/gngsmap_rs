@@ -616,6 +616,22 @@ body.tl-on.panel-cards .card { transform: none; opacity: 1; }
 .abar .h { position: absolute; top: 0; bottom: 0;
   background: repeating-linear-gradient(45deg, var(--acc-h1a) 0 3px, var(--acc-h1b) 3px 6px); }
 .abar .o.all { border-radius: 5px; }
+/* 눈(06f-snow.js rowSnow) — 이름 뒤 색 점(노랑 눈 · 청록 비/눈) · 막대 앞쪽 [쌓인 cm 칩][눈송이 셋이 내림]. 막대가 짧으면 cm 는 값 뒤 괄호 */
+.sfd { display: inline-block; width: calc(7px * var(--k, 1)); height: calc(7px * var(--k, 1)); margin-left: 5px; border-radius: 50%; vertical-align: 2px; font-style: normal; }
+.sfd.snow { background: var(--sn-snow, #F2D23C); } .sfd.mix { background: var(--sn-mix, #14C9A8); }
+.acc-lg .sfd { margin: 0 3px 0 0; width: 7px !important; height: 7px !important; }
+.abar .sk { position: absolute; left: 3px; top: 50%; transform: translateY(-50%); z-index: 2; display: flex; align-items: center; gap: 2px; pointer-events: none; }
+.abar .sk.sn-snow { --sn-c: var(--sn-snow, #F2D23C); } .abar .sk.sn-mix { --sn-c: var(--sn-mix, #14C9A8); }
+.cm { font: 800 calc(11px * var(--k, 1)) var(--mono); color: #06101F; background: #DCE9FF; border-radius: 4px; padding: 0 4px; line-height: 1.4; }
+.cm u { text-decoration: none; font-size: .8em; font-weight: 700; margin-left: 1px; }
+.acc-lg .cm { font-size: 10px; margin-right: 3px; }
+.abar .wm { position: relative; display: block; width: 34px; height: 18px; overflow: hidden; font-style: normal;
+  -webkit-mask: linear-gradient(90deg, #000 55%, transparent); mask: linear-gradient(90deg, #000 55%, transparent); }
+.abar .wm i { position: absolute; top: -12px; font-style: normal; font-size: 10px; line-height: 1; color: var(--sn-c); opacity: .9; text-shadow: 0 0 2px #000; animation: snfall 3.2s linear infinite; }
+.abar .wm i:nth-child(1) { left: 2px; } .abar .wm i:nth-child(2) { left: 13px; animation-delay: -1.1s; font-size: 8px; } .abar .wm i:nth-child(3) { left: 23px; animation-delay: -2.2s; font-size: 9px; }
+@keyframes snfall { from { transform: translateY(0); } to { transform: translateY(32px); } }
+@media (prefers-reduced-motion: reduce) { .abar .wm i { animation: none; top: 4px; } }
+.abar .v .cmp { font-style: normal; margin-left: 3px; color: #DCE9FF; font-weight: 700; }
 /* 색조 — 막대를 그 값의 지도 범례 색으로(막대를 누르면 한 색 ↔ 색조, 서버 설정 acc_tone). 기상청 AWS 줄 청록 구분은 이때 쓰지 않는다 */
 #acc-b.tone .abar[style] .o { background: var(--tc); }
 #acc-b.tone .abar[style] .h { background: repeating-linear-gradient(45deg, color-mix(in oklab, var(--tc) 55%, white) 0 3px, var(--tc) 3px 6px); }

@@ -223,6 +223,28 @@ function modeIcon() {
   m.title = `${cur} 화면${what} — 눌러서 ${nxt} 화면으로 (M)`;
   m.setAttribute("aria-label", m.title);
 }
+/* 지금 눈 · 비/눈 — 동네예보 실황 강수형태. emd 를 주면 그 읍면동만, 아니면 그 시군에 하나라도. 눈이 비/눈보다 앞선다 */
+function snowFall(sig, emd) {
+  const v = snowOn() && SNOW.pty?.[sig];
+  if (!v) return "";
+  const has = k => emd ? v[k]?.includes(emd) : v[k]?.length;
+  return has("snow") ? "snow" : has("mix") ? "mix" : "";
+}
+/* 강수 누적 한 줄의 눈 — k: 지금 눈 · 비/눈(그 줄 자리의 읍면동), cm: 쌓인 눈 · at: 어디서 잰 값.
+   격자 줄은 이름이 읍면동이다. 지점 줄은 자리(500m 칸)로 읍면동을 찾고, 읍면동 지도를 아직 못 받았으면 시군 줄만 시군째로.
+   쌓인 눈은 같은 시군 같은 이름 적설계, 없으면 시군 줄만 시군 최대(예전 이름 옆 '❄3' 칩과 같은 값) */
+function rowSnow(r, A) {
+  if (!snowOn()) return { k: "", cm: 0 };
+  let k = "";
+  if (A.basis === "grid" && A.sel) k = snowFall(r.sig, r.stn);
+  else {
+    const id = r.pos && MEMD instanceof Uint16Array ? emdIdAt(r.pos.x, r.pos.y) : null, e = id && EMDN?.get(id);
+    k = e ? snowFall(e.sigun, e.name) : A.sel ? "" : snowFall(r.sig);
+  }
+  const st = (SNOW.stations || []).find(s => s.sigun === r.sig && s.name === r.stn && s.sd > 0);
+  const sg = !st && !A.sel && SNOW.siguns?.[r.sig];
+  return st ? { k, cm: st.sd, at: st.name } : sg && sg.sd > 0 ? { k, cm: sg.sd, at: `${r.sig} 최대` } : { k, cm: 0 };
+}
 /* 강수 누적 줄의 적설 칩 — 그 시군에 쌓인 눈(cm, 산지 뺀 최대). 비만 오는 시군은 없다 */
 function snowChip(sig) {
   const s = snowOn() && SNOW.siguns?.[sig];
