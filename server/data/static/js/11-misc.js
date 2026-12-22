@@ -970,10 +970,11 @@ async function bjWatch() {
     const ld = bjLoading(), bad = bjFailed(), done = !SET.gn_off && Date.now() < hideAt;
     b.hidden = !ld && !bad && !done;
     b.className = ld ? "ld" : bad ? "bad" : "ok";
-    b.textContent = ld ? `스방 받는 중${bjCount()}` : bad ? "스방 못 받음" : "스방 받음";
-    b.title = ld ? "경남 AWS(스방) 자료를 이 PC 가 받고 있습니다 — 다 받으면 저절로 나옵니다"
-      : bad ? `${BJ.at} 스방 자료를 받지 못했습니다 — 10분마다 다시 받습니다. 내부망 연결 · 스방 계정을 확인하세요` : "";
+    b.textContent = ld ? `스방 받는 중${bjCount()}` : bad ? `스방 못 받음 — ${/계정|비밀번호/.test(BJ.err) ? "계정 확인" : /답하지/.test(BJ.err) ? "응답 없음" : /시간강우/.test(BJ.err) ? "지점 강우 없음" : "눌러 까닭 보기"}` : "스방 받음";
+    b.title = ld ? `경남 AWS(스방) 자료를 이 PC 가 받고 있습니다 — 다 받으면 저절로 나옵니다${BJ.err ? `. 앞서 못 받은 까닭: ${BJ.err}` : ""}`
+      : bad ? `${BJ.at} 스방 자료를 받지 못했습니다 — ${BJ.err || "까닭 모름"}. 2분 뒤 다시 받습니다` : "";
   };
+  b.onclick = () => { if (b.title) toast(escH(b.title)); };
   const tick = async () => {
     const was = BJ;
     let j; try { j = await getJson("/api/bangjae/state"); } catch { setTimeout(tick, 30000); return; }

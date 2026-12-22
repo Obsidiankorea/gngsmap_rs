@@ -20,3 +20,4 @@
   수집기는 [docs/COLLECTORS.md](docs/COLLECTORS.md) · [docs/COLLECT-ALL.md](docs/COLLECT-ALL.md), 보고서 서버에 내는 자료(계약 — 보고서를 만들 때 묻는 것에만 답한다, 새 상시 수집 없음)는 [docs/REPORT-DATA.md](docs/REPORT-DATA.md).
 - 코드 모양: `.claude/skills` — `idiomatic-rust` · `rust-errors` · `async-rust` · `rust-testing`(출처 rewrite-rs/skills, BSD-3 — `.claude/skills/LICENSE-rewrite-rs`).
 - 키 · 토큰은 커밋하지 않고 로그에 찍지 않는다(운영 키는 언레이드 `$D/secret/final.env` 에만). 키 파일을 읽지 않는다. 시험은 바깥 서비스를 부르지 않는다(loopback · 가짜 값).
+- 행망(회사) PC 에서는 코드만 고친다 — `cargo build · test · clippy · run` 금지(PC 가 느려진다). `hm/무엇` 가지를 포지오에 올리면 빌드 · 시험 · 배포는 NAS 쪽이 한다. [docs/BANGJAE-CHECK.md](docs/BANGJAE-CHECK.md)

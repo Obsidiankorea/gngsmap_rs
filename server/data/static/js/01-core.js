@@ -221,12 +221,13 @@ let playing = null;
 let tlOn = false;
 const GRIDS = new Map(), STATS = new Map();
 /* 스방(경남 AWS) 수집 진행 — 행망 PC 의 [런처 열기]만 on. 채우는 것은 11-misc.js bjWatch.
-   첫 바퀴가 끝나기 전(oks 0)에는 경남 지점이 다 비어 '꺼진 것'처럼 보인다 — 받는 중 · 못 받음을 적는다 */
+   첫 바퀴가 끝나기 전(oks 0)에는 경남 지점이 다 비어 '꺼진 것'처럼 보인다 — 받는 중(몇 초째) · 못 받음(까닭)을 적는다 */
 let BJ = null;
 const bjFirst = () => !!BJ?.on && !BJ.oks && !SET.gn_off && !CASE && !test;
 const bjLoading = () => bjFirst() && !!BJ.run;
-const bjFailed = () => bjFirst() && !BJ.run && BJ.ok === false;
-const bjCount = () => (BJ?.total ? ` ${Math.min(BJ.step + 1, BJ.total)}/${BJ.total}` : "");
+const bjFailed = () => !!BJ?.on && BJ.ok === false && !bjLoading() && !SET.gn_off && !CASE && !test;   // 잘 받다가 끊긴 것도
+const bjSlow = () => bjLoading() && (BJ.wait || 0) >= 20;
+const bjCount = () => (BJ?.total ? ` ${Math.min(BJ.step + 1, BJ.total)}/${BJ.total}${bjSlow() ? ` · 느림 ${BJ.wait}초째` : ""}` : "");
 let V = null;                           // 화면 틀(지도 칸 좌표 → 화면)
 let MT = { tx: 0, ty: 0, sc: 1 };       // 타임라인이 나와 지도를 옮긴 만큼
 let CAM = null;                         // 시군을 확대해 둔 틀 { s, ox, oy } — null 이면 경남 전체(MT 로 비켜선다)

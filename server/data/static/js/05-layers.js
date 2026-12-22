@@ -1128,7 +1128,7 @@ function renderStnLegend() {
     src = `${STN.src} · ${ok}곳 값 있음${np ? ` · ${np}곳은 일부 시각이 빠진 합(실제는 이보다 클 수 있다 — 점에 올리면 몇 시간)` : ""}.<br>`;
   }
   if (bjLoading()) nt += `<div class="nt">경남 AWS(스방) 받는 중${bjCount()} — 점선은 아직 못 받은 곳</div>`;
-  else if (bjFailed()) nt += `<div class="nt w">경남 AWS(스방)를 못 받았다 — 10분마다 다시 받는다</div>`;
+  else if (bjFailed()) nt += `<div class="nt w">경남 AWS(스방)를 못 받았다 — ${escH(BJ.err || "까닭 모름")}</div>`;
   const un = (STN?.unsited || SITES?.missing || []).map(m => `${m.name}(${m.stn})`).join(" · ");
   TIPS.set("stn-now", src
     + `면(격자)은 관측소 사이를 메운 분석값이라 관측소 자리에서도 다르다 — 점에 마우스를 올리면 실측 · 그 칸 격자 · 차이.

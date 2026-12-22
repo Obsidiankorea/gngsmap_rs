@@ -224,7 +224,14 @@ pub struct Client {
     http: reqwest::Client,
     conf: Conf,
     cookie: Option<String>,
+    /// 마지막으로 로그인에 성공한 때 — 쿠키가 있다고 로그인된 것이 아니다(첫 응답에 로그인 전 JSESSIONID 가 붙어 온다)
+    login_at: Option<std::time::Instant>,
+    /// 계정이 틀렸거나 잠겼다 — 다시 켤 때까지 로그인을 더 시도하지 않는다(실패가 쌓이면 스방이 계정을 잠근다)
+    denied: Option<String>,
 }
+
+/// 로그인한 지 이만큼 지났는데 빈 답이 오면 세션이 끊긴 것으로 보고 다시 로그인한다
+const RELOGIN: Duration = Duration::from_secs(300);
 
 impl Client {
     pub fn new(conf: Conf) -> Result<Self> {
@@ -237,6 +244,8 @@ impl Client {
             http,
             conf,
             cookie: None,
+            login_at: None,
+            denied: None,
         })
     }
 
@@ -253,13 +262,15 @@ impl Client {
             self.cookie = Some(got.join("; "));
         }
     }
+    /// 방금(RELOGIN 안) 로그인했나 — 그래도 빈 답이면 정말 빈 것
     fn logged_in(&self) -> bool {
-        self.cookie
-            .as_deref()
-            .is_some_and(|c| c.contains("JSESSIONID"))
+        self.login_at.is_some_and(|t| t.elapsed() < RELOGIN)
     }
 
     async fn login(&mut self) -> Result<()> {
+        if let Some(why) = &self.denied {
+            bail!("{why}");
+        }
         let Some((id, pw)) = self.conf.cred.clone() else {
             bail!("스방 계정이 없다(BANGJAE_ID · BANGJAE_PW)");
         };
@@ -279,14 +290,19 @@ impl Client {
         if d["USER_OK"].as_bool() == Some(true)
             || matches!(&d["USER_OK"], Value::String(s) if s == "true" || s == "Y")
         {
+            self.login_at = Some(std::time::Instant::now());
             return Ok(());
         }
-        if txt(&d["IS_LOCK"]).eq_ignore_ascii_case("Y") {
-            bail!("로그인 실패가 쌓여 계정이 잠겼다");
-        }
-        bail!("아이디 또는 비밀번호가 맞지 않는다")
+        let why = if txt(&d["IS_LOCK"]).eq_ignore_ascii_case("Y") {
+            "스방 로그인 실패가 쌓여 계정이 잠겼다"
+        } else {
+            "스방 계정의 아이디 또는 비밀번호가 맞지 않는다"
+        };
+        self.denied = Some(why.into());
+        bail!("{why}")
     }
 
+    /// 한 번 묻기 — JSON 이 아니면(로그인 화면) Null
     async fn once(&mut self, path: &str, q: &[(&str, String)]) -> Result<Value> {
         let mut rb = self.http.get(format!("{}{path}", self.conf.base)).query(q);
         if let Some(c) = &self.cookie {
@@ -297,21 +313,25 @@ impl Client {
         if !r.status().is_success() {
             bail!("HTTP {}", r.status().as_u16());
         }
-        Ok(serde_json::from_slice(&r.bytes().await?)?)
+        Ok(serde_json::from_slice(&r.bytes().await?).unwrap_or(Value::Null))
     }
 
-    /// GET 한 번 — 빈 배열이면 로그인하고 한 번 더. 한 번 다시 시도
+    /// GET 한 번 — 빈 배열이거나 JSON 이 아니면(로그인 화면) 로그인하고 한 번 더. 한 번 다시 시도
     pub async fn get(&mut self, path: &str, q: &[(&str, String)]) -> Result<Vec<Value>> {
         let mut last = None;
         for attempt in 0..2 {
             match self.once(path, q).await {
                 Ok(v) => {
-                    let v = if v.as_array().is_some_and(Vec::is_empty) && !self.logged_in() {
+                    let blank = |v: &Value| v.is_null() || v.as_array().is_some_and(Vec::is_empty);
+                    let v = if blank(&v) && !self.logged_in() {
                         self.login().await?;
                         self.once(path, q).await?
                     } else {
                         v
                     };
+                    if v.is_null() {
+                        bail!("{path} 응답이 자료가 아니다(로그인 화면 · 점검)");
+                    }
                     return Ok(v.as_array().cloned().unwrap_or_default());
                 }
                 Err(e) if e.to_string().contains("계정") => return Err(e),
@@ -339,9 +359,12 @@ pub struct Prog {
     /// 켠 뒤 성공 · 실패한 바퀴 수 — 성공 수가 바뀌면 화면이 자료를 다시 읽는다
     pub oks: u64,
     pub fails: u64,
-    /// 마지막 바퀴가 성공했나 · 끝난 시각
+    /// 마지막 바퀴가 성공했나 · 끝난 시각 · 못 받은 까닭(주소 · 관측값 없이)
     pub ok: Option<bool>,
     pub at: String,
+    pub err: String,
+    /// 지금 걸음을 시작한 때 — 화면이 '느림'을 가른다
+    pub since: Option<std::time::Instant>,
 }
 
 static PROG: Mutex<Prog> = Mutex::new(Prog {
@@ -352,6 +375,8 @@ static PROG: Mutex<Prog> = Mutex::new(Prog {
     fails: 0,
     ok: None,
     at: String::new(),
+    err: String::new(),
+    since: None,
 });
 
 fn prog(f: impl FnOnce(&mut Prog)) {
@@ -360,10 +385,16 @@ fn prog(f: impl FnOnce(&mut Prog)) {
 
 impl Prog {
     fn begin(&mut self) {
-        (self.run, self.step, self.total) = (true, 0, 1 + HOURLY_DAYS);
+        (self.run, self.total) = (true, 1 + HOURLY_DAYS);
+        self.go(0);
     }
-    fn end(&mut self, ok: bool, at: &str) {
+    fn go(&mut self, step: i64) {
+        self.step = step;
+        self.since = Some(std::time::Instant::now());
+    }
+    fn end(&mut self, ok: bool, at: &str, err: &str) {
         self.run = false;
+        self.err = if ok { String::new() } else { plain(err) };
         self.ok = Some(ok);
         self.at = at.into();
         if ok {
@@ -375,9 +406,25 @@ impl Prog {
     fn json(&self, on: bool) -> Value {
         serde_json::json!({
             "on": on, "run": self.run, "step": self.step, "total": self.total,
-            "oks": self.oks, "fails": self.fails, "ok": self.ok, "at": self.at,
+            "oks": self.oks, "fails": self.fails, "ok": self.ok, "at": self.at, "err": self.err,
+            "wait": self.since.filter(|_| self.run).map_or(0, |t| t.elapsed().as_secs()),
         })
     }
+}
+
+/// 화면에 낼 까닭 — 통신 오류 글에 든 주소를 빼고 짧게
+fn plain(e: &str) -> String {
+    let e = if e.contains("error sending request") || e.contains("timed out") {
+        "스방 서버가 답하지 않는다(내부망 연결 · 스방 상태)"
+    } else {
+        e
+    };
+    e.split("http://")
+        .next()
+        .unwrap_or(e)
+        .chars()
+        .take(120)
+        .collect()
 }
 
 /// 화면에 줄 진행 상태 — 수집 고리가 안 도는 곳(서버 · 행망 밖 PC)은 on=false
@@ -409,10 +456,11 @@ pub async fn collect(c: &mut Client, state: &Path, now: NaiveDateTime) -> Result
     if rain.is_empty() {
         bail!("빈 응답(로그인 · 점검 확인)");
     }
-    // 지난 날 · 오늘 시간강우
+    // 지난 날 · 오늘 시간강우. 지점이 하나도 없는 답은 '비 없음'이 아니라 못 받은 것(비가 없어도 지점 줄은 온다)
     let mut days = vec![];
+    let mut bad: Vec<(String, String)> = vec![];
     for i in (0..HOURLY_DAYS).rev() {
-        prog(|p| p.step = HOURLY_DAYS - i); // 앞 날까지 끝남(이미 받아 둔 날은 건너뛴다)
+        prog(|p| p.go(HOURLY_DAYS - i)); // 앞 날까지 끝남(이미 받아 둔 날은 건너뛴다)
         let d = (now - CDuration::days(i)).date();
         let name = d.format("%Y-%m-%d").to_string();
         if i > 0 {
@@ -441,9 +489,15 @@ pub async fn collect(c: &mut Client, state: &Path, now: NaiveDateTime) -> Result
             )
             .await
         {
-            Ok(r) => days.push((name, parse_dt096(&r))),
-            Err(e) => tracing_warn(&format!("{name} 시간강우 실패: {e}")),
+            Ok(r) => match parse_dt096(&r) {
+                s if s.is_empty() => bad.push((name, "빈 답이 왔다".into())),
+                s => days.push((name, s)),
+            },
+            Err(e) => bad.push((name, e.to_string())),
         }
+    }
+    for (d, e) in &bad {
+        tracing_warn(&format!("{d} 시간강우 실패: {e}"));
     }
     let mut st = Store::open(state)?;
     let tx = st.con.transaction()?;
@@ -468,6 +522,11 @@ pub async fn collect(c: &mut Client, state: &Path, now: NaiveDateTime) -> Result
         }
     }
     tx.commit()?;
+    // 받은 것은 위에서 저장했다 — 오늘 것이 없으면 지도 · 누적이 비니 성공으로 적지 않는다
+    let today = now.format("%Y-%m-%d").to_string();
+    if let Some((_, e)) = bad.iter().find(|(d, _)| *d == today) {
+        bail!("지점별 시간강우를 못 받았다({}일치) — {e}", bad.len());
+    }
     let top = rain
         .iter()
         .max_by(|a, b| a.1.total_cmp(&b.1))
@@ -580,9 +639,9 @@ pub async fn run_loop(conf: Conf, state: std::path::PathBuf) {
             let _ = st.log_collect("bangjae", ok, &at, &detail);
         }
         let end = chrono::Local::now().format("%H:%M").to_string();
-        prog(|p| p.end(ok, &end));
-        // 다음 바퀴까지 10분 — 그 사이 5초마다 지난 날 부탁(want_days)을 하루씩 받는다
-        for _ in 0..120 {
+        prog(|p| p.end(ok, &end, &detail));
+        // 다음 바퀴까지 10분(못 받았으면 2분) — 그 사이 5초마다 지난 날 부탁(want_days)을 하루씩 받는다
+        for _ in 0..if ok { 120 } else { 24 } {
             tokio::time::sleep(Duration::from_secs(5)).await;
             let next = WANT.lock().unwrap_or_else(|e| e.into_inner()).pop_first();
             let Some(d) = next else { continue };
@@ -631,11 +690,16 @@ mod tests {
             (&j["run"], &j["step"], &j["total"], &j["oks"], &j["ok"]),
             (&json!(true), &json!(3), &json!(9), &json!(0), &Value::Null)
         );
-        p.end(true, "09:10");
+        p.end(true, "09:10", "");
         assert_eq!((p.run, p.oks, p.fails, p.ok), (false, 1, 0, Some(true)));
         p.begin();
         assert_eq!((p.run, p.step, p.oks), (true, 0, 1));
-        p.end(false, "09:20");
+        p.end(
+            false,
+            "09:20",
+            "error sending request for url (http://1.2.3.4/x)",
+        );
+        assert!(!p.err.contains("http") && p.err.contains("답하지 않는다"));
         assert_eq!((p.oks, p.fails, p.ok), (1, 1, Some(false)));
         assert_eq!(p.json(false)["on"], json!(false));
     }
@@ -670,5 +734,87 @@ mod tests {
         assert_eq!(s[0].3[0], Some(1.0)); // 00시 = 일 줄
         assert_eq!(s[0].3[1], Some(2.5));
         assert_eq!(s[0].3[2], None);
+    }
+
+    /// 가짜 스방 — list3 는 로그인 없이 주고(로그인 전 쿠키도 붙인다), dt096 은 로그인해야 준다. 2026-12-22 행망에서 지도만 비던 꼴
+    async fn fake(login_ok: bool) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        let logins = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let n = logins.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut s, _) = l.accept().await.unwrap();
+                let mut b = vec![0u8; 8192];
+                let k = s.read(&mut b).await.unwrap();
+                let q = String::from_utf8_lossy(&b[..k]).to_string();
+                let authed = q.contains("JSESSIONID=in");
+                let (cookie, body) = if q.starts_with("POST /loginProcess") {
+                    n.fetch_add(1, Ordering::Relaxed);
+                    (
+                        if login_ok { "in" } else { "anon" },
+                        json!({"USER_OK": login_ok}),
+                    )
+                } else if q.contains("/dt090/list3") {
+                    (
+                        "anon",
+                        json!([{"org_name": "창원시", "totalsum": "1.5", "rtu_area": ""}]),
+                    )
+                } else if authed {
+                    (
+                        "in",
+                        json!([{"gubun": "시간", "lnk_id": "BJ1", "rtu_name": "학림", "org_name": "고성군", "times01": "0.5"}]),
+                    )
+                } else {
+                    ("anon", json!([]))
+                };
+                let set = if authed {
+                    String::new()
+                } else {
+                    format!("set-cookie: P_JSESSIONID={cookie}; path=/\r\n")
+                };
+                let body = body.to_string();
+                let r = format!(
+                    "HTTP/1.1 200 OK\r\n{set}content-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(r.as_bytes()).await;
+            }
+        });
+        (base, logins)
+    }
+
+    #[tokio::test]
+    async fn 쿠키만_있고_로그인_전이면_로그인한다() {
+        let now = NaiveDateTime::parse_from_str("2026-12-22 10:38", "%Y-%m-%d %H:%M").unwrap();
+        for ok in [true, false] {
+            let d = std::env::temp_dir().join(format!("gn-bj-{}-{ok}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            let (base, logins) = fake(ok).await;
+            let mut c = Client::new(Conf {
+                base,
+                cred: Some(("u".into(), "p".into())),
+            })
+            .unwrap();
+            let r = collect(&mut c, &d, now).await;
+            let st = Store::open(&d).unwrap();
+            let n: i64 = st
+                .con
+                .query_row("SELECT COUNT(*) FROM bangjae_hourly", [], |r| r.get(0))
+                .unwrap();
+            // 한 바퀴에 로그인은 한 번만 — 틀린 계정으로 거듭 시도하면 잠긴다
+            assert_eq!(logins.load(Ordering::Relaxed), 1);
+            if ok {
+                assert!(r.is_ok(), "{r:?}");
+                assert_eq!(n, 8); // 8일치 한 칸씩
+            } else {
+                assert!(r.unwrap_err().to_string().contains("계정"));
+                assert_eq!(n, 0);
+            }
+            drop(st);
+            std::fs::remove_dir_all(&d).unwrap();
+        }
     }
 }
