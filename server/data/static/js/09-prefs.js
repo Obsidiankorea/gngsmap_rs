@@ -133,7 +133,7 @@ function openPrefs() {
     <div class="row"><span class="k">서버 주소</span><input id="pf-og-url" style="flex:1;min-width:0;font:inherit" spellcheck="false" placeholder="https://gisang.day"><button id="pf-og-test" type="button">연결 확인</button></div>
     <div class="row"><span class="note" id="pf-og-st">읽는 중…</span></div>
     <h4>관측소</h4>
-    <div class="row"><span class="k">경남 AWS(내부망)</span><span class="note">${SET.gn_off ? "안 씀 — 내부망 밖이라 기상청 AWS 만" : "쓰는 중"}. 고르지 않는다 — 내부망 PC 는 늘 쓰고, 밖(집 · 서버)에서는 늘 안 쓴다.</span></div>
+    <div class="row"><span class="k">경남 AWS(내부망)</span><span class="note">${SET.gn_off ? "안 씀 — 내부망 밖이라 기상청 AWS 만" : "쓰는 중"}. 내부망 PC 는 늘 쓰고, 밖(집 · 서버)에서는 늘 안 쓴다. 기상청만 견주어 보려면 강수 누적 카드의 <b>경남AWS ⇄</b>(그 화면만).</span></div>
     <div class="row"><span class="k">비활성 AWS</span><span class="note">${offList().length ? `${offList().length}곳 — 면(AWS 누적 · 1시간) · 강수 누적 카드 · 지금 오는 비(종합 화면도)에서 뺐다.` : "없음."}
       지도에서 관측소(S)를 켜고 점을 오른쪽 클릭 → 비활성화. 주변과 동떨어진 값(고장 · 막힘)을 빼고 둘레 관측소로 면을 다시 메운다.</span></div>
     ${offList().map(x => `<div class="row"><span class="k">${x.sigun}</span><span class="offnm">${x.name}<small>${x.org === "gn" ? "경남 AWS" : `기상청 ${x.id}`}</small></span>

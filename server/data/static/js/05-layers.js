@@ -1055,7 +1055,7 @@ function drawStations() {
   let dia = dia0;
   const marks = [], boxes = [];
   for (const s of STN.rows) {
-    if (SET.gn_off && !test && s.org === "gn") continue;   // 내부망 밖 — 값 없는 점을 216곳 깔지 않는다
+    if (gnHide() && !test && s.org === "gn") continue;     // 내부망 밖 · 카드에서 기상청AWS 를 고름
     dia = s.org === "gn" ? (x, y, rr) => circ(x, y, rr * 0.72) : dia0;
     const x = V.toX(s.x), y = V.toY(s.y), dim = selOn() && !isSel(s.sigun) ? " dim" : "";
     boxes.push({ x0: x - r, x1: x + r, y0: y - r, y1: y + r });
@@ -1111,7 +1111,7 @@ function renderStnLegend() {
   const d = (fill, stroke, extra = "", dash = "") =>
     `<svg viewBox="-8 -8 16 16"><path d="M0,-6L6,0L0,6L-6,0Z" style="fill:${fill};stroke:${stroke};stroke-width:1.5"${dash ? ` stroke-dasharray="${dash}"` : ""}/>${extra}</svg>`;
   const x = `<path d="M-2.6,-2.6L2.6,2.6M-2.6,2.6L2.6,-2.6" style="stroke:var(--ink-2);stroke-width:1.6;stroke-linecap:round"/>`;
-  const gnHid = SET.gn_off && !test, ngn = gnHid ? 0 : (STN?.rows || []).filter(s => s.org === "gn").length;
+  const gnHid = gnHide() && !test, ngn = gnHid ? 0 : (STN?.rows || []).filter(s => s.org === "gn").length;
   const n = (gnHid ? STN?.rows?.filter(s => s.org !== "gn").length : STN?.rows?.length) || SITES?.stations?.length || 0;
   const o = (fill, stroke) => `<svg viewBox="-8 -8 16 16"><circle r="4.6" style="fill:${fill};stroke:${stroke};stroke-width:1.5"/></svg>`;
   const keys = `<div class="keys2"><span>${d("var(--rain-4)", "var(--ink)")}기상청</span>${ngn ? `<span>${o("var(--rain-4)", "var(--ink)")}경남</span>` : ""}

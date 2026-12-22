@@ -196,7 +196,11 @@ async fn aws_surface_here(
         ),
         _ => return None,
     };
-    if pairs.iter().any(|(k, _)| k == "test" || k == "case") {
+    // gn=0 — 화면에서 기상청AWS 만 고름: 서버 면이 바로 그것이다
+    if pairs
+        .iter()
+        .any(|(k, v)| k == "test" || k == "case" || (k == "gn" && v == "0"))
+    {
         return None;
     }
     // Serializer 는 Send 가 아니다 — await 전에 글로 끝낸다

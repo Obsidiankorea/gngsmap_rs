@@ -15,6 +15,8 @@ function accParams(p, key) {
   p.set("since", SET.acc_from === "date" ? SET.acc_date : SET.acc_from || "hours");     // 날짜 지정은 'YYYYMMDD'
   return p;
 }
+/* AWS 면을 기상청만으로(카드 스위치) — 행망 PC 가 스방으로 다시 그리지 않고 서버 면을 준다(origin.rs) */
+const gnKma = key => GN_KMA && !test && !CASE && (key === "aws" || key === "aws60");
 const accSig = key => ACCK.has(key) && !CASE ? `|${SET.acc_from || "hours"}:${SET.acc_hours || 12}:${SET.acc_date || ""}` : "";
 function qs(key, tm) {
   const p = new URLSearchParams();
@@ -22,6 +24,7 @@ function qs(key, tm) {
   if (test) p.set("test", "1");
   if (CASE) p.set("case", CASE);
   accParams(p, key);
+  if (gnKma(key)) p.set("gn", "0");
   const s = p.toString();
   return s ? "?" + s : "";
 }
@@ -34,7 +37,7 @@ function wantTm(key) {
    ⚠️ 예전에는 늘 넣어서, AWS '지금' 칸이 1분마다 바뀌자 재생 흐름 정시 장들을 1분마다 다시 받았다.
    AWS 1시간 정시는 늦게 온 지점이 채워질 수 있어 그 정시(시)만 넣는다 */
 const ckOf = (key, tm) => key + "|" + (tm || "") + "|"
-  + (test ? "test" : !tm ? wantTm(key) : key === "aws60" ? wantTm(key).slice(0, 10) : "") + accSig(key);
+  + (test ? "test" : !tm ? wantTm(key) : key === "aws60" ? wantTm(key).slice(0, 10) : "") + accSig(key) + (gnKma(key) ? "|kma" : "");
 async function fetchGrid(key, tm) {
   const ck = ckOf(key, tm);
   if (GRIDS.has(ck)) return GRIDS.get(ck);
@@ -59,6 +62,7 @@ async function fetchStat(key, tm) {
   if (test) p.set("test", "1");
   if (CASE) p.set("case", CASE);
   accParams(p, key);
+  if (gnKma(key)) p.set("gn", "0");
   const j = await getJson(`/api/grid/sigun?${p}`);
   if (STATS.size > 200) STATS.delete(STATS.keys().next().value);
   STATS.set(ck, j);

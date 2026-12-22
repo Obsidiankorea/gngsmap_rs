@@ -223,6 +223,10 @@ const GRIDS = new Map(), STATS = new Map();
 /* 스방(경남 AWS) 수집 진행 — 행망 PC 의 [런처 열기]만 on. 채우는 것은 11-misc.js bjWatch.
    첫 바퀴가 끝나기 전(oks 0)에는 경남 지점이 다 비어 '꺼진 것'처럼 보인다 — 받는 중(몇 초째) · 못 받음(까닭)을 적는다 */
 let BJ = null;
+/* 강수 누적 카드의 경남AWS ⇄ 기상청AWS — 내부망에서 이 화면만 기상청으로 견주어 본다(카드 · 지도 점 · AWS 면). 어디에도 저장하지 않아
+   다른 화면은 그대로이고 새로 열면 늘 경남AWS 다(12-22 — 예전에는 서버 설정을 바꿔 모든 화면이 꺼졌다). SET.gn_off = 내부망 밖 */
+let GN_KMA = false;
+const gnHide = () => !!SET.gn_off || GN_KMA;
 const bjFirst = () => !!BJ?.on && !BJ.oks && !SET.gn_off && !CASE && !test;
 const bjLoading = () => bjFirst() && !!BJ.run;
 const bjFailed = () => !!BJ?.on && BJ.ok === false && !bjLoading() && !SET.gn_off && !CASE && !test;   // 잘 받다가 끊긴 것도
