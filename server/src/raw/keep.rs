@@ -3,6 +3,8 @@
 //! - **예보**(단기 `fct_afs_*` · 기상개황 `VilageFcstMsgService` · 중기 `MidFcstInfoService` · 단기 `VilageFcstInfoService`):
 //!   다음 발표(02·05·06·08·11·14·17·18·20·23시) + 12분까지 같은 답 — 발표가 바뀌기 전에는 내용이 같다.
 //!   발표 직후 20분은 늦게 올라올 수 있어 3분만. 7일 안에 물은 주소는 발표가 지나면 **스스로 다시 받아** 둔다.
+//!   기상개황 통보문 · 육상 단기(`LATE_PATHS`)는 05 · 11 · 17시 **정각부터** 새 발표가 보일 때까지 1분마다 —
+//!   12분을 채우면 17:05 에 나온 발표를 PC 앱 [17시 대기] · [05시 대기]가 17:12 에야 봤다(사용자 2026-12-22).
 //!   `GN_STATE/kma_keep.sqlite` 에 써서 다시 떠도 남는다.
 //! - **특보**(`wrn_*`): 3분 — 36시간 안에 물은 주소는 3분마다 스스로 다시 받아, 보고서는 늘 받아 둔 것(바뀌면 3분 안에 들어온다).
 //!   **지난 시각을 물은 특보**(`tm` · `tmfc2` 가 15분 넘게 지난 때 — 일일상황보고 06시 특보 등)는 답이 다시 바뀌지 않으니
@@ -108,6 +110,44 @@ const LATE_H: [u32; 3] = [5, 11, 17];
 /// 발표 뒤 이만큼까지는 옛 답이면 짧게 다시 받는다
 const LATE_MAX_MIN: i64 = 90;
 
+/// 새 발표를 기다리는 동안 다시 받는 사이
+const LATE_HOLD: Duration = Duration::from_secs(60);
+
+/// 지난 발표만 물은 주소인가(`tmfc2` 가 방금 지난 발표보다 앞) — 답이 다시 바뀌지 않으니 새 발표를 기다리지 않는다
+fn past_issue(q: &[(String, String)], slot: &str) -> bool {
+    q.iter()
+        .find(|(k, _)| k == "tmfc2")
+        .map(|(_, v)| v.as_str())
+        .is_some_and(|v| v.len() >= 10 && v.get(..10) < slot.get(..10))
+}
+
+/// `h` 시간 앞 시각 'YYYYMMDDHHMM'
+fn before_text(now: SystemTime, h: i64) -> String {
+    kst()
+        .timestamp_opt(secs(now) - h * 3600, 0)
+        .single()
+        .map(|t| t.format("%Y%m%d%H%M").to_string())
+        .unwrap_or_default()
+}
+
+/// 통보문 · 육상 단기의 다음 발표 정각(05 · 11 · 17시) — 그 밖의 예보는 None
+fn next_late(path: &str, now: SystemTime) -> Option<SystemTime> {
+    if !LATE_PATHS.iter().any(|p| path.contains(p)) {
+        return None;
+    }
+    let n: DateTime<FixedOffset> = kst().timestamp_opt(secs(now), 0).single()?;
+    let day0 = n.with_hour(0)?.with_minute(0)?.with_second(0)?.timestamp();
+    [0i64, 1]
+        .iter()
+        .flat_map(|d| {
+            LATE_H
+                .iter()
+                .map(move |h| day0 + d * 86400 + *h as i64 * 3600)
+        })
+        .find(|s| *s > n.timestamp())
+        .map(at)
+}
+
 /// 답 안의 가장 새 발표 시각 'YYYYMMDDHHMM' — 통보문은 `<tmFc>`, 육상 단기는 줄마다 둘째 칸(TM_FC)
 fn newest_issue(path: &str, body: &[u8]) -> Option<String> {
     let t = String::from_utf8_lossy(body);
@@ -134,9 +174,9 @@ fn newest_issue(path: &str, body: &[u8]) -> Option<String> {
     }
 }
 
-/// 방금 지난 발표(05 · 11 · 17시)보다 옛 답인가 — 그러면 다음 발표까지 쥐지 않고 3분 뒤 다시 받는다.
+/// 방금 지난 발표(05 · 11 · 17시)보다 옛 답인가 — 그러면 다음 발표까지 쥐지 않고 1분 뒤 다시 받는다.
 /// 17시 통보문이 17:20 넘어 올라온 날 11시 답이 18:12 까지 남아 PC 앱 '17시 대기'가 끝내 못 보던 것(사용자 2026-12-18)
-pub fn late(path: &str, body: &[u8], now: SystemTime) -> bool {
+pub fn late(path: &str, q: &[(String, String)], body: &[u8], now: SystemTime) -> bool {
     if !LATE_PATHS.iter().any(|p| path.contains(p)) {
         return false;
     }
@@ -163,7 +203,8 @@ pub fn late(path: &str, body: &[u8], now: SystemTime) -> bool {
     if (n - slot).num_minutes() > LATE_MAX_MIN {
         return false;
     }
-    newest_issue(path, body).is_some_and(|t| t < slot.format("%Y%m%d%H%M").to_string())
+    let slot = slot.format("%Y%m%d%H%M").to_string();
+    !past_issue(q, &slot) && newest_issue(path, body).is_some_and(|t| t < slot)
 }
 
 /// 특보를 지난 시각으로 물었나 — `tm`(현황) · `tmfc2`(이력 끝)이 `PAST_AFTER` 넘게 지난 YYYYMMDDHH[MM]
@@ -303,8 +344,17 @@ impl Keep {
         let now = SystemTime::now();
         let past = past_alert(path, q, now);
         let until = match class {
-            Class::Forecast if late(path, &body, now) => now + ALERT_HOLD,
-            Class::Forecast => forecast_until(now),
+            Class::Forecast if late(path, q, &body, now) => now + LATE_HOLD,
+            // 지난 발표만 물은 것 — 하루 그대로(발표 정각마다 옛것 수십 개를 다시 받느라 새 발표가 밀리지 않게)
+            Class::Forecast
+                if next_late(path, now).is_some_and(|_| past_issue(q, &before_text(now, 6))) =>
+            {
+                now + Duration::from_secs(86400)
+            }
+            Class::Forecast => {
+                let u = forecast_until(now);
+                next_late(path, now).map_or(u, |n| u.min(n))
+            }
             _ if past => now + PAST_HOLD,
             _ => now + ALERT_HOLD,
         };
@@ -409,26 +459,68 @@ mod tests {
         let x11 = b"<item><tmFc>202612181100</tmFc><wfSv1>x</wfSv1></item>";
         let x17 = b"<item><tmFc>202612181700</tmFc><wfSv1>x</wfSv1></item>";
         // 17:21 에 아직 11시 답 — 옛것
-        assert!(late(w, x11, kst_at(2026, 12, 18, 17, 21)));
-        assert!(!late(w, x17, kst_at(2026, 12, 18, 17, 21)));
+        assert!(late(w, &[], x11, kst_at(2026, 12, 18, 17, 21)));
+        assert!(!late(w, &[], x17, kst_at(2026, 12, 18, 17, 21)));
         // 발표 뒤 90분이 넘으면 그냥 다음 발표까지
-        assert!(!late(w, x11, kst_at(2026, 12, 18, 18, 40)));
+        assert!(!late(w, &[], x11, kst_at(2026, 12, 18, 18, 40)));
         // 15시 — 방금 지난 발표는 11시, 11시 답은 새것
-        assert!(!late(w, x11, kst_at(2026, 12, 18, 15, 0)));
+        assert!(!late(w, &[], x11, kst_at(2026, 12, 18, 15, 0)));
         // 육상 단기 — 둘째 칸이 발표 시각(셋째 칸 효력 시각은 미래라도 보지 않는다)
         let d = "/api/typ01/url/fct_afs_dl2.php";
         let b11 = b"# REG_ID TM_FC TM_EF\n11H20301 202612181100 202612191200 A01\n";
-        assert!(late(d, b11, kst_at(2026, 12, 18, 17, 30)));
+        assert!(late(d, &[], b11, kst_at(2026, 12, 18, 17, 30)));
         let b17 = b"# REG_ID TM_FC TM_EF\n11H20301 202612181100 202612191200 A01\n11H20301 202612181700 202612200000 A01\n";
-        assert!(!late(d, b17, kst_at(2026, 12, 18, 17, 30)));
+        assert!(!late(d, &[], b17, kst_at(2026, 12, 18, 17, 30)));
         // 다른 예보(중기 등)는 건드리지 않는다
         assert!(!late(
             "/api/typ02/openApi/MidFcstInfoService/getMidFcst",
+            &[],
             x11,
             kst_at(2026, 12, 18, 17, 21)
         ));
         // 자정 넘어 00:30 — 방금 지난 발표는 전날 17시, 넘은 지 오래라 그냥
-        assert!(!late(w, x11, kst_at(2026, 12, 19, 0, 30)));
+        assert!(!late(w, &[], x11, kst_at(2026, 12, 19, 0, 30)));
+    }
+
+    #[test]
+    fn 통보문_육상단기는_발표_정각부터_새로() {
+        let w = "/api/typ02/openApi/VilageFcstMsgService/getWthrSituation";
+        let d = "/api/typ01/url/fct_afs_dl2.php";
+        // 16:50 에 받은 것은 17:12 가 아니라 17:00 까지
+        assert_eq!(
+            next_late(w, kst_at(2026, 12, 22, 16, 50)),
+            Some(kst_at(2026, 12, 22, 17, 0))
+        );
+        assert_eq!(
+            next_late(d, kst_at(2026, 12, 22, 23, 30)),
+            Some(kst_at(2026, 12, 23, 5, 0))
+        );
+        assert_eq!(
+            next_late(
+                "/api/typ01/url/fct_afs_wl.php",
+                kst_at(2026, 12, 22, 16, 50)
+            ),
+            None
+        );
+        // 지난 발표만 물은 주소는 17시가 지나도 다시 받지 않는다 — 오늘까지 물은 주소는 기다린다
+        let b = b"# REG_ID TM_FC TM_EF\n11H20301 202612221100 202612231200 A01\n";
+        let q = |v: &str| vec![("tmfc2".to_string(), v.to_string())];
+        let now = kst_at(2026, 12, 22, 17, 5);
+        assert!(!late(d, &q("2026122211"), b, now));
+        assert!(late(d, &q("2026122223"), b, now));
+        let k = Keep::new(None);
+        k.put(
+            "old".into(),
+            d,
+            &q("2020010105"),
+            "text/plain".into(),
+            b.to_vec(),
+            true,
+        );
+        let left = k.map.lock().unwrap()["old"]
+            .until
+            .duration_since(SystemTime::now());
+        assert!(left.unwrap() > Duration::from_secs(80_000));
     }
 
     #[test]
