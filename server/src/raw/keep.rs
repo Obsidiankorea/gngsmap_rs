@@ -148,6 +148,15 @@ fn next_late(path: &str, now: SystemTime) -> Option<SystemTime> {
         .map(at)
 }
 
+/// 파일에서 읽은 기한 — 통보문 · 육상 단기는 다음 발표 정각을 넘지 않게(예전 판이 17:12 로 적어 둔 것이 그대로 남아
+/// 17시 발표가 나왔는데 PC 앱이 계속 '대기'였다). 지난 발표만 물은 것은 그대로
+fn capped(path: &str, q: &[(String, String)], until: SystemTime, now: SystemTime) -> SystemTime {
+    match next_late(path, now) {
+        Some(n) if !past_issue(q, &before_text(now, 6)) => until.min(n),
+        _ => until,
+    }
+}
+
 /// 답 안의 가장 새 발표 시각 'YYYYMMDDHHMM' — 통보문은 `<tmFc>`, 육상 단기는 줄마다 둘째 칸(TM_FC)
 fn newest_issue(path: &str, body: &[u8]) -> Option<String> {
     let t = String::from_utf8_lossy(body);
@@ -300,6 +309,7 @@ impl Keep {
         for (key, path, q, ctype, body, until, asked) in rows.flatten() {
             let q: Vec<(String, String)> = serde_json::from_str(&q).unwrap_or_default();
             let class = class(&path);
+            let until = capped(&path, &q, at(until), SystemTime::now());
             m.insert(
                 key,
                 Item {
@@ -307,7 +317,7 @@ impl Keep {
                     q,
                     ctype,
                     body,
-                    until: at(until),
+                    until,
                     asked: at(asked),
                     class,
                 },
@@ -401,12 +411,17 @@ impl Keep {
         );
     }
 
-    /// 못 받았으면 5분 뒤에 다시(기상청을 두드리지 않게)
+    /// 못 받았으면 5분 뒤에 다시(기상청을 두드리지 않게) — 발표를 기다리는 통보문 · 육상 단기는 1분(그동안 옛 답이 나가므로)
     pub fn later(&self, key: &str) {
         if let Ok(mut m) = self.map.lock()
             && let Some(it) = m.get_mut(key)
         {
-            it.until = SystemTime::now() + Duration::from_secs(300);
+            let hold = if next_late(&it.path, SystemTime::now()).is_some() {
+                LATE_HOLD
+            } else {
+                Duration::from_secs(300)
+            };
+            it.until = SystemTime::now() + hold;
         }
     }
 
@@ -502,6 +517,10 @@ mod tests {
             ),
             None
         );
+        // 예전 판이 17:12 까지로 적어 둔 것도 읽을 때 17:00 까지로
+        let (n, old) = (kst_at(2026, 12, 22, 16, 52), kst_at(2026, 12, 22, 17, 12));
+        assert_eq!(capped(w, &[], old, n), kst_at(2026, 12, 22, 17, 0));
+        assert_eq!(capped("/api/typ01/url/fct_afs_wl.php", &[], old, n), old);
         // 지난 발표만 물은 주소는 17시가 지나도 다시 받지 않는다 — 오늘까지 물은 주소는 기다린다
         let b = b"# REG_ID TM_FC TM_EF\n11H20301 202612221100 202612231200 A01\n";
         let q = |v: &str| vec![("tmfc2".to_string(), v.to_string())];
