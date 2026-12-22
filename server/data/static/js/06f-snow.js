@@ -118,23 +118,44 @@ function lgSwap(lg, html, hasSnow) {
   lg.innerHTML = html;
   return null;
 }
-/* 격자 칸마다 0 = 비(파랑) · 1 = 눈 · 2 = 눈/비 — 읍면동 칸 지도(MEMD)로. 눈 층이 꺼졌으면 null(파랑 그대로) */
+/* 눈 · 비/눈을 칠하는 방식 — "grid" 5km 격자(기상청 강수형태 칸 그대로, 기본) · "emd" 읍면동 전체(그 읍면동 대표 칸 하나로). 레이어 메뉴 '눈' 밑에서 고르고 이 브라우저에 기억.
+   칸 값 SNOW.ptg(경남 상자 5km 칸마다 한 글자, 행 남→북: 0 없음 · 1 눈 · 2 비/눈 · 3 비)가 없는 옛 스냅숏 · 샘플은 읍면동 방식으로 물러선다 */
+let SNOW_PAINT = "grid";
+try { if (localStorage.getItem("gn-snow-paint") === "emd") SNOW_PAINT = "emd"; } catch {}
+const snowGrid = () => SNOW_PAINT === "grid" && typeof SNOW?.ptg === "string" && SNOW.ptg.length === META?.grids?.dfs.w * META?.grids?.dfs.h;
+function setSnowPaint(v) {
+  SNOW_PAINT = v === "emd" ? "emd" : "grid";
+  try { localStorage.setItem("gn-snow-paint", SNOW_PAINT); } catch {}
+  renderLayers(); snowRedraw(); drawSnow(); buildLegend();
+}
+const snowPaintRow = () => `<div class="ly-it sub ly-snp${OV.has("snow") ? "" : " off"}"><span></span><b>칠하기</b><span class="seg">${[["grid", "격자", "기상청 강수형태 5km 칸 그대로"], ["emd", "읍면동 전체", "읍면동마다 대표 칸 하나로 통째로"]]
+  .map(([v, l, t]) => `<button type="button" data-snp="${v}" aria-pressed="${SNOW_PAINT === v}" title="${t}"${OV.has("snow") ? "" : " disabled"}>${l}</button>`).join("")}</span></div>`;
+/* 격자 칸마다 0 = 비(파랑) · 1 = 눈 · 2 = 눈/비 — 5km 칸 값(ptg)이나 읍면동 칸 지도(MEMD)로. 경남 땅만. 눈 층이 꺼졌으면 null(파랑 그대로) */
 const PTYM = new Map();
 function snowPtyMask(grid, h, w) {
   if (!snowOn() || BV.on) return null;
-  const pty = SNOW.pty || {};
-  if (!Object.values(pty).some(v => v.snow?.length || v.mix?.length)) return null;
+  const pty = SNOW.pty || {}, byCell = snowGrid();
+  if (byCell ? !/[12]/.test(SNOW.ptg) : !Object.values(pty).some(v => v.snow?.length || v.mix?.length)) return null;
   if (!(MEMD instanceof Uint16Array)) { if (!MEMD) loadEmd().then(() => { if (CUR && V?.s) draw(); drawSnow(); }); return null; }
-  const key = `${grid}|${SNOW.tm}|${JSON.stringify(pty)}|${SNOW_C.snow}|${SNOW_C.mix}`;
+  const key = `${grid}|${SNOW.tm}|${byCell ? SNOW.ptg : JSON.stringify(pty)}|${SNOW_C.snow}|${SNOW_C.mix}`;
   if (PTYM.has(key)) return PTYM.get(key);
   const typ = new Map();                                 // 읍면동 id → 1 눈 · 2 눈/비
   for (const [id, e] of EMDN) { const v = pty[e.sigun]; if (v?.snow?.includes(e.name)) typ.set(id, 1); else if (v?.mix?.includes(e.name)) typ.set(id, 2); }
-  const g = META.grids, hb = g.hr, m = new Uint8Array(h * w);
-  const at = (cc, rr) => cc >= 0 && cc < hb.w && rr >= 0 && rr < hb.h ? typ.get(MEMD[rr * hb.w + cc]) || 0 : 0;
+  const g = META.grids, hb = g.hr, m = new Uint8Array(h * w), db = g.dfs;
+  const [A, B, C] = g.dfs_to_hr.col, [Dd, E, F] = g.dfs_to_hr.row, det = A * E - B * Dd;
+  const cell = (c5, r5) => { const t = c5 >= 0 && c5 < db.w && r5 >= 0 && r5 < db.h ? +SNOW.ptg[r5 * db.w + c5] : 0; return t < 3 ? t : 0; };
+  // 500m 칸 → 그 칸이 든 5km 칸(dfs_to_hr 를 거꾸로)
+  const hr5 = (cc, rr) => { const x = cc + hb.i0 - C, y = rr + hb.j0 - F; return cell(Math.round((E * x - B * y) / det) - db.i0, Math.round((A * y - Dd * x) / det) - db.j0); };
+  const at = (cc, rr) => {
+    if (cc < 0 || cc >= hb.w || rr < 0 || rr >= hb.h) return 0;
+    const id = MEMD[rr * hb.w + cc];
+    return byCell ? (EMDN.has(id) ? hr5(cc, rr) : 0) : typ.get(id) || 0;
+  };
   if (grid === "hr") { for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) m[r * w + c] = at(c, r); }
   else {                                                 // 5km 칸 — 가운데 500m 칸의 읍면동
-    const db = g.dfs, [A, B, C] = g.dfs_to_hr.col, [Dd, E, F] = g.dfs_to_hr.row;
+    const land = byCell && landMask(grid, h, w);          // 격자 방식 — 땅에 걸친 칸은 가운데가 바다여도 칠한다
     for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+      if (byCell && land[r * w + c]) { m[r * w + c] = cell(c, r); continue; }
       const x5 = db.i0 + c, y5 = db.j0 + r;
       m[r * w + c] = at(Math.round(A * x5 + B * y5 + C) - hb.i0, Math.round(Dd * x5 + E * y5 + F) - hb.j0);
     }
@@ -143,6 +164,36 @@ function snowPtyMask(grid, h, w) {
   const o = { key, m };
   PTYM.set(key, o);
   return o;
+}
+/* 격자 방식의 칸 모양 — 500m 칸 가림판에서 종류마다 바깥 테두리(e)와 가로 줄 조각(f, 면을 채울 때). 좌표는 지도 칸, 끝 값은 시군(흐리게 하려고).
+   지도를 옮길 때마다 다시 훑지 않게 가림판에 붙여 둔다 */
+function snowCellShape(o) {
+  if (o.shape) return o.shape;
+  const { w, h, i0, j0 } = META.grids.hr, m = o.m, out = { 1: { e: [], f: [] }, 2: { e: [], f: [] } };
+  const sg = i => EMDN.get(MEMD[i])?.sigun || "", at = (c, r) => c < 0 || c >= w || r < 0 || r >= h ? 0 : m[r * w + c];
+  const X = c => i0 + c - 0.5, Y = r => j0 + r - 0.5;
+  // 한 줄을 따라가며 on(i) 이 이어지고 종류 · 시군이 같은 동안 한 조각으로
+  const runs = (n, idx, on, put) => {
+    for (let i = 0; i < n;) {
+      const p = idx(i), k = m[p];
+      if (!k || !on(i)) { i++; continue; }
+      const s = sg(p); let j = i + 1;
+      while (j < n && m[idx(j)] === k && on(j) && sg(idx(j)) === s) j++;
+      put(k, i, j, s); i = j;
+    }
+  };
+  for (let r = 0; r < h; r++) {
+    const ix = c => r * w + c;
+    runs(w, ix, () => true, (k, a, b, s) => out[k].f.push([X(a), Y(r), X(b), Y(r + 1), s]));
+    runs(w, ix, c => at(c, r - 1) !== m[ix(c)], (k, a, b, s) => out[k].e.push([X(a), Y(r), X(b), Y(r), s]));
+    runs(w, ix, c => at(c, r + 1) !== m[ix(c)], (k, a, b, s) => out[k].e.push([X(a), Y(r + 1), X(b), Y(r + 1), s]));
+  }
+  for (let c = 0; c < w; c++) {
+    const ix = r => r * w + c;
+    runs(h, ix, r => at(c - 1, r) !== m[ix(r)], (k, a, b, s) => out[k].e.push([X(c), Y(a), X(c), Y(b), s]));
+    runs(h, ix, r => at(c + 1, r) !== m[ix(r)], (k, a, b, s) => out[k].e.push([X(c + 1), Y(a), X(c + 1), Y(b), s]));
+  }
+  return (o.shape = out);
 }
 /* 눈 상태가 바뀌면 강수 면도 다시(칸 색이 달라진다) */
 const snowRedraw = () => { if (CUR && V?.s) draw(); };
@@ -169,6 +220,7 @@ function drawSnow() {
   // 같은 종류(눈 · 눈/비)가 맞붙은 읍면동은 하나로 합쳐 바깥 테두리만 긋는다(topojson.merge — 맞닿은 경계선이 빠진다).
   // ⚠️ 예전에는 읍면동마다 따로 그어 눈 지역 안이 읍면동 경계로 잘게 갈렸다(12-10). 흐리게(dim) 할 시군은 따로 묶는다
   const ramp = MEMD instanceof Uint16Array && CUR ? " edge" : "";   // 칸이 초록 · 청록 단계로 칠해졌으면 테두리만
+  const hb = META?.grids?.hr, cm = snowGrid() && hb ? snowPtyMask("hr", hb.h, hb.w) : null;   // 격자 방식 — 테두리도 칸 모양을 따른다
   const groups = new Map();                              // "종류|dim" → 읍면동(또는 시군) 도형들
   const put = (k, sg, x) => { const key = `${k}|${dim(sg)}`; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(x); };
   for (const [sg, v] of Object.entries(pty)) for (const k of ["snow", "mix"]) {
@@ -176,7 +228,14 @@ function drawSnow() {
     if (ETOPO) for (const g of ETOPO.objects.emd.geometries) { if (g.properties.sigun === sg && v[k].includes(g.properties.name)) put(k, sg, g); }
     else if (!v.snow?.length || k === "snow") put(k, sg, sg);   // 읍면동 경계를 받기 전 — 시군째(한 종류만)
   }
-  const fallArea = [...groups].map(([key, xs]) => {
+  const fallArea = cm ? [[1, "snow"], [2, "mix"]].flatMap(([t, k]) => {
+    const by = {}, px = v => v.toFixed(1);
+    for (const [x0, y0, x1, y1, sg] of snowCellShape(cm)[t][ramp ? "e" : "f"]) {
+      const a = px(V.toX(x0)), b = px(V.toY(y0)), c = px(V.toX(x1)), d = px(V.toY(y1)), dm = dim(sg);
+      by[dm] = (by[dm] || "") + (ramp ? `M${a},${b}L${c},${d}` : `M${a},${b}H${c}V${d}H${a}Z`);
+    }
+    return Object.entries(by).map(([dm, d]) => `<path class="sna ${k}${ramp}${dm}" d="${d}"/>`);
+  }).join("") : [...groups].map(([key, xs]) => {
     const [k, dm] = key.split("|");
     const geo = ETOPO ? topojson.merge(ETOPO, xs) : { type: "FeatureCollection", features: xs.map(sg => FEAT.find(f => f.properties.sigun === sg)).filter(Boolean) };
     return `<path class="sna ${k}${ramp}${dm}" d="${PATH(geo)}"/>`;

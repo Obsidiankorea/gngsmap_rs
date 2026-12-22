@@ -314,8 +314,29 @@ fn pty_val(p: &Pty) -> Val {
     )
 }
 
+/// 경남 상자(grids.json dfs bbox, 행 남→북) 5km 칸마다 한 글자 — 0 없음 · 1 눈 · 2 비/눈 · 3 비(지도가 격자 단위로 칠한다).
+/// 전체 격자 크기가 아니면 빈 글(화면은 읍면동 방식으로 물러선다)
+fn pty_cells(vals: &[f64]) -> String {
+    gridstore::crop_dfs(vals).map_or_else(
+        |_| String::new(),
+        |g| {
+            g.iter()
+                .map(|v| match v.trunc() {
+                    3.0 | 7.0 => '1',
+                    2.0 | 6.0 => '2',
+                    1.0 | 5.0 => '3',
+                    _ => '0',
+                })
+                .collect()
+        },
+    )
+}
+
+/// 가장 최근 실황 강수형태 — (시각, 읍면동마다, 5km 칸마다)
+type PtyNow = (Option<String>, Pty, String);
+
 /// snow._pty — 가장 최근 실황 PTY
-async fn pty(cx: &Ctx<'_>) -> Result<Result<(Option<String>, Pty), KmaError>, Fail> {
+async fn pty(cx: &Ctx<'_>) -> Result<Result<PtyNow, KmaError>, Fail> {
     for t in odam_slots(cx.now) {
         let tm = t.format("%Y%m%d%H%M").to_string();
         let text = match cx
@@ -333,10 +354,10 @@ async fn pty(cx: &Ctx<'_>) -> Result<Result<(Option<String>, Pty), KmaError>, Fa
         };
         let vals = gridstore::parse_grid(&text);
         if !vals.is_empty() {
-            return Ok(Ok((Some(tm), pty_by_emd(&vals)?)));
+            return Ok(Ok((Some(tm), pty_by_emd(&vals)?, pty_cells(&vals))));
         }
     }
-    Ok(Ok((None, Vec::new())))
+    Ok(Ok((None, Vec::new(), String::new())))
 }
 
 fn bad_setting() -> Fail {
@@ -577,10 +598,10 @@ pub async fn collect(cx: &Ctx<'_>) -> Result<(), Fail> {
     let any_snow = stns
         .iter()
         .any(|(k, _)| find(&tot, k).copied().flatten().unwrap_or(0.0) > 0.0);
-    let (mut pty_tm, mut pty_v): (Option<String>, Pty) = (None, Vec::new());
+    let (mut pty_tm, mut pty_v, mut cells): PtyNow = (None, Vec::new(), String::new());
     if matches!(cx.now.month(), 11 | 12 | 1 | 2 | 3) || any_snow {
         match pty(cx).await? {
-            Ok((t, p)) => (pty_tm, pty_v) = (t, p),
+            Ok(v) => (pty_tm, pty_v, cells) = v,
             Err(e) => errs.push(format!("강수형태: {}", py::head(&e.0, 60))),
         }
     }
@@ -622,6 +643,9 @@ pub async fn collect(cx: &Ctx<'_>) -> Result<(), Fail> {
         if let Val::Obj(v) = &mut data {
             v.push(("fc".into(), fc));
             v.push(("changes".into(), ch));
+            if !cells.is_empty() {
+                v.push(("ptg".into(), pyjson::s(&cells)));
+            }
         }
     }
     let base = match tm.as_deref() {
@@ -939,6 +963,21 @@ mod tests {
             v,
             r#"[{"tm": "202612201050", "sigun": "거창", "from": "mix", "to": "", "emd": ["위천면"], "n": 1}]"#
         );
+    }
+
+    #[test]
+    fn 칸마다_강수형태() {
+        // 경남 상자 왼쪽 아래(66, 56) 칸부터 — 눈 · 비/눈 · 비 · 없음 · 결측
+        let mut g = vec![0.0; 149 * 253];
+        for (i, v) in [3.0, 2.0, 1.0, 0.0, -99.0, 7.0].into_iter().enumerate() {
+            g[56 * 149 + 66 + i] = v;
+        }
+        g[57 * 149 + 66] = 6.0; // 한 줄 위(북)
+        let s = pty_cells(&g);
+        assert_eq!(s.len(), 43 * 40);
+        assert_eq!(&s[..7], "1230010");
+        assert_eq!(&s[43..45], "20");
+        assert_eq!(pty_cells(&[1.0; 10]), "");
     }
 
     #[test]

@@ -238,7 +238,7 @@ function renderLayers() {
     <b>${o.label}</b>${o.key ? `<kbd>${o.key}</kbd>` : ""}<i class="inf" data-tip="ov-${o.id}" aria-label="설명">i</i></label>`;
   let html = "";
   for (const o of OVL) {
-    if (!o.grp) { html += item(o); continue; }
+    if (!o.grp) { html += item(o) + (o.id === "snow" ? snowPaintRow() : ""); continue; }
     if (OVL.find(x => x.grp === o.grp) !== o) continue;            // 묶음은 첫 항목 자리에 한 번
     const its = OVL.filter(x => x.grp === o.grp), top = its.filter(x => !x.parent), on = top.filter(x => OV.has(x.id)).length, open = LY_GOPEN.has(o.grp);
     const all = its.filter(x => OV.has(x.id)).length;
@@ -248,6 +248,7 @@ function renderLayers() {
   }
   $("ly-menu").innerHTML = html;
   for (const c of $("ly-menu").querySelectorAll("input[data-ov]")) c.onchange = () => setOverlay(c.dataset.ov, c.checked);
+  for (const b of $("ly-menu").querySelectorAll("button[data-snp]")) b.onclick = () => setSnowPaint(b.dataset.snp);
   for (const c of $("ly-menu").querySelectorAll("input[data-gck]")) { c.indeterminate = !!c.dataset.mix; c.onchange = () => grpCycle(c.dataset.gck); }
   for (const b of $("ly-menu").querySelectorAll("button[data-grp]")) b.onclick = () => {
     const g = b.dataset.grp;

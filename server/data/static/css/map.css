@@ -916,6 +916,10 @@ body.tl-on.panel-cards .card { transform: none; opacity: 1; }
 .ly-it small { display: block; font-size: 12px; color: var(--ink-3); margin-top: 1px; }
 .ly-it.off { opacity: .45; cursor: default; }
 .ly-it.sub { margin-left: 26px; padding-top: 4px; }
+.ly-snp { grid-template-columns: 22px 1fr auto; cursor: default; }
+.ly-snp .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.ly-snp .seg button { padding: 4px 9px; font: 600 12.5px var(--sans); color: var(--ink-2); background: transparent; border: 0; cursor: pointer; white-space: nowrap; }
+.ly-snp .seg button[aria-pressed="true"] { color: var(--on-accent); background: var(--accent); }
 /* 특보 범례 — 켜면 레이어 단추 밑에 붙는다 */
 #ly-alerts { width: 188px; min-width: 0; padding: 8px 9px 9px; overflow-y: auto; overscroll-behavior: contain;
   background: var(--panel); backdrop-filter: none; -webkit-backdrop-filter: none; }   /* 불투명 — 끌어 올리면 뒤 아이콘이 비치지 않게 */

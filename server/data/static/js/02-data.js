@@ -67,7 +67,7 @@ async function fetchStat(key, tm) {
 
 let SEQ = 0, SWITCH_MS = 0;
 async function show(fade = false) {
-  const my = ++SEQ, t0 = performance.now(), key = layerKey(), tm = reqTm(kind);
+  const my = ++SEQ, t0 = performance.now(), key = layerKey(), tm = reqTm(kind), had = !!CUR;
   buildMenu(); buildLegend();
   try {
     const [gr, st] = await Promise.all([fetchGrid(key, tm), fetchStat(key, tm)]);
@@ -94,6 +94,7 @@ async function show(fade = false) {
   }
   loadStations();                        // 기억해 둔 시각이면 곧바로(같은 틱에) 바뀐다 — 격자와 함께 넘어간다
   draw(fade);
+  if (had !== !!CUR && snowOn()) drawSnow();   // 강수 면이 막 생겼다 · 없어졌다 — 눈 지역이 면 채움 ↔ 테두리로 바뀐다
   paintHead();
   if (swOn() && swView() === "avg") renderSw();         // 바다 위젯 시군 평균은 지도 면을 따른다
   buildPlay();
