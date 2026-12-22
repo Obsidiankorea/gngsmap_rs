@@ -300,18 +300,6 @@ document.addEventListener("click", ev => {
   if (POP_PIN && !ev.target.closest?.("#pop")) hidePop();
 }, true);
 
-/* 경남 AWS 전체 끄기 · 켜기 — 비활성 AWS 와 같이 기억해 둔 면 · 통계를 버리고 새로. 설정 › 관측소 · 강수 누적 카드의 경남AWS / 기상청AWS 가 같이 쓴다 */
-async function setGnOff(v) {
-  SET.gn_off = v;
-  try { await fetch("/api/settings/map", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ gn_off: v }) }); } catch {}
-  GRIDS.clear(); STATS.clear(); STNC.clear(); OFF.clear(); EMDC.clear(); show(); loadFlow(); CARDS = null; loadCards();
-}
-$("acc-src").addEventListener("click", ev => {
-  const b = ev.target.closest(".gsw b[data-v]");
-  if (!b || b.closest(".gsw.lock")) return;
-  const v = b.dataset.v === "kma";
-  if (v !== !!SET.gn_off) setGnOff(v);
-});
 /* 판정 기준 — 우려지역 유형마다 통제 · 사전대피 · 긴급대피 조건을 한 표로. 위 표 = 대시보드가 대조하는 것(숫자는 위키 판정값),
    아래 = 위키 [[통제·대피 기준]] 원문 표(도 상황대응계획). 지구마다 따로 적힌 '지구 대피기준'은 그 지구 상세에서 */
 async function critLoad() {

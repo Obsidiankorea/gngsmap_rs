@@ -808,15 +808,19 @@ fn stn_of(b: &Map<String, Value>) -> &str {
     b.get("stn").and_then(Value::as_str).unwrap_or_default()
 }
 
-/// 파이썬 판 gridview._mark_off — 비활성 지점은 q 'off'
+/// 파이썬 판 gridview._mark_off — 한 곳씩 끈 지점은 q 'off'. 내부망 밖의 경남 지점은 값을 비워 'none' —
+/// 행망 PC 가 이 답을 받아 제 스방으로 채운다(fill_gn 은 'off' 를 건너뛴다). 화면은 밖에서는 그 점을 그리지 않는다(setting.gn_off)
 fn mark_off(cx: &Cx, mut rows: Vec<Map<String, Value>>) -> Res<Vec<Map<String, Value>>> {
     let off = cx.off()?;
     for r in &mut rows {
-        if r.get("key")
-            .and_then(Value::as_str)
-            .is_some_and(|k| off.contains(k))
-        {
+        let Some(k) = r.get("key").and_then(Value::as_str) else {
+            continue;
+        };
+        if off.one(k) {
             r.insert("q".into(), json!("off"));
+        } else if off.gn_out(k) {
+            r.insert("v".into(), Value::Null);
+            r.insert("q".into(), json!("none"));
         }
     }
     Ok(rows)
@@ -1705,11 +1709,17 @@ fn meta(cx: &Cx) -> Res<Value> {
     Ok(json!({
         "now": key_of(now),
         "grids": {"hr": g["hr"]["bbox"], "dfs": g["dfs"]["bbox"], "dfs_to_hr": g["dfs_to_hr"], "proj": proj},
-        "layers": out, "collect": status, "setting": map,
+        "layers": out, "collect": status, "setting": with_gn(map),
     }))
 }
 
 // ── 쿼리 · 처리기 ─────────────────────────────────────────────────────
+
+/// 화면이 경남 AWS 를 그리나 — 저장된 값이 아니라 내부망인지로(sites::gn_out)
+fn with_gn(mut map: Map<String, Value>) -> Map<String, Value> {
+    map.insert("gn_off".into(), json!(sites::gn_out()));
+    map
+}
 
 /// 실황 대신 — 재현 사례 · 합성 격자(파이썬 판 없이만)
 #[derive(Clone)]

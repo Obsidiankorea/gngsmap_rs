@@ -87,7 +87,7 @@ pub fn plain_int(s: &str) -> Option<i64> {
     ok.then(|| s.parse().ok()).flatten()
 }
 
-/// 지도 판에서 비활성화한 AWS — 파이썬 판 sites.off_keys(설정 map.aws_off · map.gn_off).
+/// 지도 판에서 비활성화한 AWS — 파이썬 판 sites.off_keys(설정 map.aws_off). 경남 AWS 전체는 `sites::gn_out`.
 pub struct Off {
     ids: HashSet<String>,
     all_gn: bool,
@@ -140,7 +140,7 @@ impl Off {
         }
         Ok(Some(Self {
             ids,
-            all_gn: map.get("gn_off").is_some_and(truthy),
+            all_gn: crate::sites::gn_out(),
         }))
     }
 
@@ -204,7 +204,8 @@ mod tests {
         let off =
             load(r#"{"aws_off":[{"id":"155"},{"id":162},{"id":""},"x",{"nm":1}],"gn_off":1}"#)
                 .unwrap();
-        assert!(off.contains("155") && off.contains("162") && off.contains("gn:x"));
+        assert!(off.contains("155") && off.contains("162"));
+        assert!(!off.contains("gn:x")); // 저장된 gn_off 는 보지 않는다
         assert!(!off.contains("192"));
         assert!(load(r#"{"aws_off":"abc"}"#).is_some());
         assert!(load("[]").is_some());

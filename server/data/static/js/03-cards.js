@@ -264,8 +264,8 @@ async function accAws(H, fc) {
   const live = r => r.bad < r.d.length;              // 자료를 아예 안 주는 지점이 0으로 1등이 되지 않게
   const base = { H, ft, basis: "aws", fell, bt: `${lastHM} 실측`,
                  src: test ? "테스트" : fell ? "경남 AWS 안 됨 → 기상청 AWS 56곳" : rain.src === "bangjae" && !SET.gn_off ? `경남+기상청 AWS ${rain.count}곳` : "기상청 AWS 56곳",
-                 // 경남AWS / 기상청AWS 토글 — 내부망이 아니라 경남 AWS 가 안 오면(fell) 기상청으로 고정
-                 gnSel: test ? null : (fell || SET.gn_off ? "kma" : "gn"), gnLock: !test && fell && !SET.gn_off };
+                 // 내부망이면 경남 + 기상청, 밖이면 기상청만 — 고르지 않는다(12-22). SET.gn_off 는 서버가 내부망인지로 정해 준 값
+                 gnSel: test ? null : (fell || SET.gn_off ? "kma" : "gn") };
   const own = rain.src === "bangjae" || rain.src === "test";      // 경남 AWS(스방, 내부망)까지 든 자료
   /* 관리기관 — 서버가 준 org(경남 AWS 목록 · 기상청 지점번호), 없으면 기상청 지점번호면 기상청 */
   const orgOf = r => r.org || (SITEBY.has(r.stn) || !own ? "kma" : "gn");
@@ -534,9 +534,9 @@ function renderAcc() {
   $("acc-sub").classList.toggle("pick", !CASE && !A.day && !A.moment);
   $("acc-sub").textContent = fcOn ? sub : sub.replace(" + 예상 6시간", "");
   if (A.basis === "aws" && A.gnSel) {
-    // 지금 쓰는 쪽 하나만 보인다 — 글자를 누르면 다른 쪽으로(⇄). 내부망이 아니면 기상청AWS 로 고정(누를 수 없다)
-    $("acc-src").innerHTML = `<span class="gsw${A.gnLock ? " lock" : ""}"><b data-v="${A.gnSel === "gn" ? "kma" : "gn"}">${A.gnSel === "gn" ? "경남AWS" : "기상청AWS"}${bjLoading() ? " · 경남 받는 중" : bjFailed() ? " · 경남 못 받음" : ""}${A.gnLock ? "" : " ⇄"}</b></span>`;
-    $("acc-src").title = (bjLoading() ? "경남 AWS(스방)를 받는 중 — 다 받기 전이라 빠진 지점이 있다" : bjFailed() ? "경남 AWS(스방)를 못 받았다 — 전에 받아 둔 것과 기상청 AWS 만" : A.src) + (A.gnLock && !bjFirst() ? " — 이 서버는 내부망(스방)에 접속할 수 없어 기상청 AWS 로 고정" : ` — 눌러서 ${A.gnSel === "gn" ? "기상청AWS" : "경남AWS"}로`);
+    // 지금 쓰는 자료 — 내부망은 경남 + 기상청, 밖은 기상청
+    $("acc-src").textContent = (A.gnSel === "gn" ? "경남+기상청AWS" : "기상청AWS") + (bjLoading() ? " · 경남 받는 중" : bjFailed() ? " · 경남 못 받음" : "");
+    $("acc-src").title = bjLoading() ? "경남 AWS(스방)를 받는 중 — 다 받기 전이라 빠진 지점이 있다" : bjFailed() ? `경남 AWS(스방)를 못 받았다 — ${BJ.err || "까닭 모름"}` : A.src + (SET.gn_off ? " — 경남 AWS 는 내부망에서만" : "");
     $("acc-src").classList.remove("fell");
   } else { $("acc-src").textContent = A.src; $("acc-src").title = ""; $("acc-src").classList.toggle("fell", !!A.fell); }
   $("acc-bt").textContent = A.bt;

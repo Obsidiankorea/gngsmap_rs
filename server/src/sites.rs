@@ -13,6 +13,12 @@ use serde_json::{Map, Value, json};
 
 use crate::setting::{self, truthy};
 
+/// 경남 AWS(스방)를 통째로 안 쓰나 — 내부망(스방을 모으는 PC)이 아니면 늘 안 쓴다. 저장된 `gn_off` 는 보지 않는다
+/// (서버에서 끈 것이 행망 PC 지도까지 껐다 — 사용자 2026-12-22 '내부망은 무조건, 외부망은 무조건 안'). 시험은 내부망으로 본다
+pub fn gn_out() -> bool {
+    !cfg!(test) && !gn_collect::bangjae::enabled()
+}
+
 /// 지도 판에서 비활성화한 AWS — 파이썬 판 sites.off_keys(_Off).
 pub struct Off {
     ids: HashSet<String>,
@@ -52,12 +58,22 @@ impl Off {
         }
         Ok(Some(Self {
             ids,
-            all_gn: map.get("gn_off").is_some_and(truthy),
+            all_gn: gn_out(),
         }))
     }
 
     pub fn contains(&self, key: &str) -> bool {
-        self.ids.contains(key) || (self.all_gn && key.starts_with("gn:"))
+        self.one(key) || self.gn_out(key)
+    }
+
+    /// 한 곳씩 끈 지점(aws_off)
+    pub fn one(&self, key: &str) -> bool {
+        self.ids.contains(key)
+    }
+
+    /// 내부망 밖이라 못 쓰는 경남 지점
+    pub fn gn_out(&self, key: &str) -> bool {
+        self.all_gn && key.starts_with("gn:")
     }
 }
 

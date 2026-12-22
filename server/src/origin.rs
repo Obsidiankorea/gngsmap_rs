@@ -154,6 +154,24 @@ async fn stations_here(o: &Origin, state: &std::path::Path, path_q: &str) -> Opt
     }
 }
 
+/// 지도 틀 정보(`/api/grid/meta`) — 서버(내부망 밖)는 경남 AWS 를 안 쓴다고 답한다. 스방을 모으는 이 PC 는 늘 쓴다
+async fn meta_here(o: &Origin, path_q: &str) -> Option<Response> {
+    let res = o
+        .client
+        .get(format!("{}{path_q}", o.base))
+        .header(HeaderName::from_static("x-gn-key"), o.key.clone())
+        .timeout(std::time::Duration::from_secs(30))
+        .send()
+        .await
+        .ok()
+        .filter(|r| r.status().is_success())?;
+    let mut v: serde_json::Value = serde_json::from_slice(&res.bytes().await.ok()?).ok()?;
+    v.get_mut("setting")?
+        .as_object_mut()?
+        .insert("gn_off".into(), false.into());
+    Some(crate::ported::json(&v))
+}
+
 /// AWS 면(aws · aws60)과 그 시군 통계 — 서버 관측소 답에 이 PC 스방을 채워 이 PC 에서 IDW 로 다시 그린다.
 /// 서버 면은 기상청 55곳만으로 그려져 오른쪽 카드(경남 AWS 위주)와 숫자 · 모양이 달랐다. 합성(test) · 재현(case)은 서버 그대로
 async fn aws_surface_here(
@@ -485,6 +503,12 @@ async fn relay(State(o): State<Origin>, req: Request) -> Response {
     {
         return r;
     }
+    if o.local.is_some()
+        && req.uri().path() == "/api/grid/meta"
+        && let Some(r) = meta_here(&o, &path_q).await
+    {
+        return r;
+    }
     if let Some(st) = &o.local
         && req.uri().path() == "/api/grid/stations"
         && let Some(r) = stations_here(&o, st, &path_q).await
@@ -654,5 +678,30 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(r.status(), 400);
+    }
+
+    /// 서버가 '경남 AWS 안 씀'이라 해도 스방을 모으는 PC 화면에는 '씀'으로 간다. 안 모으는 PC 는 서버 답 그대로
+    #[tokio::test]
+    async fn 내부망은_경남_aws_를_늘_쓴다() {
+        async fn serve(r: Router) -> String {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let u = format!("http://{}", l.local_addr().unwrap());
+            tokio::spawn(async move { axum::serve(l, r).await.unwrap() });
+            u
+        }
+        let up = Router::new().route(
+            "/api/grid/meta",
+            get(|| async { r#"{"layers":[],"setting":{"gn_off":true,"x":1}}"# }),
+        );
+        let base = serve(up).await;
+        let c = reqwest::Client::builder().no_proxy().build().unwrap();
+        for (local, want) in [(Some(std::env::temp_dir()), false), (None, true)] {
+            let mut o = Origin::new(&base, "k").unwrap();
+            o.local = local;
+            let me = serve(router(o)).await;
+            let r = c.get(format!("{me}/api/grid/meta")).send().await.unwrap();
+            let v: serde_json::Value = serde_json::from_slice(&r.bytes().await.unwrap()).unwrap();
+            assert_eq!(v["setting"], serde_json::json!({"gn_off": want, "x": 1}));
+        }
     }
 }

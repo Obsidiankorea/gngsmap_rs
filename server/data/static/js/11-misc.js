@@ -870,6 +870,7 @@ async function boot() {
   }
   FEAT = topojson.feature(TOPO, TOPO.objects.sigun).features;
   SET = { ...SET_DEFAULT, ...(META.setting || {}) };
+  if (BJ?.on) SET.gn_off = false;          // 스방을 모으는 PC — 옛 판은 서버(내부망 밖) 답을 그대로 넘긴다
   if (CASE) {
     try { await loadCase(); }
     catch (e) {
@@ -980,6 +981,7 @@ async function bjWatch() {
     let j; try { j = await getJson("/api/bangjae/state"); } catch { setTimeout(tick, 30000); return; }
     BJ = j;
     if (!j.on) { b.hidden = true; return; }
+    if (SET.gn_off) { SET.gn_off = false; if (CUR) { STNC.clear(); show(); } if (CARDS) loadCards(); }
     if (was && j.oks > was.oks) {
       if (!was.oks) {
         hideAt = Date.now() + 5000; setTimeout(paint, 5100);

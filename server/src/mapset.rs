@@ -60,7 +60,7 @@ const BOOLS: [&str; 12] = [
     "acc_hdr_pin",
     "acc_tone",
     "al_pre",
-    "gn_off",
+    "gn_off", // 옛 화면이 보내면 받기만 한다 — 아무 데서도 쓰지 않는다(sites::gn_out)
 ];
 
 enum Choice {

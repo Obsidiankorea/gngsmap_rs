@@ -62,6 +62,14 @@ impl Conf {
     }
 }
 
+/// 이 프로그램이 스방을 모으나 = 내부망인가(`GN_BANGJAE=1` — PC 앱이 스방 서버에 닿을 때만 켠다). 경남 AWS 는 여기서 갈린다:
+/// 내부망은 늘 쓰고 밖에서는 늘 안 쓴다(사용자 2026-12-22 — 고르는 설정은 없앴다).
+pub fn enabled() -> bool {
+    static ON: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| Conf::from_env(|k| std::env::var(k).ok()).is_some());
+    *ON
+}
+
 /// '거창군' · '거창' → '거창'
 pub fn short_sigun(name: &str) -> String {
     let s = name.trim();

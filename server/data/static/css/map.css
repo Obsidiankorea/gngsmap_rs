@@ -595,11 +595,6 @@ body.tl-on.panel-cards .card { transform: none; opacity: 1; }
 .ch .bt { font: 600 calc(12px * var(--k, 1)) var(--mono); color: var(--ink-2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
 .ch .src { font: 600 calc(11px * var(--k, 1)) var(--sans); color: var(--accent); white-space: nowrap; }
 .ch .src.fell { color: var(--lv-fail); }
-.ch .src .gsw { display: inline-flex; gap: 3px; align-items: center; }
-.ch .src .gsw b { cursor: pointer; font-weight: 600; color: var(--accent); padding: 1px 5px; border-radius: 5px; }
-.ch .src .gsw b:hover { background: color-mix(in oklab, var(--accent) 18%, transparent); }
-.ch .src .gsw.lock b { cursor: default; }
-.ch .src .gsw.lock b:hover { background: none; }
 .ch .live { width: 7px; height: 7px; border-radius: 50%; background: var(--lv-ok); flex: none; animation: pulse 2.4s infinite; }
 @keyframes pulse {
   0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--lv-ok) 55%, transparent); }
