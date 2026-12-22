@@ -476,6 +476,10 @@ async fn relay(State(o): State<Origin>, req: Request) -> Response {
     if req.uri().path() == "/api/pc/selfcheck" {
         return crate::ported::json(&selfcheck(&o).await);
     }
+    // 스방 수집 진행 — 모으는 것은 이 PC 라 서버에 묻지 않는다
+    if req.uri().path() == "/api/bangjae/state" {
+        return crate::ported::json(&gn_collect::bangjae::progress());
+    }
     if let Some(st) = &o.local
         && let Some(r) = bangjae_here(&o, st, req.uri().path(), req.uri().query()).await
     {

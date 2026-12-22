@@ -169,6 +169,12 @@ button { font-family: inherit; }
 @keyframes repspin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { #rep-job .spin { animation-duration: 3s; } }
 #rep-bs .ob .warn { color: #ffb547; font-weight: 700; }
+#bjstat { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; min-height: 26px; padding: 0 10px; font: 700 12px var(--sans); color: var(--ink); background: var(--panel, rgba(20,28,38,.85)); border: 1px solid var(--accent); border-radius: 999px; text-shadow: none; white-space: nowrap; vertical-align: middle; }
+#bjstat[hidden] { display: none; }
+#bjstat.ld::before { content: ""; width: 10px; height: 10px; border: 2px solid var(--accent); border-right-color: transparent; border-radius: 50%; animation: bjspin .9s linear infinite; }
+#bjstat.bad { color: #1a0f00; background: #ffb547; border-color: #ffb547; }
+@keyframes bjspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #bjstat.ld::before { animation: none; } }
 #colwarn { margin-left: 8px; min-height: 26px; padding: 0 10px; font: 700 12px var(--sans); color: #1a0f00; background: #ffb547; border: 0; border-radius: 999px; cursor: pointer; text-shadow: none; }
 #acct-dot { margin-left: 8px; min-width: 26px; min-height: 26px; padding: 0 9px; font: 700 12px var(--sans); color: #fff; background: #E5484D; border: 0; border-radius: 999px;
   cursor: pointer; text-shadow: none; box-shadow: 0 0 0 2px color-mix(in oklab, #E5484D 35%, transparent); }
@@ -344,7 +350,7 @@ body.tools-auto.moving #tools { opacity: 1; pointer-events: auto; }
 #legend .ticks { position: relative; width: 44px; font-size: 15px; font-weight: 600; }
 #legend .ticks span { position: absolute; left: 0; transform: translateY(50%); line-height: 1; }
 #wsnow .sna { stroke: none; pointer-events: none; } #wsnow .sna.snow { fill: var(--sn-snow, #F2D23C); opacity: .74; } #wsnow .sna.mix { fill: var(--sn-mix, #14C9A8); opacity: .66; } #wsnow .sna.dim, #wsnow .snf.dim, #wsnow .snp.dim { opacity: .35; }
-#wsnow .snf { stroke: none; opacity: .78; pointer-events: none; }
+#wsnow .snf { pointer-events: none; } #wsnow .snf path { fill: none; stroke-linejoin: round; } #wsnow .snf .cs { stroke: #06101F; opacity: .7; }
 
 #wsnow .snp.z circle { fill: var(--panel); stroke: #8DB6E6; stroke-width: 1.4; }
 #legend .snsc { display: flex; gap: 6px; align-items: center; font: 600 11.5px var(--sans); color: var(--ink-2); }

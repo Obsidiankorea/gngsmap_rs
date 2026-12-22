@@ -9,6 +9,7 @@ mod aiwatch;
 mod alerts;
 mod auth;
 mod cases;
+mod clear;
 mod clock;
 mod conf;
 mod contacts;
@@ -102,6 +103,10 @@ fn main() -> anyhow::Result<()> {
     // 도커 HEALTHCHECK — `gn-server healthcheck`(127.0.0.1 의 /healthz 만 묻고 끝난다, cutover.rs)
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
         std::process::exit(cutover::healthcheck_cli());
+    }
+    // PC 앱 [자료 비우기] — 수집 자료만 비우고 끝난다(clear.rs)
+    if std::env::args().nth(1).as_deref() == Some("clear-collected") {
+        std::process::exit(clear::cli(std::env::args().nth(2)));
     }
     // 받는 곳 gisang.day(GN_ORIGIN) — PC 런처가 띄운 '서버에서 받기': 수집 · DB 없이 서버 자료만 보여 준다(origin.rs)
     if let Some(o) = origin::from_env() {
@@ -321,6 +326,7 @@ fn router(state: AppState, writes: Option<Arc<write::Writes>>) -> Router {
         .route("/api/cold", any(obs::cold).layer(gzip.clone()))
         .route("/api/snow", any(layers::snow).layer(gzip.clone()))
         .route("/api/bangjae", any(layers::bangjae).layer(gzip.clone()))
+        .route("/api/bangjae/state", any(layers::bangjae_state))
         .route("/api/events", any(events::list).layer(gzip.clone()))
         .route("/api/events/{eid}", any(events::one).layer(gzip.clone()))
         .route("/api/posts", any(layers::posts).layer(gzip.clone()))

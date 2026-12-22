@@ -85,6 +85,11 @@ pub async fn bangjae(
     .await
 }
 
+/// `GET /api/bangjae/state` — 스방 수집 진행(이 PC 가 모을 때만 on=true)
+pub async fn bangjae_state() -> Response {
+    ported::json(&gn_collect::bangjae::progress())
+}
+
 pub(crate) fn bangjae_rain(con: &Connection) -> anyhow::Result<Option<Value>> {
     let tm: Sql = con.query_row("SELECT MAX(tm) AS t FROM bangjae_rain", [], |r| r.get(0))?;
     if !sql_truthy(&tm) {

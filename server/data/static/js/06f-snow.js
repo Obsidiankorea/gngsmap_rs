@@ -3,7 +3,7 @@
    레이어 '눈 · 적설': 강수량 파랑 면 위에 얹는다 — 지금 눈이 오는 읍면동(동네예보 실황 강수형태)은 노랑 면 · 비/눈은 청록 면(색은 범례 오른쪽 클릭으로 바꾼다, 이 브라우저에 기억) ·
    눈 쌓인 지점은 점 + "❄ 9.7cm" 배지(산지는 ▲) · 지도 위쪽 가로 목록(쌓인 눈 많은 순, 시군 / 지점 / cm / 3시간 증가) · 목록이나 머리를 누르면 가운데 전체 표.
    눈이 관측되거나 대설특보가 나면 저절로 켠다(끄면 이 창에서는 그대로 끔).
-   하위 '적설'(7 키): 비 색을 거의 지우고 시군을 쌓인 눈 깊이로 칠한다. 지점은 0cm 까지 다 — 서부경남은 눈만 오는 날이 있어 시군을 확대해 볼 때.
+   하위 '적설'(7 키): 시군 안쪽 테두리를 쌓인 눈 깊이 색으로 두른다 — 면은 비 · 눈 색 그대로라 둘이 같이 보인다(12-22, 전에는 비 색을 지우고 면을 덮었다). 지점은 0cm 까지 다 — 서부경남은 눈만 오는 날이 있어 시군을 확대해 볼 때.
    SNOW = { tm, active, alert: [시군], falling: [시군], pty: {시군: {snow, mix, rain: [읍면동]}}, stations: [{stn, name, sigun, lon, lat, ht, mt, sd, d3, d24, day}], siguns: {시군: {sd, d3, d24, stn}} }
    ?snow=sample · 테스트(T)는 샘플(실제 관측 아님) */
 const SNOW_SAMPLE = {
@@ -36,8 +36,8 @@ try { Object.assign(SNOW_C, JSON.parse(localStorage.getItem("gn-snow-col") || "{
 const snowCss = () => { const r = document.documentElement.style; r.setProperty("--sn-snow", SNOW_C.snow); r.setProperty("--sn-mix", SNOW_C.mix); };
 snowCss();
 const snowTxt = v => (v >= 10 ? v.toFixed(0) : v.toFixed(1)).replace(/\.0$/, "");
-const SNOW_ST = [0.5, 1, 3, 5, 10, 20, 30];                       // 눈만 보기 시군 색 — cm(대설 기준 5 · 20 · 산지 30 을 끊는다)
-const SNOW_COL = ["#DCE9F8", "#B9D3F1", "#8DB6E6", "#5E93D6", "#3A6FC0", "#2A4FA0", "#5B3A9E"];
+const SNOW_ST = [0.5, 1, 3, 5, 10, 20, 30];                       // 적설 시군 테두리 색 — cm(대설 기준 5 · 20 · 산지 30 을 끊는다)
+const SNOW_COL = ["#F5EEFC", "#E2CFF7", "#CDA9F0", "#B57FE6", "#9A55D6", "#7C33BC", "#5A1A94"];   // 보라 — 비 파랑 · 눈 노랑 · 비/눈 청록과 갈리게
 const snowCol = v => { let c = null; SNOW_ST.forEach((t, i) => { if (v >= t) c = SNOW_COL[i]; }); return c; };
 
 /* 눈 색 단계 — 강수 면을 눈 오는 곳은 초록 단계, 눈/비는 보라 단계로(파랑 단계와 같은 눈금 · 같은 칸 수).
@@ -96,7 +96,7 @@ function snowScales(gr, pm, fac) {
 /* 범례 — 비 띠 옆에 눈 · 눈/비 세로 띠(같은 높이 · 자기 눈금). 눈 층이 켜져 있고 지도에 그 종류가 있을 때만 */
 let SNOW_LG_WAS = false;                                   // 직전 범례에 눈 띠가 있었나 — 새로 나올 때만 들어오는 움직임
 function snowCols(bh) {
-  if (!snowOn() || snowOnly()) return "";
+  if (!snowOn()) return "";
   return ["snow", "mix"].filter(k => SNOW_SC[k]).map(k => {
     const { steps, cols, hi } = SNOW_SC[k], ch = bh / steps.length;
     return `<div class="lcol sn${SNOW_LG_WAS ? "" : " enter"}" data-sk="${k}" title="${k === "snow" ? "눈" : "눈/비"} 오는 곳 강수량(㎜) — 자기 눈금(최대 ${hi.toFixed(1)}㎜에 맞춤) · 누르면 색 고르기">
@@ -118,10 +118,10 @@ function lgSwap(lg, html, hasSnow) {
   lg.innerHTML = html;
   return null;
 }
-/* 격자 칸마다 0 = 비(파랑) · 1 = 눈 · 2 = 눈/비 — 읍면동 칸 지도(MEMD)로. 눈 층이 꺼졌거나 '눈만 보기'면 null(파랑 그대로) */
+/* 격자 칸마다 0 = 비(파랑) · 1 = 눈 · 2 = 눈/비 — 읍면동 칸 지도(MEMD)로. 눈 층이 꺼졌으면 null(파랑 그대로) */
 const PTYM = new Map();
 function snowPtyMask(grid, h, w) {
-  if (!snowOn() || snowOnly() || BV.on) return null;
+  if (!snowOn() || BV.on) return null;
   const pty = SNOW.pty || {};
   if (!Object.values(pty).some(v => v.snow?.length || v.mix?.length)) return null;
   if (!(MEMD instanceof Uint16Array)) { if (!MEMD) loadEmd().then(() => { if (CUR && V?.s) draw(); drawSnow(); }); return null; }
@@ -163,13 +163,12 @@ function drawSnow() {
   if (!snowOn() || !V || !V.s) { g.innerHTML = ""; drawSnowMsg(); if (SNOW_ROT_T) { clearInterval(SNOW_ROT_T); SNOW_ROT_T = null; SNOW_CI = 0; } return; }
   if (SNOW_ROT && !SNOW_ROT_T) SNOW_ROT_T = setInterval(snowRotTick, 4000);
   const only = snowOnly(), sc = V.u / 3.3, gap = Math.max(6, 7 * sc), dim = sg => selOn() && !isSel(sg) ? " dim" : "";
-  const defs = "";
   // 지금 눈이 오는 곳 — 읍면동 경계가 있으면 읍면동마다, 받는 동안은 시군째(눈이 하나라도 있으면 촘촘히)
   const pty = SNOW.pty || {};
   if (Object.keys(pty).length && !ETOPO && !drawSnow.w) drawSnow.w = ensureEmd().then(drawSnow);   // 한 번만 — 못 받으면 시군째로 남는다
   // 같은 종류(눈 · 눈/비)가 맞붙은 읍면동은 하나로 합쳐 바깥 테두리만 긋는다(topojson.merge — 맞닿은 경계선이 빠진다).
   // ⚠️ 예전에는 읍면동마다 따로 그어 눈 지역 안이 읍면동 경계로 잘게 갈렸다(12-10). 흐리게(dim) 할 시군은 따로 묶는다
-  const ramp = !only && MEMD instanceof Uint16Array && CUR ? " edge" : "";   // 칸이 초록 · 청록 단계로 칠해졌으면 테두리만
+  const ramp = MEMD instanceof Uint16Array && CUR ? " edge" : "";   // 칸이 초록 · 청록 단계로 칠해졌으면 테두리만
   const groups = new Map();                              // "종류|dim" → 읍면동(또는 시군) 도형들
   const put = (k, sg, x) => { const key = `${k}|${dim(sg)}`; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(x); };
   for (const [sg, v] of Object.entries(pty)) for (const k of ["snow", "mix"]) {
@@ -182,11 +181,15 @@ function drawSnow() {
     const geo = ETOPO ? topojson.merge(ETOPO, xs) : { type: "FeatureCollection", features: xs.map(sg => FEAT.find(f => f.properties.sigun === sg)).filter(Boolean) };
     return `<path class="sna ${k}${ramp}${dm}" d="${PATH(geo)}"/>`;
   }).join("");
-  const areas = Object.entries(SNOW.siguns || {}).map(([sg, s]) => {
-    const ft = FEAT.find(f => f.properties.sigun === sg);
-    if (!ft) return "";
-    const c = only && snowCol(s.sd || 0);
-    return c ? `<path class="snf${dim(sg)}" d="${PATH(ft)}" style="fill:${c}"/>` : "";
+  // 쌓인 눈 — 시군 안쪽으로만 두른다(제 모양으로 잘라 이웃 시군 색과 겹치지 않게). 면을 덮지 않아 비 색이 그대로 보인다
+  const bw = Math.max(4, Math.min(9, V.u * 0.75));
+  let defs = "";
+  const areas = Object.entries(only ? SNOW.siguns || {} : {}).map(([sg, s], i) => {
+    const ft = FEAT.find(f => f.properties.sigun === sg), c = snowCol(s.sd || 0);
+    if (!ft || !c) return "";
+    const d = PATH(ft);
+    defs += `<clipPath id="snclip${i}"><path d="${d}"/></clipPath>`;
+    return `<g class="snf${dim(sg)}" clip-path="url(#snclip${i})"><path class="cs" d="${d}" style="stroke-width:${(bw * 2 + 3).toFixed(1)}px"/><path d="${d}" style="stroke:${c};stroke-width:${(bw * 2).toFixed(1)}px"/></g>`;
   }).join("");
   const r = Math.max(10, Math.min(16, V.u * 1.3)), fs = Math.max(12, Math.min(17, V.u * 2.0));
   // 눈만 보기 · 시군을 골랐으면 0cm 지점도(어디서 재는지) — 아니면 쌓인 곳만
@@ -224,13 +227,13 @@ function drawSnow() {
       <title>${escH(`${s.name}(${s.sigun}${s.mt ? ` · 산지 ${Math.round(s.ht)}m` : ""}) 적설 ${s.sd == null ? "결측" : snowTxt(s.sd) + "cm"}`
         + (s.d3 > 0 ? ` · 3시간 동안 ${snowTxt(s.d3)}cm 쌓임` : "") + (s.d24 > 0 ? ` · 24시간 신적설 ${snowTxt(s.d24)}cm` : ""))}</title></g>`;
   }).join("");
-  g.innerHTML = defs + areas + fallArea + chips + marks;
+  g.innerHTML = (defs ? `<defs>${defs}</defs>` : "") + fallArea + areas + chips + marks;
   snowList(); snowHl(SNOW_HL); drawSnowMsg();
 }
-/* 범례 옆 — 빗금 뜻(눈만 보기면 깊이 색) · 적설 표(많이 쌓인 곳부터, 산지는 ▲) · 관측 시각 */
+/* 범례 옆 — 적설을 켰으면 시군 테두리 깊이 색 · 적설 표(많이 쌓인 곳부터, 산지는 ▲) · 관측 시각 */
 function snowLegend() {
   if (!snowOnly()) return "";                             // 눈 · 눈/비 색은 비 띠 옆 세로 띠가 보여 준다(12-10)
-  return `<div class="snlg"><div class="snsc">${SNOW_SC_CM()}<span>cm 쌓인 눈</span></div></div>`;
+  return `<div class="snlg"><div class="snsc">${SNOW_SC_CM()}<span>cm 쌓인 눈(시군 테두리)</span></div></div>`;
 }
 const SNOW_SC_CM = () => SNOW_ST.map((t, i) => `<span><b style="background:${SNOW_COL[i]}"></b>${t}</span>`).join("");
 /* 왼쪽 위 화면 단추(#mode) — 지금 오는 것(동네예보 실황 강수형태)을 한눈에.

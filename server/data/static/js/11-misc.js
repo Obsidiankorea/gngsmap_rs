@@ -787,7 +787,7 @@ document.addEventListener("keydown", ev => {
   if (i >= 0) { stopPlay(); if (HEAT) setHeat(false); pickLayer(keyKind(i)); }
   else if (ev.key === "8") setOverlay("roads", !OV.has("roads"));
   else if (ev.key === "9") { stopPlay(); if (HEAT) setHeat(false); bvSet(!BV.on); }
-  else if (ev.key === "7" && !CASE) {                      // 적설 — 쌓인 눈 깊이(누적)로 칠하기 켜고 끄기(06f 눈만 보기)
+  else if (ev.key === "7" && !CASE) {                      // 적설 — 쌓인 눈 깊이를 시군 테두리로 켜고 끄기(06f)
     if (snowOnly()) setOverlay("snowonly", false);
     else { if (!OV.has("snow")) setOverlay("snow", true); setOverlay("snowonly", true); if (!SNOW) toast("적설 자료를 아직 받지 못했다"); }
   }
@@ -959,6 +959,40 @@ async function bootWatch() {
   paint();
 }
 bootWatch();
+
+/* ── 스방 받는 중 — [런처 열기]를 처음 하면 8일치를 다 받기까지 경남 지점이 비어 있다. 제목 옆에 진행을 적고,
+   다 받으면 기억해 둔 '값 없음' 답(지도 점 · AWS 면 · 통계)을 버리고 다시 읽는다. 모으지 않는 곳(on=false)은 한 번만 묻는다 ── */
+async function bjWatch() {
+  const b = $("bjstat");
+  if (!b || CASE || test) return;
+  let hideAt = 0;
+  const paint = () => {
+    const ld = bjLoading(), bad = bjFailed(), done = !SET.gn_off && Date.now() < hideAt;
+    b.hidden = !ld && !bad && !done;
+    b.className = ld ? "ld" : bad ? "bad" : "ok";
+    b.textContent = ld ? `스방 받는 중${bjCount()}` : bad ? "스방 못 받음" : "스방 받음";
+    b.title = ld ? "경남 AWS(스방) 자료를 이 PC 가 받고 있습니다 — 다 받으면 저절로 나옵니다"
+      : bad ? `${BJ.at} 스방 자료를 받지 못했습니다 — 10분마다 다시 받습니다. 내부망 연결 · 스방 계정을 확인하세요` : "";
+  };
+  const tick = async () => {
+    const was = BJ;
+    let j; try { j = await getJson("/api/bangjae/state"); } catch { setTimeout(tick, 30000); return; }
+    BJ = j;
+    if (!j.on) { b.hidden = true; return; }
+    if (was && j.oks > was.oks) {
+      if (!was.oks) {
+        hideAt = Date.now() + 5000; setTimeout(paint, 5100);
+        GRIDS.clear(); STATS.clear(); OFF.clear(); EMDC.clear(); STNC.clear(); show(); loadCards();
+      } else { STNC.clear(); loadStations(); }
+    } else if (!was || was.run !== j.run) {
+      if (!j.oks && CARDS && !CARDS.err && CARDS.acc) renderAcc();
+    }
+    paint(); renderStnLegend();
+    setTimeout(tick, bjFirst() && j.run ? 2000 : 20000);
+  };
+  tick();
+}
+bjWatch();
 
 /* ── 수집 경고(!) — 기상청 등에서 받는 것이 제때 안 들어오면 제목 아래에 띄운다(1분마다 /api/status).
    늦음 = 마지막 정상 수집이 그 주기의 3배(최소 15분) 넘게 지났다. 한 번도 받은 적 없는 것(스방 — 서버에서 접속할 수 없다)과

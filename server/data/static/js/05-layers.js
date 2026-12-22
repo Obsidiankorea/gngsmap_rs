@@ -13,7 +13,7 @@ const OVL = [
   { id: "tide", label: "조위", short: "조위", key: "O" },
   { id: "temp", label: "기온", short: "기온", key: "E" },
   { id: "snow", label: "눈 · 적설(빗금 · cm)", short: "눈", key: "" },
-  { id: "snowonly", label: "적설 — 쌓인 눈 깊이(비 색 숨김)", short: "적설", key: "7", parent: "snow" },
+  { id: "snowonly", label: "적설 — 쌓인 눈 깊이(시군 테두리 색)", short: "적설", key: "7", parent: "snow" },
   { id: "relief", label: "지형 음영(산 · 골짜기)", short: "지형", key: "Y", grp: "geo" },
   { id: "low", label: "저지대(표고 10m 이하)", short: "저지대", key: "Z", grp: "geo" },
   { id: "water", label: "강 · 호수 · 저수지", short: "물", key: "", grp: "geo" },
@@ -1126,6 +1126,8 @@ function renderStnLegend() {
     const np = STN.rows.filter(s => s.q === "part").length;
     src = `${STN.src} · ${ok}곳 값 있음${np ? ` · ${np}곳은 일부 시각이 빠진 합(실제는 이보다 클 수 있다 — 점에 올리면 몇 시간)` : ""}.<br>`;
   }
+  if (bjLoading()) nt += `<div class="nt">경남 AWS(스방) 받는 중${bjCount()} — 점선은 아직 못 받은 곳</div>`;
+  else if (bjFailed()) nt += `<div class="nt w">경남 AWS(스방)를 못 받았다 — 10분마다 다시 받는다</div>`;
   const un = (STN?.unsited || SITES?.missing || []).map(m => `${m.name}(${m.stn})`).join(" · ");
   TIPS.set("stn-now", src
     + `면(격자)은 관측소 사이를 메운 분석값이라 관측소 자리에서도 다르다 — 점에 마우스를 올리면 실측 · 그 칸 격자 · 차이.

@@ -328,6 +328,64 @@ impl Client {
     }
 }
 
+/// 수집 진행 — 화면이 '스방 받는 중 3/9'를 적는다(`/api/bangjae/state`). 관측값 · 계정은 없다
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Prog {
+    /// 지금 받는 중인가
+    pub run: bool,
+    /// 이번 바퀴에서 끝난 걸음 / 모두(시군 평균 1 + 날마다 1)
+    pub step: i64,
+    pub total: i64,
+    /// 켠 뒤 성공 · 실패한 바퀴 수 — 성공 수가 바뀌면 화면이 자료를 다시 읽는다
+    pub oks: u64,
+    pub fails: u64,
+    /// 마지막 바퀴가 성공했나 · 끝난 시각
+    pub ok: Option<bool>,
+    pub at: String,
+}
+
+static PROG: Mutex<Prog> = Mutex::new(Prog {
+    run: false,
+    step: 0,
+    total: 0,
+    oks: 0,
+    fails: 0,
+    ok: None,
+    at: String::new(),
+});
+
+fn prog(f: impl FnOnce(&mut Prog)) {
+    f(&mut PROG.lock().unwrap_or_else(|e| e.into_inner()));
+}
+
+impl Prog {
+    fn begin(&mut self) {
+        (self.run, self.step, self.total) = (true, 0, 1 + HOURLY_DAYS);
+    }
+    fn end(&mut self, ok: bool, at: &str) {
+        self.run = false;
+        self.ok = Some(ok);
+        self.at = at.into();
+        if ok {
+            self.oks += 1;
+        } else {
+            self.fails += 1;
+        }
+    }
+    fn json(&self, on: bool) -> Value {
+        serde_json::json!({
+            "on": on, "run": self.run, "step": self.step, "total": self.total,
+            "oks": self.oks, "fails": self.fails, "ok": self.ok, "at": self.at,
+        })
+    }
+}
+
+/// 화면에 줄 진행 상태 — 수집 고리가 안 도는 곳(서버 · 행망 밖 PC)은 on=false
+pub fn progress() -> Value {
+    let p = PROG.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    p.json(running())
+}
+
 /// 한 바퀴 — 시군 평균(list3) + 지점 시간강우(dt096). 결과 글(collect_log detail)
 pub async fn collect(c: &mut Client, state: &Path, now: NaiveDateTime) -> Result<String> {
     let at = now.format("%Y-%m-%d %H:%M").to_string();
@@ -354,6 +412,7 @@ pub async fn collect(c: &mut Client, state: &Path, now: NaiveDateTime) -> Result
     // 지난 날 · 오늘 시간강우
     let mut days = vec![];
     for i in (0..HOURLY_DAYS).rev() {
+        prog(|p| p.step = HOURLY_DAYS - i); // 앞 날까지 끝남(이미 받아 둔 날은 건너뛴다)
         let d = (now - CDuration::days(i)).date();
         let name = d.format("%Y-%m-%d").to_string();
         if i > 0 {
@@ -507,8 +566,10 @@ pub async fn run_loop(conf: Conf, state: std::path::PathBuf) {
             return;
         }
     };
+    prog(Prog::begin); // 고리가 '돈다'고 알리기 전에 — 화면이 빈틈에 '멈춤'으로 읽지 않게
     RUNNING.store(true, Ordering::Relaxed);
     loop {
+        prog(Prog::begin);
         let now = chrono::Local::now().naive_local();
         let at = now.format("%Y-%m-%d %H:%M").to_string();
         let (ok, detail) = match collect(&mut c, &state, now).await {
@@ -518,6 +579,8 @@ pub async fn run_loop(conf: Conf, state: std::path::PathBuf) {
         if let Ok(st) = Store::open(&state) {
             let _ = st.log_collect("bangjae", ok, &at, &detail);
         }
+        let end = chrono::Local::now().format("%H:%M").to_string();
+        prog(|p| p.end(ok, &end));
         // 다음 바퀴까지 10분 — 그 사이 5초마다 지난 날 부탁(want_days)을 하루씩 받는다
         for _ in 0..120 {
             tokio::time::sleep(Duration::from_secs(5)).await;
@@ -555,6 +618,26 @@ mod tests {
             (Some("학림".into()), Some(12.5))
         );
         assert_eq!(parse_daw(""), (None, None));
+    }
+
+    /// 진행 — 첫 바퀴 받는 중 → 끝(성공 수가 오른다) → 실패는 따로 센다
+    #[test]
+    fn 진행_상태() {
+        let mut p = Prog::default();
+        p.begin();
+        p.step = 3;
+        let j = p.json(true);
+        assert_eq!(
+            (&j["run"], &j["step"], &j["total"], &j["oks"], &j["ok"]),
+            (&json!(true), &json!(3), &json!(9), &json!(0), &Value::Null)
+        );
+        p.end(true, "09:10");
+        assert_eq!((p.run, p.oks, p.fails, p.ok), (false, 1, 0, Some(true)));
+        p.begin();
+        assert_eq!((p.run, p.step, p.oks), (true, 0, 1));
+        p.end(false, "09:20");
+        assert_eq!((p.oks, p.fails, p.ok), (1, 1, Some(false)));
+        assert_eq!(p.json(false)["on"], json!(false));
     }
 
     #[test]
