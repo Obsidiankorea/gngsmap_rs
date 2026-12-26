@@ -512,21 +512,21 @@ function drawPing() {
   g.innerHTML = out.join("");
 }
 /* 특보 소리 — 지난번 읽은 것과 구역|이름|단계가 하나라도 다르면 '삐비빅' 한 번(경보가 나면 두 번). 새로 남 · 오르내림 · 풀림,
-   시군 · 바다 · 발효 예정 · 예비(예비는 특보 줄에 보일 때만). 핑보다 넓다 — 핑은 새로 들거나 오른 시군만.
-   실제 한 달 기록(11-26 ~ 12-26)으로 재니 아흔여섯 번 — 하루 서너 번, 들락날락 없음.
+   시군 · 바다 · 발효 예정. 예비특보는 뺀다(사용자 12-26 '예비는 끄고'). 핑보다 넓다 — 핑은 새로 들거나 오른 시군만.
+   실제 한 달 기록(11-26 ~ 12-26)으로 재니 여든다섯 번 — 하루 세 번쯤, 들락날락 없음.
    ⚠️ 못 읽은 것 · 아직 받은 적 없는 것(base 없음)은 '다 풀림'이 아니다 — 견주지 않고 넘어간다.
    지난번 것은 이 창(sessionStorage)에 적어 둔다 — 화면이 새로 뜨는 사이에 바뀐 것도 울린다 */
 let ALERT_ALL = null;
 try { ALERT_ALL = JSON.parse(sessionStorage.getItem("gn-alert-all")); } catch {}
 function alertSound(a) {
   if (test || !a?.base) return;
-  const now = [...a.land, ...a.sea].flatMap(g => (g.regions || []).map(r => `${r}|${g.name}|${g.lv}`)).concat(a.pending.map(p => `${p.reg}|${p.name}|${p.kind}`)).sort();
-  const was = ALERT_ALL, see = k => SET.al_pre !== false || !k.endsWith("|pre");
+  const now = [...a.land, ...a.sea].flatMap(g => (g.regions || []).map(r => `${r}|${g.name}|${g.lv}`)).concat(a.pending.filter(p => p.kind !== "pre").map(p => `${p.reg}|${p.name}|${p.kind}`)).sort();
+  const was = ALERT_ALL;
   ALERT_ALL = now;
   try { sessionStorage.setItem("gn-alert-all", JSON.stringify(now)); } catch {}
   if (!PING_SND || !Array.isArray(was)) return;
-  const add = now.filter(k => !was.includes(k) && see(k));
-  if (add.length || was.some(k => !now.includes(k) && see(k))) alertBeep(add.some(k => k.includes("경보")) ? 2 : 1, now.join());
+  const add = now.filter(k => !was.includes(k));
+  if (add.length || was.some(k => !now.includes(k))) alertBeep(add.some(k => k.includes("경보")) ? 2 : 1, now.join());
 }
 /* 지도에 지금 특보를 안 그릴 때(레이어 끔 · 재현 사례)도 소리를 켰으면 바뀌는지는 본다 */
 async function alertListen() {
