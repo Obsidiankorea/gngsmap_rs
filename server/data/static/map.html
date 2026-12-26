@@ -36,6 +36,7 @@
 -->
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
 <link rel="stylesheet" href="css/map.css?v={{V}}">
+<link rel="stylesheet" href="css/wx.css?v={{V}}">
 <link rel="stylesheet" href="css/rep.css?v={{V}}">
 
 <main id="stage">
@@ -189,8 +190,8 @@
   </div>
   <div id="sw" hidden aria-label="바다 위젯">
     <div class="sw-h" title="끌어서 옮기기 — 마지막으로 놓은 자리가 이 화면의 기본 자리(두 번 누르면 다시 자동 — 땅을 덜 덮는 빈자리)"><span class="sw-tabs">
-      <button type="button" data-m="fc" title="초단기 예측 순위 — 앞으로 6시간">예측<i> 상위</i></button><button type="button" data-m="now" title="지금 오는 비 순위 — 60분 시우량">지금<i> 오는</i> 비</button><button type="button" data-m="avg" title="시군 평균 — 지금 지도 층(그 시각 · 그 구간)의 18개 시군 면 평균"><i>시군 </i>평균</button></span>
-      <span class="sp"></span><span class="bt" id="sw-bt">—</span><button type="button" class="sw-rot" title="돌리기 — 예측 상위 → 지금 오는 비 → 시군 평균을 차례로(화면 재생과 따로). 오른쪽 클릭으로 간격 · 시군당 곳 수">⟳</button><button type="button" class="sw-sh" title="꼴 바꾸기 — 세로로 길쭉하게 ↔ 넓게(이 자리에 기억)">⇔</button><button type="button" class="sw-x" title="닫기 — 다시: W · 설정 › 화면 › 바다 위젯">✕</button></div>
+      <button type="button" data-m="fc" title="초단기 예측 순위 — 앞으로 6시간">예측<i> 상위</i></button><button type="button" data-m="now" title="지금 오는 비 순위 — 60분 시우량">지금<i> 오는 비</i></button><button type="button" data-m="avg" title="시군 평균 — 지금 지도 층(그 시각 · 그 구간)의 18개 시군 면 평균"><i>시군 </i>평균</button><button type="button" data-m="alert" title="특보 — 발효 중 · 예비 · 발효 예정. 많아지면 저절로 촘촘해진다">특보</button></span>
+      <span class="sp"></span><span class="bt" id="sw-bt">—</span><button type="button" class="sw-rot" title="돌리기 — 예측 상위 → 지금 오는 비 → 시군 평균 → 특보(있을 때)를 차례로(화면 재생과 따로). 오른쪽 클릭으로 간격 · 시군당 곳 수">⟳</button><button type="button" class="sw-sh" title="꼴 바꾸기 — 세로로 길쭉하게 ↔ 넓게(이 자리에 기억)">⇔</button><button type="button" class="sw-x" title="닫기 — 다시: W · 설정 › 화면 › 바다 위젯">✕</button></div>
     <i class="sw-prog" hidden></i>
     <div class="sw-lg" id="sw-lg"></div>
     <div class="sw-b" id="sw-b"></div>
@@ -243,6 +244,7 @@
 <script src="js/03-cards.js?v={{V}}"></script>
 <script src="js/03c-past.js?v={{V}}"></script>
 <script src="js/04-case.js?v={{V}}"></script>
+<script src="js/04b-wxart.js?v={{V}}"></script>
 <script src="js/05-layers.js?v={{V}}"></script>
 <script src="js/06-river.js?v={{V}}"></script>
 <script src="js/06b-tide.js?v={{V}}"></script>

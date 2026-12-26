@@ -86,7 +86,10 @@ const CHOICES: [(&str, Choice); 16] = [
     ("pal", Choice::Texts(&["blue", "kma", "rich"])),
     ("acc_per", Choice::Ints(&[0, 1, 2, 3])),
     ("acc_scale", Choice::Ints(&[0, 30, 60, 150, 300, 800])),
-    ("sea_w", Choice::Texts(&["off", "fc", "now", "avg"])),
+    (
+        "sea_w",
+        Choice::Texts(&["off", "fc", "now", "avg", "alert"]),
+    ),
     ("sea_rot", Choice::Ints(&[0, 10, 15, 20, 30, 60])),
     ("sea_per", Choice::Ints(&[1, 2])),
     ("sea_grid", Choice::Texts(&["full", "dim", "off"])),

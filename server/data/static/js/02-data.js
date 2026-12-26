@@ -71,7 +71,7 @@ async function fetchStat(key, tm) {
 
 let SEQ = 0, SWITCH_MS = 0;
 async function show(fade = false) {
-  const my = ++SEQ, t0 = performance.now(), key = layerKey(), tm = reqTm(kind), had = !!CUR;
+  const my = ++SEQ, t0 = performance.now(), key = layerKey(), tm = reqTm(kind);
   buildMenu(); buildLegend();
   try {
     const [gr, st] = await Promise.all([fetchGrid(key, tm), fetchStat(key, tm)]);
@@ -94,11 +94,10 @@ async function show(fade = false) {
   }
   if (CASE && CASEM && CUR) {
     // 사례는 시각마다 특보(산출)·카드 내용이 바뀐다 — 프레임과 함께 다시 그린다
-    if (OV.has("alerts")) { ALERTS = caseAlerts(); drawAlerts(); renderAlertLegend(); }
+    if (OV.has("alerts")) { ALERTS = caseAlerts(); drawAlerts(); renderAlertLegend(); swAlertsNew(); }
   }
   loadStations();                        // 기억해 둔 시각이면 곧바로(같은 틱에) 바뀐다 — 격자와 함께 넘어간다
   draw(fade);
-  if (had !== !!CUR && snowOn()) drawSnow();   // 강수 면이 막 생겼다 · 없어졌다 — 눈 지역이 면 채움 ↔ 테두리로 바뀐다
   paintHead();
   if (swOn() && swView() === "avg") renderSw();         // 바다 위젯 시군 평균은 지도 면을 따른다
   buildPlay();
@@ -387,6 +386,7 @@ function setWrap(m, animate) {
   if (!animate) mw.style.transition = "none";
   mw.style.transform = `translate(${m.tx.toFixed(1)}px, ${m.ty.toFixed(1)}px) scale(${m.sc.toFixed(4)})`;
   if (!animate) { void mw.offsetWidth; mw.style.transition = ""; }
+  marksLate();                          // 판과 지도의 자리가 달라졌다 — 이름 옆 그림이 비킬 곳을 다시 본다
 }
 function camGo(animate = true) {
   if (!V) return;

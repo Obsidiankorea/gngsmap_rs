@@ -12,7 +12,7 @@ const OVL = [
   { id: "district", label: "우려지역 지구", short: "지구", key: "U" },
   { id: "tide", label: "조위", short: "조위", key: "O" },
   { id: "temp", label: "기온", short: "기온", key: "E" },
-  { id: "snow", label: "눈 · 적설(빗금 · cm)", short: "눈", key: "" },
+  { id: "snow", label: "눈 · 적설(구름 · cm)", short: "눈", key: "" },
   { id: "snowonly", label: "적설 — 쌓인 눈 깊이(시군 테두리 색)", short: "적설", key: "7", parent: "snow" },
   { id: "relief", label: "지형 음영(산 · 골짜기)", short: "지형", key: "Y", grp: "geo" },
   { id: "low", label: "저지대(표고 10m 이하)", short: "저지대", key: "Z", grp: "geo" },
@@ -42,9 +42,13 @@ function grpCycle(g) {
 }
 /* ⓘ 에 올리거나 누르면 뜨는 설명 — 레이어 목록·범례는 짧게 두고 긴 말은 여기에 */
 const TIPS = new Map([
-  ["ov-alerts", `<b>기상특보</b> — 발효 중 특보를 시군 <b>테두리 선</b>과 이름 밑 <b>딱지</b>로 그린다.
-    주의보 점선 · 경보 실선 · 중대경보 겹실선, 선은 시군 안쪽에만. 면은 칠하지 않는다 — 강수 청색 면과 섞이지 않게.
-    바다 특보는 바다 위 글로, 예비특보 · 발효 예정은 범례에만(아직 발효 전). 재현 사례에서는 <b>산출</b> 특보.`],
+  ["ov-alerts", `<b>기상특보</b> — 종류는 시군 이름 옆 <b>그림</b>(눈사람 대설 · 온도계 한파 · 해 폭염 · 비구름 호우 · 바람 강풍 · 소용돌이 태풍 …), 등급은 그림의 <b>테두리</b>:
+    노란 동그라미 주의보 · 빨간 육각 경보 · 보라 육각 중대경보. 시군 둘레에도 같은 색 선(주의보 점선 · 경보 실선) — 같은 등급 이웃은 합쳐 바깥에만 긋는다.
+    18개 시군이 모두 같은 특보면 지도 위에 크게 하나. 면은 칠하지 않는다 — 강수 청색 면과 섞이지 않게.
+    바다 특보 · 예비특보 · 발효 예정은 왼쪽 특보 줄과 바다 위젯 [특보] 탭에. 재현 사례에서는 <b>산출</b> 특보.`],
+  ["ov-snow", `<b>눈 · 적설</b> — 지금 눈이 오는 시군은 이름 옆에 <b>눈 내리는 구름</b>(비/눈이면 눈송이 + 빗방울), 눈이 오는 땅에는 옅은 <b>점무늬</b>(비/눈은 점 + 빗금).
+    색은 비와 같은 강수량 색이다(눈은 녹은 물 ㎜). 테두리가 없는 그림은 지금 날씨, 테두리가 있으면 특보다. 눈 쌓인 지점은 'cm' 딱지, 앞으로 3시간 안에 눈이 될 시군은 점선 칩.
+    눈이 관측되거나 대설특보가 나면 저절로 켜진다. 강수형태는 기상청 동네예보 실황(5km 격자).`],
   ["ov-stations", `<b>관측소</b> — 경남 AWS 55곳의 실측을 지금 그린 격자와 <b>같은 시각</b>으로.
     마름모 속은 지도와 같은 색 단계라 둘레와 색이 다르면 격자와 실측이 어긋난 곳이다.
     ◇ 0 · × 기상청 결측 · 점선 = 그 시각 값을 못 받음. 점에 마우스를 올리면 실측 · 그 칸 격자 · 차이.
@@ -268,14 +272,14 @@ function renderLayers() {
 function setOverlay(id, on) {
   on ? OV.add(id) : OV.delete(id);
   saveSetting({ overlays: [...OV] });
-  if (id === "alerts") { if (on) loadAlerts(); else { ALERTS = null; drawAlerts(); draw(); } if (V) { camGo(true); placeSw(); } }
+  if (id === "alerts") { if (on) loadAlerts(); else { ALERTS = null; drawAlerts(); draw(); swAlertsNew(); } if (V) { camGo(true); placeSw(); } }
   if (id === "stations") loadStations();
   if (id === "river") { if (on) setLyOpen("river"); loadRiver(); }
   if (SAF_IDS.includes(id)) { if (on) setLyOpen(id); loadSafety(); }
   if (id === "tide") { if (on) setLyOpen("tide"); loadTide(); }
   if (id === "temp") loadHeat();
   if (id === "snow" && !on) SNOW_OFF = true;               // 끈 뒤로는 눈이 와도 이 창에서 저절로 켜지 않는다
-  if (id === "snow" || id === "snowonly") { drawSnow(); buildLegend(); glLate(); snowRedraw(); if (CARDS && !CARDS.err) renderCards(); }
+  if (id === "snow" || id === "snowonly") { drawSnow(); buildLegend(); glLate(); drawLabels(); if (CARDS && !CARDS.err) renderCards(); }
   if (id === "district") { if (on) setLyOpen(id); loadDistrict(); }
   if (id === "stnval") drawStations();
   if (id === "relief" || id === "low" || id === "bldg") glTerrain();
@@ -298,11 +302,11 @@ document.addEventListener("pointerdown", ev => {
 
 /* ── 기상특보 ─────────────────────────────────────────────────────────
    ⚠️ **면을 칠하지 않는다.** 강수는 청색 면이다 — 특보까지 면이면 두 색이 섞여 둘 다 못 읽는다.
-      특보는 예약색(주의보 노랑 · 경보 빨강 · 중대경보 보라)의 **선**과 **글자 딱지**다.
-   ⚠️ 색만으로 가르지 않는다: 주의보 점선 · 경보 실선 · 중대경보 겹실선. 흑백·색약에서도 갈린다.
-   ⚠️ 선은 시군 **안쪽**에만 긋는다(제 모양으로 잘라 낸다). 이웃 시군의 다른 특보 선과 겹치지 않는다.
-   일부 구역만(합천 서북부 등)이면 시군 전체에 긋고 딱지에 '서북'을 적는다 — 특보구역 경계는 아직 없다.
-   바다 특보는 바다 위에 글로, 예비특보는 지도에 긋지 않고 레이어 범례에만 적는다(발효 전이다). */
+   종류는 시군 이름 옆 **그림**(04b-wxart), 등급은 그 테두리와 시군 둘레 선 — 주의보 노랑 동그라미 · 점선, 경보 빨강 육각 · 실선, 중대경보 보라 육각 · 겹실선.
+   ⚠️ 색만으로 가르지 않는다: 테두리 모양과 선 꼴이 같이 달라 흑백 · 색약에서도 갈린다.
+   둘레 선은 같은 등급 이웃 시군을 **합쳐 바깥에만** 긋는다(12-26). 예전에는 시군마다 두르고 이름 밑에 '한파주의보' 딱지를 달아, 전역 특보면 점선과 딱지 열여덟 장이 지도를 덮었다.
+   선은 제 땅 **안쪽**에만(제 모양으로 잘라 낸다) — 등급이 다른 이웃의 선과 겹치지 않는다. 일부 구역만(합천 서북부 등)이면 그 읍면만 두른다.
+   바다 특보는 바다 위젯 · 특보 줄에(둘 다 없으면 바다 위에), 예비특보는 지도에 긋지 않는다(발효 전이다). */
 let ALERTS = null, ALERTBOX = [];
 const LVRANK = { severe: 3, warn: 2, watch: 1 };
 const LVNAME = { severe: "중대경보", warn: "경보", watch: "주의보" };
@@ -329,33 +333,86 @@ const SUBZ_EMD = {
   거창: { 북: ["주상면", "웅양면", "고제면", "북상면", "위천면", "가북면"], 남: ["거창읍", "마리면", "남상면", "남하면", "신원면", "가조면"] },
   하동: { 북: ["화개면", "청암면", "악양면"], 남: ["하동읍", "적량면", "횡천면", "고전면", "금남면", "진교면", "양보면", "북천면", "옥종면", "금성면"] },
 };
-/* 한 시군의 특보 두르기 — [{lv, geom}]. geom 이 null 이면 시군 전체. 세부구역만 걸렸으면 그 읍면을 합친 모양(읍면 경계를 처음 한 번 받는다).
-   세부마다 수준이 다르면(서남부 경보 · 북부 주의보) 수준마다 따로 */
+/* 한 시군의 특보 등급 — [{ lv, emd }]. emd 가 null 이면 시군 전체, 세부구역만 걸렸으면 그 읍면 이름들.
+   세부마다 등급이 다르면(서남부 경보 · 북부 주의보) 등급마다 따로. 모르는 세부 이름(사례의 '산출')은 군 전체로 본다 */
 function alertParts(sig, list) {
-  const top = list.reduce((a, b) => (LVRANK[b.lv] > LVRANK[a.lv] ? b : a)).lv, subs = SUBZ[sig];
-  if (!subs || !SUBZ_EMD[sig]) return [{ lv: top, geom: null }];
+  const top = l => l.reduce((a, b) => (LVRANK[b.lv] > LVRANK[a.lv] ? b : a)).lv, subs = SUBZ[sig];
+  if (!subs) return [{ lv: top(list), emd: null }];
   const by = {};
   for (const s of subs) {
-    const hit = list.filter(it => !it.sub || it.sub === s);
-    if (hit.length) (by[hit.reduce((a, b) => (LVRANK[b.lv] > LVRANK[a.lv] ? b : a)).lv] ||= []).push(s);
+    const hit = list.filter(it => it.sub === s || !subs.includes(it.sub));
+    if (hit.length) (by[top(hit)] ||= []).push(s);
   }
   const lvs = Object.keys(by);
-  if (lvs.length === 1 && by[lvs[0]].length === subs.length) return [{ lv: top, geom: null }];
-  if (!ETOPO) { ensureEmd().then(() => drawAlerts()); return [{ lv: top, geom: null }]; }   // 경계를 받는 동안은 시군 전체로
-  return lvs.map(lv => {
-    const names = by[lv].flatMap(s => SUBZ_EMD[sig][s] || []);
-    const gs = ETOPO.objects.emd.geometries.filter(g => g.properties.sigun === sig && names.includes(g.properties.name));
-    return { lv, geom: gs.length ? topojson.merge(ETOPO, gs) : null };
-  });
+  return lvs.length === 1 && by[lvs[0]].length === subs.length ? [{ lv: lvs[0], emd: null }]
+    : lvs.map(lv => ({ lv, emd: by[lv].flatMap(s => SUBZ_EMD[sig][s]) }));
+}
+/* 등급마다 합친 모양 { watch, warn, severe } — 시군 경계로. 세부구역만 걸린 군이 있으면 읍면 경계로 합친다(처음 한 번 받는다 — 그동안은 군 전체로 두른다) */
+let ALZ = null;
+function alertZones() {
+  const part = Object.entries(ALERTS.bySig).map(([s, l]) => [s, alertParts(s, l)]);
+  const sub = part.some(([, ps]) => ps.some(p => p.emd));
+  if (sub && !ETOPO) ensureEmd().then(() => { if (ETOPO) drawAlerts(); });
+  const fine = sub && !!ETOPO, key = JSON.stringify(part) + fine;
+  if (ALZ?.key === key) return ALZ.z;
+  const T = fine ? ETOPO : TOPO, all = (fine ? T.objects.emd : T.objects.sigun).geometries, z = {};
+  for (const lv of ["watch", "warn", "severe"]) {
+    const on = {};                                             // 시군 → 읍면 이름들(null = 전체)
+    for (const [s, ps] of part) for (const p of ps) if (p.lv === lv) on[s] = p.emd;
+    const gs = all.filter(({ properties: p }) => p.kind !== "nb" && p.sigun in on && (!fine || !on[p.sigun] || on[p.sigun].includes(p.name)));
+    if (gs.length) z[lv] = topojson.merge(T, gs);
+  }
+  ALZ = { key, z };
+  return z;
+}
+/* 둘레 선 길 — 경계를 화면 4px 마다 다시 찍고 다섯 점 평균을 세 번 낸다(톱니가 펴져 굵은 선이 뭉치지 않는다).
+   확대하면(1.8배부터) 진짜 경계가 또렷이 보이므로 그대로 긋는다.
+   ⚠️ 작은 섬까지 두르면 통영 · 거제 바다가 점선으로 어지럽다 — 15㎢(60칸) 넘는 땅만, 확대한 만큼 작은 것도 */
+function zonePath(geom) {
+  const G = GEN, z = G.s / V.u;
+  const area = r => Math.abs(r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+  const min = 60 / (z * z), big = geom.coordinates.filter(p => area(p[0]) >= min).map(p => p.filter((r, i) => !i || area(r) >= min));
+  const polys = big.length ? big : geom.coordinates;
+  if (z > 1.8) return PATH({ type: "MultiPolygon", coordinates: polys });
+  return polys.flat().map(ring => {
+    const r = ring.map(([x, y]) => [G.ox + (x - V.X0) * G.s, G.oy + (V.Y1 - y) * G.s]);
+    let q = [], at = 0;
+    for (let i = 0; i < r.length - 1; i++) {
+      const [ax, ay] = r[i], [bx, by] = r[i + 1], L = Math.hypot(bx - ax, by - ay);
+      if (!L) continue;
+      for (; at <= L; at += 4) q.push([ax + (bx - ax) * at / L, ay + (by - ay) * at / L]);
+      at -= L;
+    }
+    const n = q.length;
+    if (n > 8) for (let k = 0; k < 3; k++) q = q.map((_, i) => {
+      let x = 0, y = 0;
+      for (let j = -2; j <= 2; j++) { const c = q[(i + j + n) % n]; x += c[0]; y += c[1]; }
+      return [x / 5, y / 5];
+    });
+    return "M" + q.map(c => c[0].toFixed(1) + "," + c[1].toFixed(1)).join("L") + "Z";
+  }).join("");
+}
+/* 그 시군의 특보 — 이름마다 하나(세부구역은 모은다), 센 것부터 [{ name, lv, subs, whole }]. whole = 군 전체(세부가 다 들어도) */
+function sigAlerts(sig) {
+  const by = new Map(), z = SUBZ[sig];
+  for (const it of (OV.has("alerts") && ALERTS?.bySig?.[sig]) || []) {
+    if (!by.has(it.name)) by.set(it.name, { name: it.name, lv: it.lv, subs: new Set() });
+    by.get(it.name).subs.add(it.sub || "");
+  }
+  return [...by.values()].map(a => ({ ...a, whole: !z || [...a.subs].some(x => !z.includes(x)) || z.every(x => a.subs.has(x)) }))
+    .sort((a, b) => LVRANK[b.lv] - LVRANK[a.lv]);
 }
 /* [[시군, 세부('' = 전체)], …] → '창원 · 진주 · 하동<sup>북부</sup>'. 관제순(창원 · 진주 · 통영 … 합천), 같은 시군은 한 번,
-   세부는 윗첨자(둘이면 '북·서남부' — '부'는 끝에 한 번, 그 군의 세부가 다 들면 생략하고 시군만). 경남 열여덟이 다 들면 '경남 전역' */
+   세부는 윗첨자(둘이면 '북·서남부' — '부'는 끝에 한 번, 그 군의 세부가 다 들면 생략하고 시군만). 경남 열여덟이 다 들면 '경남 전역', 네 곳까지 빠지면 '경남 전역(거제 · 통영 제외)' */
 function regsHtml(items) {
   const by = {};
   for (const [s, sub] of items) if (s) (by[s] ||= new Set()).add(sub || "");
   const all = ORDER_GN(), sigs = all.filter(s => by[s]);
   const whole = s => by[s].has("") || (!!SUBZ[s] && SUBZ[s].every(x => by[s].has(x)));
-  if (sigs.length === all.length && sigs.every(whole)) return `<span class="rg">경남 전역</span>`;
+  if (sigs.length >= all.length - 4 && sigs.every(whole)) {
+    const no = all.filter(s => !by[s]);
+    return `<span class="rg">경남 전역</span>${no.length ? ` <small>(${no.join(" · ")} 제외)</small>` : ""}`;
+  }
   return sigs.map(s => {
     const subs = whole(s) ? [] : [...new Set([...(SUBZ[s] || []), ...by[s]])].filter(x => x && by[s].has(x));
     return `<span class="rg">${s}${subs.length ? `<sup>${subs.join("·")}부</sup>` : ""}</span>`;
@@ -427,6 +484,7 @@ function alertPing(a) {
       const [sig, , lv] = k.split("|"), old = PING.get(sig);
       if ((LVRANK[lv] || 0) > (LVRANK[top] || 0)) top = lv;
       if (PING_ANIM === "off") continue;
+      MARK_NEW.add(k);                                         // 이름 옆 그림도 한 번 튀어나온다(drawMarks)
       if (!old || old.until < now || LVRANK[lv] > LVRANK[old.lv]) PING.set(sig, { lv, until: now + ms });
     }
     if (top) {
@@ -503,7 +561,7 @@ async function loadAlerts() {
   if (!OV.has("alerts")) return;
   if (CASE) {                             // 사례: 그 시각의 산출 특보
     ALERTS = CASEM ? caseAlerts() : null;
-    drawAlerts(); draw(); renderAlertLegend();
+    drawAlerts(); draw(); renderAlertLegend(); swAlertsNew();
     return;
   }
   const my = ++ALERT_SEQ;
@@ -513,7 +571,7 @@ async function loadAlerts() {
   if (my !== ALERT_SEQ) return;
   ALERTS = j.err ? { err: j.err } : parseAlerts(j);
   if (!j.err) alertPing(ALERTS);
-  drawAlerts(); draw(); renderAlertLegend();
+  drawAlerts(); draw(); renderAlertLegend(); swAlertsNew();
 }
 
 /* 경위도 → 500m 칸(정방향). 바다 특보 글자 자리를 경위도로 두려고 쓴다 */
@@ -530,112 +588,176 @@ const LCCF = (() => {
   };
 })();
 
-/* 시군 이름 밑 한 줄 쌓기 — 특보 딱지 → 산사태 딱지 → 기온. 딱지가 둘 이상이면 모두 작게(글자가 겹쳤다, 11-07)
-   BADGE_N = drawAlerts 가 센 시군별 특보 딱지 수. 산사태 딱지(06d) · 기온(06c)은 이것으로 제 자리를 잡는다 */
-const BADGE_N = {};
-function nameStack(sig) {
-  const n = BADGE_N[sig] || 0, sc = n >= 2 ? 0.78 : 1;            // 산사태는 딱지 줄 대신 이름 테두리 · 산 그림(06d, 11-08)
-  const fs = FSN * 0.6 * sc, bh = fs * 1.5;
-  return { n, sc, fs, bh, y0: ly => V.toY(ly) + FSN * 0.62 + 3, below: ly => V.toY(ly) + FSN * 0.62 + 3 + n * (bh + 3) };
-}
-function drawAlerts() {
-  const gl = $("walerts"), gb = $("wbadge");
+/* 둘레 선 — 등급마다 하나. 어두운 띠(k) 위에 색 선(l)이라 여러 색조 비(기상청 색) 위에서도 보이고, 안쪽으로 옅게 번진다(g1 · g2) */
+function drawAlerts(marks = true) {
+  const gl = $("walerts");
   drawPing();
-  ALERTBOX = [];
-  for (const k in BADGE_N) delete BADGE_N[k];
-  if (!gl || !gb) return;
-  if (!OV.has("alerts") || !ALERTS || ALERTS.err || !V || !V.s) { gl.innerHTML = gb.innerHTML = ""; return; }
-  const sc = V.u / 3.3, w = Math.max(3.5, 4.6 * sc);      // 보이는 선 굵기(안쪽 절반)
-  const defs = [], lines = [], badges = [];
-  for (const [sig, list] of Object.entries(ALERTS.bySig)) {
-    const ft = FEAT.find(f => f.properties.sigun === sig);
-    if (!ft) continue;
-    const id0 = `wc${ft.properties.id}`;
-    defs.push(`<clipPath id="${id0}"><path d="${PATH(ft)}"/></clipPath>`);
-    // ⚠️ 작은 섬(4㎢ 미만 = 16칸)까지 두르면 통영·거제 바다가 점선으로 어지럽다 — 선은 큰 땅에만
-    const polys = ft.geometry.type === "Polygon" ? [ft.geometry.coordinates] : ft.geometry.coordinates;
-    const areaCells = ring => Math.abs(ring.reduce((s, p, i) => {
-      const q = ring[(i + 1) % ring.length];
-      return s + p[0] * q[1] - q[0] * p[1];
-    }, 0)) / 2;
-    const big = polys.filter(p => areaCells(p[0]) >= 16);
-    const dAll = PATH({ type: "MultiPolygon", coordinates: big.length ? big : polys });
-    alertParts(sig, list).forEach((pt, i) => {
-      let d = dAll, id = id0;
-      if (pt.geom) {                                   // 세부구역만 — 그 읍면을 합친 모양을 두르고, 시군 밖으로 삐진 것은 시군 모양으로 자른다
-        id = `${id0}s${i}`; d = PATH(pt.geom);
-        defs.push(`<clipPath id="${id}" clip-path="url(#${id0})"><path d="${d}"/></clipPath>`);
-      }
-      const L = (cls, sw, dash = "") => `<path class="wl ${cls}" d="${d}" clip-path="url(#${id})" stroke-width="${(sw * 2).toFixed(1)}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
-      if (pt.lv === "severe") lines.push(L("severe", w * 1.3), L("gap", w * 0.85), L("severe", w * 0.45));
-      else if (pt.lv === "warn") lines.push(L("warn", w));
-      else lines.push(L("watch", w, `${(10 * sc).toFixed(1)} ${(6 * sc).toFixed(1)}`));
-    });
-    // 딱지 — 시군명 밑에 쌓는다(센 것부터)
-    // 같은 특보는 딱지 하나 — 세부구역을 모아 '· 북·남', 군의 세부가 다 들면 시군 전체(10-27 거창 북부 · 남부가 딱지 둘이었다)
-    const items = [];
-    for (const it of list.slice().sort((a, b) => LVRANK[b.lv] - LVRANK[a.lv])) {
-      let m = items.find(x => x.name === it.name);
-      if (!m) items.push(m = { name: it.name, lv: it.lv, subs: new Set() });
-      m.subs.add(it.sub || "");
-    }
-    BADGE_N[sig] = items.length;
-    const { fs, bh, y0 } = nameStack(sig), x = V.toX(ft.properties.lx);
-    let y = y0(ft.properties.ly);
-    for (const it of items) {
-      const whole = it.subs.has("") || (!!SUBZ[sig] && SUBZ[sig].every(x => it.subs.has(x)));
-      const txt = it.name + (whole ? "" : ` · ${[...new Set([...(SUBZ[sig] || []), ...it.subs])].filter(x => x && it.subs.has(x)).join("·")}`);
-      const bw = txt.length * fs * 0.95 + fs * 0.9;
-      badges.push(`<g class="wb ${it.lv}"><rect x="${(x - bw / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="${(bh / 3).toFixed(1)}"/>
-        <text x="${x.toFixed(1)}" y="${(y + bh / 2).toFixed(1)}" text-anchor="middle" style="font-size:${fs.toFixed(1)}px">${txt}</text></g>`);
-      ALERTBOX.push({ x0: x - bw / 2, x1: x + bw / 2, y0: y, y1: y + bh });
-      y += bh + 3;
-    }
+  if (!gl || ZA) return;                                       // 날아가는 중이면 다 와서 다시 그린다(camSet → buildBase)
+  if (!OV.has("alerts") || !ALERTS || ALERTS.err || !V || !V.s) gl.innerHTML = "";
+  else {
+    const z = V.u / 3.74, w0 = Math.max(2.6, 3.9 * z), dz = Math.max(0.7, z);
+    gl.innerHTML = Object.entries(alertZones()).map(([lv, geom]) => {
+      const d = zonePath(geom), w = w0 * (lv === "watch" ? 0.9 : 1.15);
+      const L = (cls, sw, x = "") => `<path class="${cls}" d="${d}" stroke-width="${(sw * 2).toFixed(1)}"${x}/>`;   // 안쪽 절반만 보인다
+      return `<clipPath id="wlc-${lv}"><path d="${d}"/></clipPath><g class="wl ${lv}" clip-path="url(#wlc-${lv})">`
+        + L("g1", w + 9) + L("g2", w + 4.5) + L("k", w + 1.5) + L("l", w, lv === "watch" ? ` stroke-dasharray="${(15 * dz).toFixed(1)} ${(8 * dz).toFixed(1)}"` : "")
+        + (lv === "severe" ? L("k", w * 0.66) + L("l", w * 0.33) : "") + "</g>";
+    }).join("");
   }
-  // 바다 특보 — 경남 바다(남해동부 먼바다 · 거제 · 경남 앞바다)만, 땅에 긋지 않고 바다 위(거제 남쪽)에 글로.
-  // 둘째 줄에 구역(줄인 이름) — 어느 바다인지. 시군 경계 · 이름과 겹치지 않게 땅에서 떨어진 자리
-  // 왼쪽 특보 줄이 펼쳐져 있으면 거기 적는다. 바다 위젯이 켜져 있으면 그 판이 바다 자리를 쓴다 — 둘 다 아니면 바다 위에 글로
-  if (ALERTS.sea.length && !alShown() && !swOn()) {
-    // ⚠️ 거제 남쪽(34.55°N)은 1920×1080 에서 화면 맨 아래 — 재생 막대와 겹쳤다. 거제 동남쪽 트인 바다(부산 아래)로
-    const [cx, cy] = LCCF(128.98, 34.84);
-    const fs = FSN * 0.56, fs2 = fs * 0.72, x = V.toX(cx).toFixed(1);
-    const short = seaShort;
-    let y = V.toY(cy);
-    for (const g of ALERTS.sea) {
-      const regs = (g.regions || []).map(short);
-      badges.push(`<text class="wsea" x="${x}" y="${y.toFixed(1)}" text-anchor="middle"
-        style="font-size:${fs.toFixed(1)}px;fill:var(--lv-${g.lv});stroke-width:${(fs * 0.2).toFixed(1)}px">바다 · ${g.name}</text>`);
-      y += fs * 1.1;
-      if (regs.length) {
-        badges.push(`<text class="wsea" x="${x}" y="${y.toFixed(1)}" text-anchor="middle"
-          style="font-size:${fs2.toFixed(1)}px;fill:var(--ink-2);stroke-width:${(fs2 * 0.2).toFixed(1)}px">${regs.slice(0, 3).join(" · ")}${regs.length > 3 ? ` 외 ${regs.length - 3}` : ""}</text>`);
-        y += fs2 * 1.5;
-      }
-    }
-  }
-  gl.innerHTML = `<defs>${defs.join("")}</defs>${lines.join("")}`;
-  gb.innerHTML = badges.join("");
-  drawHeat();                                  // 기온은 이름 밑 딱지들 다음 줄(nameStack)
+  drawHeat();                                  // 폭염 화면의 특보 둘레
+  if (marks) drawMarks();
   if (typeof drawSnowMsg === "function" && SNOW) drawSnowMsg();   // '지금 볼 것'의 대설특보 줄
 }
+
+/* ── 시군 이름 옆 그림 — 특보(테두리 있음)와 지금 오는 눈(테두리 없음, 06f snowFall) ──
+   특보는 오른쪽 → 왼쪽 → 아래 → 위, 눈 구름은 왼쪽부터 빈자리에 놓는다. 이름 · 기온 · 순위 원 · 산사태 그림 · 조위 상자 · 적설 딱지 · 지도 위 판을 비킨다.
+   강수 값 글자(drawLabels · drawStations)는 놓인 그림(ALERTBOX)을 비켜 단다.
+   경남 열여덟 시군이 모두 같은 특보면 시군마다 달지 않고 지도 위쪽 빈자리에 크게 하나(시군을 골랐으면 그 시군에) */
+let MARK_NEW = new Set(), MARK_T = 0;                          // 새로 든 특보 '시군|이름|등급'(alertPing) — 다음에 한 번 튀어나온다
+const wxAt = (x, y, s) => ` x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${s.toFixed(1)}" height="${s.toFixed(1)}"`;
+const boxHit = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+/* 비켜야 할 자리 — 지도 좌표(판은 지도 덩어리의 CSS 이동 MT 를 거꾸로). veil = 뒤가 안 보이는 판 — 이름이 그 밑이면 그 시군 그림도 안 단다(이웃 시군 것으로 읽힌다) */
+function markBoxes() {
+  const B = NAMEBOX.concat(SNBOX, tempBoxes()), f = FSN, m = MT, gn = FEAT.filter(t => t.properties.kind !== "nb");
+  const at = sig => { const p = gn.find(t => t.properties.sigun === sig)?.properties; return p && [V.toX(p.lx), V.toY(p.ly), sig.length * f * 0.52]; };
+  if (!CAM) for (const s of RANK_S) { const p = at(s); if (p) B.push({ x0: p[0] - p[2] - f * 0.92 - 4, x1: p[0] - p[2], y0: p[1] - f * 0.46, y1: p[1] + f * 0.46 }); }
+  if (OV.has("slide") && SAF && !SAF.fail) {
+    for (const s in safSlideOf(SAF.fcst)) { const p = at(s); if (p) B.push({ x0: p[0] - p[2] - 6, x1: p[0] + p[2] + 6, y0: p[1] - f * 0.8, y1: p[1] + f * 0.8 }); }
+    for (const s in safSlideOf(SAF.pred)) { const p = at(s); if (p) B.push({ x0: p[0] + p[2], x1: p[0] + p[2] + f + 9, y0: p[1] - f * 0.5, y1: p[1] + f * 0.5 }); }
+  }
+  if (OV.has("tide")) for (const s of TID?.rows || []) if (s.x != null) B.push(tdBox(s));
+  const st = $("stage").getBoundingClientRect(), box = (l, t, r, b, veil) => B.push({ x0: (l - m.tx) / m.sc, x1: (r - m.tx) / m.sc, y0: (t - m.ty) / m.sc, y1: (b - m.ty) / m.sc, veil });
+  for (const el of [...["legend", "play", "snowlist", "hud", "tools", ...(CAM ? [] : ["sw"])].map($), ...$("layers").children]) {
+    if (!el || el.hidden || !el.offsetWidth) continue;
+    const r = el.getBoundingClientRect();
+    box(r.left - st.left - 4, r.top - st.top - 4, r.right - st.left + 4, r.bottom - st.top + 4, !/^(legend|play|hud|tools)$/.test(el.id));
+  }
+  if (tlOn) box(V.W - tlWidth(), 0, V.W, V.H, true);
+  return B;
+}
+/* 전역 특보 자리 — 지도 위쪽 합천과 창녕 사이 빈 곳이 첫째. 판 · 경남 땅과 겹치면 가장 가까운 빈 곳 */
+function wholeSpot(w, h, B, vis) {
+  const px = V.toX(1283), py = V.toY(1066) - h / 2, g = META.grids.hr, gn = new Set(GEO.sigun.filter(s => s.kind === "gn").map(s => s.id));
+  const land = (x, y) => { const c = Math.round(V.fromX(x)) - g.i0, r = Math.round(V.fromY(y)) - g.j0; return c >= 0 && r >= 0 && c < g.w && r < g.h && gn.has(MSIG[r * g.w + c]); };
+  const cost = (x, y, lim) => {
+    const b = { x0: x, x1: x + w, y0: y, y1: y + h };
+    let v = Math.hypot(x - px, y - py) * 0.6;
+    for (const q of B) { if (v >= lim) return v; v += boxHit(b, q); }
+    for (let i = 0; i <= 6; i++) for (let j = 0; j <= 3; j++) if (land(x + w * i / 6, y + h * j / 3)) v += 60;
+    return v;
+  };
+  let best = { v: 1e9 };
+  const put = (x, y) => { if (x < vis.x0 || y < vis.y0 || x + w > vis.x1 || y + h > vis.y1) return; const v = cost(x, y, best.v); if (v < best.v) best = { v, x, y }; };
+  put(px, py);
+  if (best.v > 0) for (let y = vis.y0; y + h <= vis.y1; y += 20) for (let x = vis.x0; x + w <= vis.x1; x += 20) put(x, y);
+  return best.v < 1e9 ? best : null;
+}
+function drawMarks() {
+  const g = $("wbadge");
+  if (!g || ZA) return false;
+  const out = [], f = FSN, m = MT, hide = selOn() && viewOut() === "hide";
+  ALERTBOX = [];
+  if (V?.s && FEAT) {
+    const B = markBoxes(), vis = { x0: (4 - m.tx) / m.sc, x1: (V.W - 4 - m.tx) / m.sc, y0: (4 - m.ty) / m.sc, y1: (V.H - 4 - m.ty) / m.sc };
+    const gn = FEAT.filter(t => t.properties.kind !== "nb").map(({ properties: p }) => ({ s: p.sigun, x: V.toX(p.lx), y: V.toY(p.ly), hw: p.sigun.length * f * 0.52, al: sigAlerts(p.sigun) }));
+    const xa = Math.min(...gn.map(n => n.x)), xb = Math.max(...gn.map(n => n.x)), late = n => ((n.x - xa) / Math.max(1, xb - xa) * 0.55).toFixed(2) + "s";
+    const fresh = (sig, a) => MARK_NEW.has(`${sig}|${a.name}|${a.lv}`) ? " wxnew" : "";
+    const dim = n => selOn() && !isSel(n.s) ? " dim" : "";
+    // 전역 — 열여덟 시군이 모두(군 전체로) 같은 특보
+    const one = selOn() ? [] : (gn[0]?.al || []).filter(a => gn.every(n => n.al.some(b => b.name === a.name && b.whole)));
+    if (one.length) {
+      const s = f * 2.7, w = s * 1.08 + f * Math.max(4.2, ...one.map(a => a.name.length * 0.87)), h = s * (one.length * 1.1 - 0.1), at = wholeSpot(w, h, B, vis);
+      if (at) {
+        one.forEach((a, i) => {
+          const y = at.y + i * s * 1.1, tx = (at.x + s * 1.08).toFixed(1);
+          out.push(`<g class="wxb${gn.some(n => fresh(n.s, a)) ? " wxnew" : ""}">${WX.badge(a.name, a.lv, wxAt(at.x, y, s))}</g>`
+            + `<text class="wxt" x="${tx}" y="${(y + s * 0.44).toFixed(1)}" style="font-size:${(f * 0.95).toFixed(1)}px;stroke-width:${(f * 0.17).toFixed(1)}px">경남 전역</text>`
+            + `<text class="wxt ${a.lv}" x="${tx}" y="${(y + s * 0.81).toFixed(1)}" style="font-size:${(f * 0.85).toFixed(1)}px;stroke-width:${(f * 0.17).toFixed(1)}px">${a.name}</text>`);
+        });
+        const b = { x0: at.x, x1: at.x + w, y0: at.y, y1: at.y + h };
+        B.push(b); ALERTBOX.push(b);
+        for (const n of gn) n.al = n.al.filter(a => !one.some(o => o.name === a.name));
+      }
+    }
+    const spot = (n, w, h, pref) => {
+      const c = { r: [n.x + n.hw + f * 0.12, n.y - h / 2], l: [n.x - n.hw - f * 0.12 - w, n.y - h / 2], b: [n.x - w / 2, n.y + f * 1.4], t: [n.x - w / 2, n.y - f * 0.62 - h] };
+      let best = null;
+      pref.forEach((k, i) => {
+        const [x, y] = c[k], b = { x0: x, x1: x + w, y0: y, y1: y + h };
+        const v = B.reduce((sum, q) => sum + boxHit(b, q), i * 26) + (b.x0 < vis.x0 || b.y0 < vis.y0 || b.x1 > vis.x1 || b.y1 > vis.y1 ? 900 : 0);
+        if (!best || v < best.v) best = { v, b };
+      });
+      B.push(best.b); ALERTBOX.push(best.b);
+      return best.b;
+    };
+    const under = n => B.some(q => q.veil && n.x > q.x0 && n.x < q.x1 && n.y > q.y0 && n.y < q.y1);
+    const seen = gn.filter(n => n.x > vis.x0 && n.x < vis.x1 && n.y > vis.y0 && n.y < vis.y1 && !(hide && !isSel(n.s)) && !under(n));   // 이름이 보이는 시군만
+    for (const n of seen) {
+      // 같은 종류(호우경보 남부 · 호우주의보 북부)는 센 것 하나만
+      const list = n.al.filter((a, i) => n.al.findIndex(b => WX.kind(b.name) === WX.kind(a.name)) === i);
+      if (!list.length) continue;
+      const s = f * 1.72, g1 = s * 0.97, b = spot(n, g1 * (list.length - 1) + s, s, ["r", "l", "b", "t"]);
+      out.push(`<g class="wxm${dim(n)}">` + list.map((a, i) => `<g class="wxb${fresh(n.s, a)}" style="--d:${late(n)}">${WX.badge(a.name, a.lv, wxAt(b.x0 + i * g1, b.y0, s))}</g>`).join("") + "</g>");
+    }
+    for (const n of seen) {
+      const k = snowFall(n.s);
+      if (!k) continue;
+      const s = f * 1.8, b = spot(n, s, s, ["l", "t", "b", "r"]);
+      out.push(`<g class="wxm${dim(n)}">${WX.badge(k === "snow" ? "지금눈" : "지금눈비", "", wxAt(b.x0, b.y0, s))}</g>`);
+    }
+    // 바다 특보 — 왼쪽 특보 줄도 바다 위젯도 없을 때만 바다 위에(거제 동남쪽 트인 바다). 어느 바다인지 둘째 줄에
+    if (OV.has("alerts") && ALERTS?.sea?.length && !alShown() && !swOn() && !CAM) {
+      const [cx, cy] = LCCF(128.98, 34.84), s = f * 1.5, x = V.toX(cx) - f * 2.6;   // ⚠️ 거제 남쪽(34.55°N)은 1920×1080 에서 재생 막대와 겹쳤다
+      let y = V.toY(cy) - s / 2;
+      for (const a of ALERTS.sea) {
+        const r = (a.regions || []).map(seaShort), t = (cls, dy, k, str) => `<text class="wxt ${cls}" x="${(x + s * 1.1).toFixed(1)}" y="${(y + s * dy).toFixed(1)}" style="font-size:${(f * k).toFixed(1)}px;stroke-width:${(f * k * 0.2).toFixed(1)}px">${str}</text>`;
+        out.push(`<g class="wxb">${WX.badge(a.name, a.lv, wxAt(x, y, s))}</g>` + t(a.lv, 0.44, 0.56, a.name)
+          + (r.length ? t("s", 0.86, 0.42, r.slice(0, 3).join(" · ") + (r.length > 3 ? ` 외 ${r.length - 3}` : "")) : ""));
+        ALERTBOX.push({ x0: x, x1: x + f * 6, y0: y, y1: y + s });
+        y += s * 1.15;
+      }
+    }
+  }
+  const lk = $("lg-wx"), keys = lk && markKeys();
+  if (lk && lk.wxWas !== keys) { lk.innerHTML = lk.wxWas = keys; fitAlCol(); }
+  // 같은 그림이면 다시 쓰지 않는다(움직이던 것이 끊긴다). 막 튀어나오는 중인 것(wxnew)은 다음 그리기에서 떼지 않고 둔다
+  const html = out.join(""), plain = html.replaceAll(" wxnew", "").replace(/wxc\d+/g, "wxc");
+  MARK_NEW.clear();
+  if (g.wxWas === plain && plain === html.replace(/wxc\d+/g, "wxc")) return false;
+  g.innerHTML = html; g.wxWas = plain;
+  return true;
+}
+/* 판 · 순위 · 조위 · 기온이 바뀐 뒤 — 자리를 다시 보고, 달라졌으면 값 글자도 비켜 단다 */
+function marksLate() { clearTimeout(MARK_T); MARK_T = setTimeout(() => { if (drawMarks()) drawLabels(); }, 150); }
+WX.pulse("wbadge", "sw-b", "ly-alerts");
 
 const seaShort = r => r.replace(/^남해동부/, "").replace(/시동부앞바다$/, "앞바다").replace(/(먼바다|앞바다)$/, " $1").trim();
 
 /* ── 바다 위젯 — 지도 위 반투명 판(W). 예측 상위 · 지금 오는 비 ─────────────
-   바다는 지도에서 남는 자리다 — 예전에는 바다 특보 글자만 떠 있었다(10-24). 고른 것은 서버 설정 sea_w(화면 모두 같이),
+   바다는 지도에서 남는 자리다 — 예전에는 바다 특보 글자만 떠 있었다(10-24). 탭: 예측 상위 · 지금 오는 비 · 시군 평균 · 특보. 고른 것은 서버 설정 sea_w(화면 모두 같이),
    자리는 이 브라우저에 기억(gn-map-sw — 화면 크기가 달라서). 위젯이 켜져 있으면 지도 위 바다 특보 글자는 그리지 않는다
-   (위젯이 그 바다 자리를 쓴다 — 바다 특보는 왼쪽 특보 줄에). ⚠️ 특보 탭은 판이 너무 커져 뺐다(10-24).
+   (위젯이 그 바다 자리를 쓴다 — 바다 특보는 왼쪽 특보 줄과 특보 탭에). 특보 탭은 10-24 에 판이 너무 커져 뺐다가, 판 크기를 고정하고
+   안에서 줄이는 꼴로 되살렸다(12-26, renderAlertSw).
    예측 상위 · 지금 오는 비는 오른쪽 패널 카드와 같은 자료(CARDS)와 같은 그림(renderFc · renderNow)이다 */
-const SW_MODES = ["fc", "now", "avg", "off"];   // ⚠️ 특보 탭은 뺐다 — 판이 너무 커졌다. 특보는 왼쪽 특보 줄(얇게)에(10-24)
+const SW_MODES = ["fc", "now", "avg", "alert", "off"];
 // 위젯 몸 높이는 줄 수로 정한다 — 예측 상위 · 지금 오는 비 두 탭이 같은 크기(돌려도 판이 들썩이지 않게, 10-24).
 // 예측 상위 열 줄이 기본 — 빈자리가 모자라면 8 · 6 · 5 · 4 줄로(swAuto). 지금 오는 비는 그 높이를 장소 칩으로 채운다
 const SW_ROWS = 10;
-let SW_N = SW_ROWS;
+let SW_N = SW_ROWS, SW_AT = "";                        // SW_AT 지난번 자리 · 크기 — 달라지면 이름 옆 그림이 비킬 곳을 다시 본다
 const swBodyH = n => (n * 30 + 24) * (V?.k || 1);
-/* 돌리기 — 서버 설정 sea_rot 초마다 예측 상위 → 지금 오는 비 → 시군 평균(화면 재생과 따로). 보이는 탭(SW_ROT.m)은 이 화면에서만 바꾼다 */
+/* 돌리기 — 서버 설정 sea_rot 초마다 예측 상위 → 지금 오는 비 → 시군 평균 → 특보(화면 재생과 따로. 특보는 있을 때만, 그때 비 예측이 비었으면 예측 상위는 건너뛴다). 보이는 탭(SW_ROT.m)은 이 화면에서만 바꾼다 */
 const SW_ROT = { m: null, t: null };
 const swRotOn = () => swOn() && +SET.sea_rot > 0;
-const swView = () => (swRotOn() && SW_ROT.m) || swMode();
+const swHasAl = () => !!(OV.has("alerts") && ALERTS && !ALERTS.err && (ALERTS.land.length || ALERTS.sea.length || ALERTS.pending.length));
+const swDry = () => !CASE && !!CARDS && !CARDS.err && !((CARDS.fc?.rows?.[0]?.sum || 0) > 0);      // 앞으로 6시간 비 예측이 없다
+/* 보이는 탭 — 예측 상위가 빈 판인데 특보가 있으면 특보를 대신 보인다(이 창에서 [예측]을 직접 눌렀으면 그대로 예측) */
+let SW_PICK = false, SW_SHOWN = "";
+const swView = () => {
+  const m = (swRotOn() && SW_ROT.m) || swMode();
+  return m === "fc" && !SW_PICK && swHasAl() && swDry() ? "alert" : m;
+};
+/* 특보가 바뀐 뒤 — 특보 탭을 보고 있거나, 특보 때문에 보일 탭이 달라졌으면 위젯을 다시 */
+const swAlertsNew = () => { if (swOn() && (SW_SHOWN === "alert" || swView() !== SW_SHOWN)) renderSw(); };
 function swProg() {                      // 머리 밑 가는 줄 — 다음 탭까지 남은 시간
   const pr = $("sw").querySelector(".sw-prog");
   pr.hidden = !swRotOn();
@@ -647,8 +769,10 @@ function swRotate(reset) {
   clearInterval(SW_ROT.t); SW_ROT.t = null;
   if (!swRotOn()) { SW_ROT.m = null; swProg(); return; }
   if (reset || !SW_ROT.m) SW_ROT.m = swMode();
-  const ms = SW_MODES.filter(m => m !== "off");        // 예측 상위 → 지금 오는 비 → 시군 평균 → …
-  SW_ROT.t = setInterval(() => { SW_ROT.m = ms[(ms.indexOf(SW_ROT.m) + 1) % ms.length]; renderSw(); swProg(); }, SET.sea_rot * 1000);
+  SW_ROT.t = setInterval(() => {
+    const ms = SW_MODES.filter(m => m !== "off" && (m !== "alert" || swHasAl()) && (m !== "fc" || SW_PICK || !(swHasAl() && swDry())));
+    SW_ROT.m = ms[(ms.indexOf(SW_ROT.m) + 1) % ms.length]; renderSw(); swProg();
+  }, SET.sea_rot * 1000);
   swProg();
 }
 function setSwOpt(k, v) {
@@ -688,7 +812,30 @@ function renderNowSw(n) {
       + sec("15분 강수량 ×4 · 시간당 환산", l15, Math.floor(rows / 2), 4, "지난 15분 비 없음");
   rowEvents(body);
 }
-const swMode = () => (SW_MODES.includes(SET.sea_w) ? SET.sea_w : "fc");   // 예전 값 alert(특보)는 예측 상위로
+/* 특보 탭 — [그림 한파] 산청 · 하동 …. 등급은 그림 테두리라 이름 뒤 '주의보'는 자리가 넉넉할 때만 붙인다.
+   판 크기는 다른 탭과 같게 두고 안에서 줄인다: 아홉 단계(이름 다 쓰기 · 글자 px · 줄 사이 px · 한 문단으로 잇기 1, 줄 높이까지 좁히기 2) 중 다 들어가는 첫 단계, 그래도 넘치면 뒤를 '외 N건' */
+const SW_AL = [[1, 17, 9, 0], [1, 15, 7, 0], [0, 15, 6, 0], [0, 14, 4, 0], [0, 13, 2, 0], [0, 13, 0, 1], [0, 12, 0, 1], [0, 11, 0, 1], [0, 11, 0, 2]];
+function renderAlertSw() {
+  const body = $("sw-b"), lg = $("sw-lg"), none = t => { body.innerHTML = `<div class="sw-none">${t}</div>`; };
+  $("sw-bt").textContent = ALERTS?.base ? String(ALERTS.base).slice(11, 16) : "—";
+  if (!OV.has("alerts")) return none("기상특보 층이 꺼져 있다 — 레이어에서 켠다(A)");
+  if (!ALERTS) return none("읽는 중…");
+  if (ALERTS.err) return none(`불러오지 못했다 — ${ALERTS.err}`);
+  const rows = alRows(), on = rows.filter(r => r.k === "on").length;
+  lg.innerHTML = `<span class="cap">${ALERTS.calc ? "산출 특보" : "발효"} ${on}종${rows.length > on ? ` · 예비 ${rows.length - on}` : ""}</span>`
+    + ["watch", "warn", "severe"].filter(l => l !== "severe" || rows.some(r => r.lv === l)).map(l => `<span class="ky">${WX.ring(l)}${l === "severe" ? "중대" : LVNAME[l]}</span>`).join("");
+  if (!rows.length) return none(ALERTS.calc ? "호우 기준을 넘은 시군 없음" : "발효 중인 특보 없음");
+  const one = (r, full) => `<div class="r"><span class="c">${WX.badge(r.name, r.lv)}${r.k === "pre" ? "예비 " : ""}${full || r.k === "later" ? r.name : r.name.replace(/(중대경보|주의보|경보)$/, "")}</span>`
+    + `<p>${r.where}${r.when ? ` <small>${r.when}</small>` : ""}</p></div> `;
+  const put = ([full, f, g, flow], n = rows.length) => {
+    body.innerHTML = `<div class="swa${["", " flow", " flow tt"][flow]}" style="--f:${f}px;--g:${g}px">` + rows.slice(0, n).map(r => one(r, full)).join("")
+      + (n < rows.length ? `<span class="more">외 ${rows.length - n}건 — 왼쪽 특보 줄에</span>` : "") + "</div>";
+    return body.firstChild.offsetHeight <= body.clientHeight + 1;
+  };
+  if (SW_AL.some(s => put(s))) return;
+  for (let n = rows.length - 1; n > 0 && !put(SW_AL.at(-1), n); n--);
+}
+const swMode = () => (SW_MODES.includes(SET.sea_w) ? SET.sea_w : "fc");
 const swOn = () => swMode() !== "off";
 // 사람이 옮긴 자리 { x: 왼쪽/판 너비, t: 위 끝/판 높이 | b: 아래 끝에서/판 높이, tall } — 가까운 끝에 붙인다(줄 수가 바뀌어도 그 끝에 붙어 있게).
 // 없으면 스스로 빈자리를 찾는다(swAuto)
@@ -704,14 +851,15 @@ function renderSw() {
   const box = $("sw");
   box.hidden = !swOn() || !V;
   if (swRotOn() !== !!SW_ROT.t) swRotate();
-  if (box.hidden) return;
-  const m = swView(), n = SWPOS ? SW_ROWS : SW_N;
+  if (box.hidden) { if (SW_AT) { SW_AT = ""; marksLate(); } return; }
+  const m = SW_SHOWN = swView(), n = SWPOS ? SW_ROWS : SW_N;
   for (const b of box.querySelectorAll(".sw-tabs button")) b.classList.toggle("on", b.dataset.m === m);
   box.querySelector(".sw-rot").classList.toggle("on", swRotOn());
   const body = $("sw-b"), bt = $("sw-bt"), tall0 = box.classList.contains("tall");
   body.style.height = swBodyH(n) + "px";                // 두 탭이 같은 크기
   $("sw-lg").innerHTML = "";
-  if (m === "avg") renderAvgSw(n);                      // 지도 자료라 오른쪽 패널이 꺼져 있어도 나온다
+  if (m === "alert") renderAlertSw();
+  else if (m === "avg") renderAvgSw(n);                 // 지도 자료라 오른쪽 패널이 꺼져 있어도 나온다
   else if (!tlOn || SET.panel === "timeline" || !CARDS) {
     bt.textContent = "—";
     body.innerHTML = `<div class="sw-none">${tlOn && SET.panel !== "timeline" ? "읽는 중…" : "오른쪽 패널을 카드로 켜면 나온다(L · 설정 › 오른쪽 패널)"}</div>`;
@@ -719,6 +867,7 @@ function renderSw() {
   else if (m === "fc" && CASE) { bt.textContent = "—"; body.innerHTML = `<div class="sw-none">사례에는 초단기 예측이 없다 — 오른쪽 '호우 기준'을 본다</div>`; }
   else if (m === "fc") renderFc(SW_T, n, swFcRows());
   else renderNowSw(n);
+  $("sw-lg").dataset.bt = bt.textContent;                 // 길쭉한 판은 시각을 범례 줄에(CSS)
   placeSw();
   // 자리를 찾다가 꼴(넓게 ↔ 길쭉하게)이 바뀌었으면 그 꼴로 다시 — 칩 칸 수 · 타일 지도가 꼴을 따른다
   if (box.classList.contains("tall") !== tall0 && !renderSw.again) {
@@ -862,21 +1011,24 @@ function placeSw() {
   const w = box.offsetWidth, h = box.offsetHeight, xr = (tlOn ? V.W - tlWidth() : V.W) - 8;   // 오른쪽 패널 밑으로 들어가지 않게
   box.style.left = Math.max(8, Math.min(xr - w, x)).toFixed(0) + "px";
   box.style.top = Math.max(8, Math.min(V.H - h - 8, y)).toFixed(0) + "px";
+  const at = [box.style.left, box.style.top, w, h].join();
+  if (at !== SW_AT) { SW_AT = at; marksLate(); }
 }
 {
   const box = $("sw"), hd = box.querySelector(".sw-h");
   box.querySelector(".sw-tabs").onclick = ev => {
     const b = ev.target.closest("[data-m]");
     if (!b) return;
+    SW_PICK = b.dataset.m === "fc";                       // 예측을 직접 눌렀으면 비 예측이 없어도 예측을 보인다
     if (b.dataset.m !== swMode()) setSw(b.dataset.m);
-    else if (swRotOn()) { swRotate(true); renderSw(); }  // 같은 탭이어도 돌리는 중이면 그 탭부터 다시
+    else { if (swRotOn()) swRotate(true); renderSw(); }  // 같은 탭이어도 돌리는 중이면 그 탭부터 다시
   };
   box.querySelector(".sw-rot").onclick = () => setSwOpt("sea_rot", swRotOn() ? 0 : 20);
   // 오른쪽 클릭 — 돌리기 간격 · 예측 상위 시군당 곳 수
   box.addEventListener("contextmenu", ev => {
     ev.preventDefault(); ev.stopPropagation();
     const pop = $("sw-ctx"), rot = +SET.sea_rot || 0, per = +SET.sea_per === 2 ? 2 : 1;
-    pop.innerHTML = `<div class="g">돌리기 — 예측 상위 → 지금 오는 비 → 시군 평균</div>`
+    pop.innerHTML = `<div class="g">돌리기 — 예측 상위 → 지금 오는 비 → 시군 평균 → 특보(있을 때)</div>`
       + [[0, "끔 — 고른 탭 그대로"], [10, "10초"], [15, "15초"], [20, "20초"], [30, "30초"], [60, "1분"]].map(([v, l]) => `<button data-rot="${v}" class="${rot === v ? "on" : ""}">${l}</button>`).join("")
       + `<div class="sep"></div><div class="g">예측 상위</div>`
       + [[1, "시군당 1곳"], [2, "시군당 2곳 — 읍면동 둘"]].map(([v, l]) => `<button data-per="${v}" class="${per === v ? "on" : ""}">${l}</button>`).join("");
@@ -924,6 +1076,36 @@ function placeSw() {
 
 const alLand = () => (ALERTS?.land || []).filter(g => !selOn() || (g.regs || []).some(r => isSel(r[0])));
 const alSea = () => (selOn() ? [] : ALERTS?.sea || []);      // 바다 특보는 시군에 붙지 않는다
+/* 특보 한 벌 — 발효 중(센 것부터) → 예비 → 발효 예정. 왼쪽 특보 줄과 바다 위젯이 같이 쓴다.
+   { k: on · pre · later, lv, name, tg: 바다 · 예정, where: 어디(HTML, 관제순 · 세부구역은 윗첨자), when: 발효 예상, sigs: 시군들 }.
+   예비 · 예정은 이름과 발효 시각이 같은 것끼리 한 줄 — ⚠️ 구역마다 한 줄이면 한파주의보 예정이 열 줄 넘게 늘어섰다(10-27) */
+function alRows() {
+  const cut = (list, n) => list.slice(0, n).join(" · ") + (list.length > n ? ` 외 ${list.length - n}` : "");
+  const row = (k, lv, name, tg, land, sea, when = "") => ({ k, lv, name, tg, when, where: [regsHtml(land), cut([...new Set(sea)], 4)].filter(Boolean).join(" · "),
+    sigs: ORDER_GN().filter(s => land.some(r => r[0] === s)).join(",") });
+  const out = [...alLand().map(g => row("on", g.lv, g.name, "", g.regs || [], [])), ...alSea().map(g => row("on", g.lv, g.name, "바다", [], (g.regions || []).map(seaShort)))]
+    .sort((a, b) => LVRANK[b.lv] - LVRANK[a.lv]);
+  const by = (kind, f) => {
+    const m = {};
+    for (const p of ALERTS.pending.filter(x => x.kind === kind)) placeOf(p, m[`${p.name}|${p[f] || ""}`] ||= { land: [], sea: [] });
+    return Object.entries(m).map(([k, a]) => [...k.split("|"), a]);
+  };
+  // 예비특보(태풍 · 호우 …) — 머리 밑 체크(서버 설정 al_pre, 화면 모두 같이)로 숨길 수 있다
+  if (SET.al_pre !== false) for (const [name, when, a] of by("pre", "when")) out.push(row("pre", "pre", name, "", a.land, a.sea, when));
+  const today = String(NOWD().getDate()).padStart(2, "0");
+  for (const [name, ef, a] of by("later", "tmef")) {
+    const hm = `${ef.slice(8, 10)}:${ef.slice(10, 12)}`;
+    out.push(row("later", "pre", name, "예정", a.land, a.sea, ef.length >= 12 ? `${ef.slice(6, 8) === today ? "" : `${+ef.slice(6, 8)}일 `}${hm} 발효` : ""));
+  }
+  return out;
+}
+/* 지도 범례 색 띠 옆(밑으로 늘이면 낮은 화면에서 왼쪽 특보 줄과 겹친다) — 지도에 있는 것만 한 줄씩: 테두리(등급) · 구름(지금 눈). 종류 그림은 왼쪽 특보 줄과 위젯이 이름과 함께 보여 준다 */
+function markKeys() {
+  const al = OV.has("alerts") && ALERTS && !ALERTS.err ? new Set(ALERTS.land.map(g => g.lv)) : new Set(), sn = new Set(FEAT ? ORDER_GN().map(s => snowFall(s)) : []);
+  const row = (tip, svg, t) => `<div title="${tip}">${svg}${t}</div>`;
+  return (al.size ? ["watch", "warn", ...(al.has("severe") ? ["severe"] : [])].map(l => row("이름 옆 그림의 테두리와 시군 둘레 선 = 특보 등급. 그림 = 특보 종류", WX.ring(l), LVNAME[l])).join("") : "")
+    + (sn.has("snow") || sn.has("mix") ? [["지금눈", "눈"], ["지금눈비", "비/눈"]].map(([k, t]) => row("테두리 없는 구름 = 지금 내리는 눈 · 비/눈(동네예보 실황). 색은 비와 같은 강수량 색", WX.badge(k), t)).join("") : "");
+}
 function renderAlertLegend() {
   const box = $("ly-alerts");
   if (!OV.has("alerts")) { box.hidden = true; return; }
@@ -931,36 +1113,11 @@ function renderAlertLegend() {
   if (box.hidden) { renderLyIcons(); return; }
   if (!ALERTS) { box.innerHTML = `<div class="hd2"><b>기상특보</b><span>읽는 중…</span></div>`; return; }
   if (ALERTS.err) { box.innerHTML = `<div class="hd2"><b>기상특보</b></div><div class="al-none">불러오지 못했다 — ${ALERTS.err}</div>`; return; }
-  // 얇은 세로 줄 — 한 특보가 두 줄: 이름(색) / 어디(작게). 너무 길면 '외 N'
-  const cut = (list, n) => list.slice(0, n).join(" · ") + (list.length > n ? ` 외 ${list.length - n}` : "");
-  const row = (tg, lv, name, where, ds = "") => selOn() && !ds.split(",").some(isSel) ? "" : `<div class="al${lv === "pre" ? " pre" : ""}"${ds ? ` data-s="${ds}"` : ""}>`
-    + `<b style="color:var(--lv-${lv})">${name}${tg ? `<span class="tg">${tg}</span>` : ""}</b>${where ? `<span class="where">${where}</span>` : ""}</div>`;
-  const rows = [];
-  // 같은 종류끼리 한 줄 — 어디는 관제순, 세부구역은 윗첨자(하동<sup>북부</sup>)
-  const sigsOf = regs => ORDER_GN().filter(s => regs.some(r => r[0] === s)).join(",");
-  const placeTxt = a => [regsHtml(a.land), cut([...new Set(a.sea)], 4)].filter(Boolean).join(" · ");
-  for (const g of alLand())
-    rows.push(row("", g.lv, g.name, regsHtml(g.regs || []), sigsOf(g.regs || [])));
-  for (const g of alSea())
-    rows.push(row("바다", g.lv, g.name, cut((g.regions || []).map(seaShort), 4)));
-  // 예비특보(태풍 · 호우 …) — 이름 · 발효 예상(날짜 · 시간대)이 같은 것끼리. 바다 구역은 줄인 이름
-  // 예비특보 — 머리 밑 체크(서버 설정 al_pre, 화면 모두 같이)로 숨길 수 있다. 숨겨도 몇 종인지는 체크 옆에
-  const preBy = {}, preOn = SET.al_pre !== false;
-  for (const p of ALERTS.pending.filter(x => x.kind === "pre")) placeOf(p, preBy[`${p.name}|${p.when}`] ||= { land: [], sea: [] });
-  const nPre = Object.keys(preBy).length;
-  for (const [k, a] of preOn ? Object.entries(preBy) : []) {
-    const [name, when] = k.split("|");
-    rows.push(row("", "pre", `${name} 예비특보`, `<i>${when}</i><br>${placeTxt(a)}`, sigsOf(a.land)));
-  }
-  // 발효 예정 — 이름 · 발효 시각이 같은 것끼리. ⚠️ 예전에는 구역마다 한 줄이라 한파주의보 예정이 열 줄 넘게 늘어섰다(10-27)
-  const laterBy = {};
-  for (const p of ALERTS.pending.filter(x => x.kind === "later")) placeOf(p, laterBy[`${p.name}|${p.tmef || ""}`] ||= { land: [], sea: [] });
-  const today = String(NOWD().getDate()).padStart(2, "0");
-  for (const [k, a] of Object.entries(laterBy)) {
-    const [name, ef] = k.split("|"), hm = `${ef.slice(8, 10)}:${ef.slice(10, 12)}`;
-    const at = ef.length >= 12 ? (ef.slice(6, 8) === today ? hm : `${+ef.slice(6, 8)}일 ${hm}`) : "";
-    rows.push(row("예정", "pre", name, `${at ? `<i>${at} 발효</i><br>` : ""}${placeTxt(a)}`, sigsOf(a.land)));
-  }
+  // 얇은 세로 줄 — 한 특보가 두 줄: 그림 · 이름(등급 색) / 어디(작게)
+  const preOn = SET.al_pre !== false, nPre = new Set(ALERTS.pending.filter(x => x.kind === "pre").map(p => `${p.name}|${p.when}`)).size;
+  const rows = alRows().filter(r => !selOn() || r.sigs.split(",").some(isSel)).map(r => `<div class="al${r.lv === "pre" ? " pre" : ""}"${r.sigs ? ` data-s="${r.sigs}"` : ""}>`
+    + `<b style="color:var(--at-${r.lv})">${WX.badge(r.name, r.lv)}<span>${r.name}${r.k === "pre" ? " 예비특보" : ""}${r.tg ? ` <span class="tg">${r.tg}</span>` : ""}</span></b>`
+    + `<span class="where">${r.when ? `<i>${r.when}</i><br>` : ""}${r.where}</span></div>`);
   const bt = ALERTS.base ? String(ALERTS.base).slice(11, 16) : "—";
   const nKind = alLand().length + alSea().length;
   // 평소엔 아이콘만(지도 북서쪽 함양·거창을 가리지 않게). 아이콘이나 머리를 누르면 닫힌다
@@ -973,9 +1130,9 @@ function renderAlertLegend() {
   box.innerHTML = `<div class="hd2" id="al-hd" title="끌어서 옮기기(이 화면에 기억, 두 번 누르면 제자리) · ✕ 접기 — 지도가 다시 넓어진다"><b>기상특보${ALERTS.calc ? " · 산출" : ""}</b><i class="inf" data-tip="al-now">i</i><i class="fd" title="접기">✕</i></div>`
     + `<div class="hd3"><span>${nKind ? `${nKind}종 · ` : ""}${test ? "테스트 · " : ""}${ALERTS.calc ? "" : "조회 "}${bt}</span>`
     + (ALERTS.calc ? "" : `<label class="alp" title="예비특보(태풍 · 호우 …) 보이기 — 끄면 발효 중 · 발효 예정만(화면 모두 같이)"><input type="checkbox" id="al-pre"${preOn ? " checked" : ""}>예비${nPre ? ` ${nPre}` : ""}</label>`) + `</div>`
-    + (rows.some(Boolean) ? rows.join("") : `<div class="al-none">${ALERTS.calc ? "호우 기준을 넘은 시군 없음" : "발효 중인 특보 없음"}</div>`);
+    + (rows.length ? rows.join("") : `<div class="al-none">${ALERTS.calc ? "호우 기준을 넘은 시군 없음" : "발효 중인 특보 없음"}</div>`);
   $("al-hd").querySelector(".fd").onclick = ev => { ev.stopPropagation(); setAlOpen(false); };
-  if ($("al-pre")) $("al-pre").onchange = ev => { SET.al_pre = ev.target.checked; saveSetting({ al_pre: SET.al_pre }); renderAlertLegend(); };
+  if ($("al-pre")) $("al-pre").onchange = ev => { SET.al_pre = ev.target.checked; saveSetting({ al_pre: SET.al_pre }); renderAlertLegend(); swAlertsNew(); };
   for (const r of box.querySelectorAll(".al[data-s]")) {
     const first = r.dataset.s.split(",")[0];
     r.onmouseenter = () => highlight(first);

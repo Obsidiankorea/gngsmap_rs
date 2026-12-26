@@ -62,25 +62,15 @@ const colIx = (v, st) => { let k = -1; for (let i = 0; i < st.length; i++) if (v
 const colOf = (v, st) => { const k = colIx(v, st); return k < 0 ? null : COLS[k]; };
 // 막대 위 글자 — 단색의 밝은 칸(6 · 7단계)에는 짙은 글자
 const inkOn = (v, st) => S.pal === "mono" && colIx(v, st) >= 5 ? "#0b1a28" : "";
-/* 특보 — PC 지도와 같은 단계 색(주의보 노랑 · 경보 빨강 · 중대경보 보라). 비 색(파랑 · 초록)과 헷갈리지 않는다 */
-const LVC = { watch: "#E8B23A", warn: "#F2543D", severe: "#A265E8" }, LVR = { severe: 3, warn: 2, watch: 1 }, LVN = { watch: "주의보", warn: "경보", severe: "중대" };
-// 시군 → [{ name, lv }](높은 단계 먼저). 바다 특보 · 지난 때는 빼고, 세부구역(○○북부)만 걸려도 그 시군 전체로 긋는다
-function alertSig() {
-  const m = new Map(), a = D.alerts;
-  if (P.past || !a || a.err) return m;
-  const sigOf = reg => { if (/바다|해상/.test(reg)) return null; for (const s of SIGB.keys()) if (reg.startsWith(s)) return s; return null; };
-  for (const g of a.groups || []) {
-    if (g.sea || !LVC[g.lv]) continue;
-    const ns = [...(g.siguns || []), ...(g.regions || [])].map(sigOf);      // "창원" · "창원시" · "하동군북부" 모두 시군 이름으로
-    for (const n of new Set(ns)) if (n && SIGB.has(n)) { const l = m.get(n) || []; if (!l.some(it => it.name === g.name)) l.push({ name: g.name, lv: g.lv }); m.set(n, l); }
-  }
-  for (const l of m.values()) l.sort((p, q) => LVR[q.lv] - LVR[p.lv]);
-  return m;
-}
+/* 특보 — PC 지도와 같은 뜻: **선 · 테두리 색 = 등급**(주의보 노랑 점선 · 경보 빨강 · 중대경보 보라 · 발효 전 회색 점선), **그림 = 종류**(js/04b-wxart.js, 색 · 움직임은 css/wx.css).
+   ⚠️ 예전에는 색이 종류(태풍 · 호우 노랑, 강풍 초록 …)라 태풍 때 지도가 노란 띠로 덮여 이름을 못 읽었고, PC 와 뜻도 달랐다 */
+const LVC = { watch: "#FFD22E", warn: "#FF3B30", severe: "#C05CFF", pre: "#8FA0C4" }, LVR = { severe: 3, warn: 2, watch: 1, pre: 0 }, LVN = { watch: "주의보", warn: "경보", severe: "중대경보", pre: "발효 전" };
+// 시군 → [{ t 종류, lv, part 일부 구역만 }](센 것 먼저). 바다 특보 · 지난 때는 뺀다
+const alertSig = () => alPaint(alModel(), "*");
 
 /* ── 자료 ── */
 // ?sig=창원 — 그 시군을 펼친 채로 연다(링크로 보내기)
-const D = { day: {}, ti: 0, mapk: null, selc: null, eacc: null, enow: null, swp: 0, rain: null, rainErr: "", fc: null, grid: null, gridErr: "", now: {}, trend: {}, alerts: null, open: new URLSearchParams(location.search).get("sig"), stn: null, tm: null };
+const D = { day: {}, ti: 0, mapk: null, selc: null, eacc: null, enow: null, swp: 0, rain: null, rainErr: "", fc: null, grid: null, gridErr: "", now: {}, trend: {}, alerts: null, snow: null, open: new URLSearchParams(location.search).get("sig"), stn: null, tm: null };
 
 async function loadRain() {
   const H = span(), q = P.past ? `hours=${H}&end=${ymdh(P.to)}` : `hours=${H}`;
@@ -156,6 +146,9 @@ async function loadTrend(kind, tm) {
   paintPart("now");
 }
 async function loadAlerts() { try { const j = await getJson("/api/alerts"); D.alerts = { ...(j.data || {}), base: j.base_time || "" }; } catch (e) { D.alerts = { err: e.message }; } }
+// 지금 눈 — PC 지도와 같은 /api/snow 의 시군별 강수형태(동네예보 실황). 눈이 비/눈보다 앞선다(js/06f-snow.js snowFall 과 같은 규칙). 예보 칸 · 지난 때 지도에는 없다
+async function loadSnow() { try { D.snow = await getJson("/api/snow"); } catch { D.snow = null; } }
+const snowOf = s => { const v = !P.past && !D.mapk && D.snow?.pty?.[s]; return !v ? "" : v.snow?.length ? "지금눈" : v.mix?.length ? "지금눈비" : ""; };
 // 오늘 더 올 비 · 내일 올 비 — PC 대시보드 위 카드와 같은 /api/grid/emdday(단기 5km, 읍면동마다 그날 합 + 매시 값)
 async function loadDay(k) { try { D.day[k] = await getJson(`/api/grid/emdday?layer=${k}`); } catch (e) { D.day[k] = { err: e.message }; } }
 
@@ -163,7 +156,7 @@ async function loadAll() {
   $("tm").textContent = "불러오는 중…";
   const jobs = [loadRain(), loadGrid()];
   jobs.push(loadNow("h60"), loadNow("m15"));
-  if (!P.past) jobs.push(loadAlerts());
+  if (!P.past) jobs.push(loadAlerts(), loadSnow());
   if (!P.past) jobs.push(loadDay("shrt_today"), loadDay("shrt_tomorrow"));
   await Promise.all(jobs);
   D.tm = new Date();
@@ -188,7 +181,7 @@ let V = null, OFF = null;               // 보기(칸 → 화면) · 칠한 그�
 function mapHtml() {
   // 한 화면 고정 — 층 탭은 없다(아래 순위 칸을 위아래로 민다). 왼쪽 위 = 지금 보는 것(제목 · 때 · 층 이름 — 눌러도 바뀐다),
   // 왼쪽 아래 = 지금 자리 표시(m-pos), 오른쪽 아래 = 읍면동 ⇄ · 작은 세로 범례(거제 옆 바다), 왼쪽 위 = ‹ 전체
-  return `<div class="map" id="map" style="height:${mapH()}px"><canvas id="cv"></canvas><canvas id="cv2" class="ov"></canvas>
+  return `<div class="map" id="map" style="height:${mapH()}px"><canvas id="cv"></canvas><div class="wxl" id="m-wx"></div>
     <button class="fit" data-z="fit" id="m-fit" hidden>‹ 전체</button>
     <div class="bl"><div class="pos" id="m-pos"></div></div>
     <div class="br"><div class="bb"><button class="alt cv" data-cv="1" id="m-cv" hidden></button></div><div class="lg v" id="m-lg"></div><div class="lg v" id="m-alg" hidden></div></div>
@@ -345,35 +338,85 @@ function zoomSig(n) {
   };
   zoomSig.raf = requestAnimationFrame(step);
 }
-/* 경보 이상 특보 테두리 — 지도 위 얇은 캔버스(cv2)에 밝은 마디만 흘려 그린다(지도 전체를 매번 다시 그리지 않게).
-   ANIM = [{ path, w(띠 바깥 굵기), wIn(그 안쪽 띠 굵기 — 지운다) }]. 화면이 숨으면 · 움직임 줄이기면 멈춘다 */
-let ANIM = [], animOn = false;
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
-function drawAnim() {
-  const c = $("cv2"), m = $("map"); if (!c || !m || !V) return;
-  const dpr = devicePixelRatio || 1, W = m.clientWidth, H = m.clientHeight;
-  if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
-  const x = c.getContext("2d");
-  x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H);
-  if (!ANIM.length) return;
-  x.setTransform(dpr * V.s, 0, 0, dpr * V.s, dpr * V.ox, dpr * V.oy);
-  const off = calm.matches ? 0 : (performance.now() / 45) % 16;
-  for (const a of ANIM) {
-    x.save(); x.clip(a.path);
-    x.globalCompositeOperation = "source-over";
-    x.setLineDash([6 / V.s, 10 / V.s]); x.lineDashOffset = -off / V.s;
-    x.strokeStyle = "rgba(255,255,255,.6)"; x.lineWidth = a.w; x.stroke(a.path);
-    if (a.wIn > 0) { x.setLineDash([]); x.globalCompositeOperation = "destination-out"; x.lineWidth = a.wIn; x.stroke(a.path); }
+/* 특보 둘레 — 등급이 같은 이웃 시군을 합쳐 바깥 선만 긋는다. 전체 지도에서는 톱니를 편 길(soft), 확대하면 진짜 경계(raw). 섬은 30㎢(120칸) 넘는 것만 */
+const ZONES = new Map();                // 시군 묶음 → { raw, soft }(Path2D, 칸 좌표)
+function zoneOf(sigs) {
+  const key = [...sigs].sort().join();
+  if (ZONES.has(key)) return ZONES.get(key);
+  const ar = r => Math.abs(r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+  const all = topojson.merge(TOPO, TOPO.objects.sigun.geometries.filter(g => g.properties.kind === "gn" && sigs.has(g.properties.sigun))).coordinates;
+  const big = all.filter(p => ar(p[0]) >= 120), z = { raw: new Path2D(), soft: new Path2D() };
+  const draw = (path, q) => { q.forEach(([x, y], i) => i ? path.lineTo(x, y) : path.moveTo(x, y)); path.closePath(); };
+  for (const ring of (big.length ? big : all).flat()) {
+    const r = ring.map(([x, y]) => [x - HB.i0 + 0.5, HB.h - 0.5 - (y - HB.j0)]);
+    draw(z.raw, r);
+    let q = [], at = 0;                                 // 두 칸(1km)마다 다시 찍고 다섯 점 평균을 세 번
+    for (let i = 0; i < r.length - 1; i++) {
+      const [ax, ay] = r[i], [bx, by] = r[i + 1], L = Math.hypot(bx - ax, by - ay);
+      if (!L) continue;
+      for (; at <= L; at += 2) q.push([ax + (bx - ax) * at / L, ay + (by - ay) * at / L]);
+      at -= L;
+    }
+    const n = q.length;
+    for (let k = 0; n > 8 && k < 3; k++) q = q.map((_, i) => {
+      let x = 0, y = 0;
+      for (let j = -2; j <= 2; j++) { const c = q[(i + j + n) % n]; x += c[0]; y += c[1]; }
+      return [x / 5, y / 5];
+    });
+    draw(z.soft, q);
+  }
+  ZONES.set(key, z);
+  return z;
+}
+// AL(시군 → 특보들)의 가장 센 등급끼리 합쳐 긋는다 — 선은 그 땅 안쪽에만, 어두운 띠를 깔아 어떤 비 색에서도 보이게. s 는 칸 → 화면 배율
+function strokeZones(x, s, AL, soft, k = 1) {
+  for (const lv of ["pre", "watch", "warn", "severe"]) {
+    const set = new Set([...AL].filter(([n, l]) => l[0].lv === lv && SIGB.has(n)).map(([n]) => n));
+    if (!set.size) continue;
+    const z = zoneOf(set), p = soft ? z.soft : z.raw;
+    const st = (c, w, a, dash = []) => { x.globalAlpha = a; x.strokeStyle = c; x.lineWidth = w * 2 * k / s; x.setLineDash(dash.map(d => d * k / s)); x.stroke(p); };
+    x.save(); x.clip(p, "evenodd"); x.lineJoin = "round";
+    if (lv !== "pre") { st(LVC[lv], 8, .13); st(LVC[lv], 5, .18); }
+    st("#070C14", 3.3, .85);
+    st(LVC[lv], lv === "watch" || lv === "pre" ? 1.9 : 2.5, 1, lv === "watch" ? [7, 4] : lv === "pre" ? [3, 3] : []);
     x.restore();
   }
 }
-function animLoop() {
-  drawAnim();
-  if (!ANIM.length || document.hidden || calm.matches || !$("cv2")) { animOn = false; return; }
-  setTimeout(() => requestAnimationFrame(animLoop), 40);
+/* 이름 옆 그림 — 테두리가 있으면 특보, 없으면 지금 내리는 눈(PC 지도 05 drawMarks 와 같은 뜻). 캔버스 위 얇은 층(host)에 놓는다.
+   names [{ n, x, y, hw 이름 반 폭, al, snow }] · B 피할 상자 · s 그림 크기 · list { at: "l" | "r", rows: [[윗줄, 특보]] } 이름까지 적는 묶음(전역 특보 · 고른 시군의 특보).
+   자리는 오른쪽 · 왼쪽 · 아래 · 위 가운데 덜 겹치는 곳. 그림이 그대로면 자리만 옮긴다 — 끌고 벌리는 동안 다시 만들면 움직임이 끊긴다 */
+function placeWx(host, W, H, names, B, s, list) {
+  const hit = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+  const spot = (n, w, pref) => {
+    const c = { r: [n.x + n.hw + 1, n.y - s / 2], l: [n.x - n.hw - 1 - w, n.y - s / 2], b: [n.x - w / 2, n.y + 6.5], t: [n.x - w / 2, n.y - 6.5 - s] };
+    let best = null;
+    [...pref].forEach((k, i) => {
+      const [x, y] = c[k], b = { x0: x, x1: x + w, y0: y, y1: y + s };
+      const v = B.reduce((m, q) => m + hit(b, q), i * 6) + (x < 1 || y < 1 || x + w > W - 1 || y + s > H - 1 ? 300 : 0);
+      if (!best || v < best.v) best = { v, b };
+    });
+    B.push(best.b);
+    return best.b;
+  };
+  const out = [], late = n => (Math.max(0, Math.min(1, n.x / W)) * 0.55).toFixed(2);
+  for (const n of names) if (n.al.length) out.push([n, spot(n, s * n.al.length, "rlbt"), n.al.map(a => WX.badge(a.t, a.lv)).join("")]);
+  for (const n of names) if (n.snow) out.push([n, spot(n, s, "ltbr"), WX.badge(n.snow)]);
+  const key = JSON.stringify([s, list, out.map(([n]) => [n.n, n.al, n.snow])]);
+  if (host.wxWas !== key) {
+    host.wxWas = key; host.style.setProperty("--s", `${s}px`);
+    host.innerHTML = out.map(([n, , h]) => `<span style="--d:${late(n)}s">${h}</span>`).join("")
+      + (list?.rows.length ? `<div class="wxw ${list.at}">${list.rows.map(([t, a]) => `<div style="--c:${LVC[a.lv]}">${WX.badge(a.t, a.lv)}<b>${t ? `<small>${esc(t)}</small>` : ""}<em>${esc(a.t + LVN[a.lv])}</em></b></div>`).join("")}</div>` : "");
+  }
+  out.forEach(([, b], i) => { host.children[i].style.transform = `translate(${b.x0.toFixed(1)}px,${b.y0.toFixed(1)}px)`; });
 }
-const startAnim = () => { drawAnim(); if (ANIM.length && !animOn && !calm.matches) { animOn = true; requestAnimationFrame(animLoop); } };
-document.addEventListener("visibilitychange", () => { if (!document.hidden) startAnim(); });
+// 열여덟 시군 모두(군 전체로) 든 특보 — 시군마다 그리지 않고 하나로 적는다
+const wholeOf = AL => (AL.get(LABELS[0]?.n) || []).filter(a => a.lv !== "pre" && [...SIGB.keys()].every(s => (AL.get(s) || []).some(b => b.t === a.t && b.lv === a.lv && !b.part)));
+// host 위에 떠 있는 것(머리줄 · 범례 · 자리 표시)의 상자 — 그림이 비켜 앉게
+function floatBoxes(host) {
+  const o = host.getBoundingClientRect();
+  return [...document.querySelectorAll("#m-ttl>*, #chips, .top .ic, #m-fit, #m-cv, #m-lg, #m-alg, #m-pos, .alv .aph, .alv .key")].map(e => e.getBoundingClientRect()).filter(r => r.width)
+    .map(r => ({ x0: r.left - o.left - 2, x1: r.right - o.left + 2, y0: r.top - o.top - 1, y1: r.bottom - o.top + 1 })).filter(b => b.x1 > 0 && b.y1 > 0 && b.x0 < o.width && b.y0 < o.height);
+}
 function drawMap() {
   const cv = $("cv"), m = $("map");
   if (!cv || !HB) return;
@@ -390,38 +433,14 @@ function drawMap() {
   x.setTransform(dpr * V.s, 0, 0, dpr * V.s, dpr * V.ox, dpr * V.oy);
   const o = offscreen();
   if (o) { x.imageSmoothingEnabled = false; x.drawImage(o.c, 0, 0); }
-  const AL = alertSig(), fillAl = S.mode === "al", lineAl = !fillAl && S.al;
-  // 특보만 보기 — 시군을 가장 높은 단계 색으로 칠한다(비 격자 없이)
-  if (fillAl) for (const [n, list] of AL) { const b = SIGB.get(n); if (b) { x.fillStyle = LVC[list[0].lv] + "99"; x.fill(b.path); } }
+  const AL = S.al ? alertSig() : new Map();
   if (PATHS) { x.strokeStyle = "rgba(220,235,250,.55)"; x.lineWidth = 1.1 / V.s; x.stroke(PATHS); }
-  // 비와 같이 볼 때 — 시군 안쪽 테두리 띠만(특보가 여럿이면 안쪽으로 겹친다). 칠한 비는 그대로 보인다.
-  // 특보만 볼 때도 둘째 특보부터는 띠로(칠한 색은 첫째 = 가장 높은 단계)
-  ANIM = [];
-  for (const [n, list] of AL) {
-    const b = SIGB.get(n); if (!b) continue;
-    const ls = fillAl ? list.slice(1) : list, bw = 3.2 / V.s;
-    if (!(lineAl || fillAl)) continue;
-    // 특보만 볼 때 칠한 첫 특보가 경보 이상이면 — 바깥 고리만 움직인다
-    if (fillAl && LVR[list[0].lv] >= 2) ANIM.push({ path: b.path, w: (ls.length + 1) * bw * 2, wIn: ls.length * bw * 2 });
-    if (!ls.length) continue;
-    const bp = b.land || b.path;                     // 섬은 빼고 땅 테두리만(작은 섬마다 띠가 흩어지지 않게)
-    x.save(); x.clip(bp);
-    ls.forEach((it, k) => {
-      const w = (ls.length - k) * bw * 2;                // 바깥 띠가 가장 높은 단계
-      // 색 = 특보 종류, 선 = 단계(주의보 점선 · 경보 실선 · 중대경보 실선 위로 밝은 마디가 흐른다 — 위 캔버스 cv2)
-      x.setLineDash([]); x.strokeStyle = "#0a121bcc"; x.lineWidth = w + 1.6 / V.s; x.stroke(bp);
-      if (it.lv === "watch") x.setLineDash([7 / V.s, 4 / V.s]);
-      x.strokeStyle = alCol(alType(it.name)); x.lineWidth = w; x.stroke(bp); x.setLineDash([]);
-      if (it.lv === "severe") ANIM.push({ path: bp, w, wIn: (ls.length - k - 1) * bw * 2 });
-    });
-    x.restore();
-  }
+  strokeZones(x, V.s, AL, V.s < V.s0 * 1.8);
   const sb = V.sel && SIGB.get(V.sel);              // 누른 시군 — 굵게
   if (sb) { x.strokeStyle = "#000c"; x.lineWidth = 5 / V.s; x.stroke(sb.path); x.strokeStyle = "#fff"; x.lineWidth = 2.2 / V.s; x.stroke(sb.path); }
   // 고른 시군 읍면동 경계(가늘게)
   const ef = emdOf(V.sel);
   if (ef) { x.strokeStyle = "rgba(220,235,250,.4)"; x.lineWidth = 0.8 / V.s; for (const e of ef) x.stroke(e.path); }
-  startAnim();                                      // 경보 이상 테두리(위 캔버스) — 보기가 바뀌면 같이
   x.setTransform(dpr, 0, 0, dpr, 0, 0);
   // 칸 값 — 칸이 22px 넘게 크면
   const g = D.grid;
@@ -437,25 +456,20 @@ function drawMap() {
       x.strokeText(t, px, py); x.fillText(t, px, py);
     }
   }
-  // 시군 이름
+  // 시군 이름. hud = 고른 시군의 특보 묶음 자리(왼쪽 위) — 그 밑에는 글자를 안 쓴다
+  const names = [], nl = (AL.get(V.sel) || []).length, hud = nl ? { x: 56, y: 50 + nl * 13, w: 100, h: nl * 26 } : null;
   x.font = "600 11px sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
   for (const l of LABELS) {
     const px = V.ox + l.x * V.s, py = V.oy + l.y * V.s;
     if (px < -20 || py < -10 || px > W + 20 || py > H + 10) continue;
     if (ef && S.cv !== "grid" && l.n === V.sel) continue;           // 고른 시군은 읍면동 이름이 대신
+    if (hud && Math.abs(hud.x - px) * 2 < hud.w + 22 && Math.abs(hud.y - py) * 2 < hud.h + 12) continue;
     x.lineWidth = 3; x.strokeStyle = "#0a121bcc"; x.strokeText(l.n, px, py); x.fillStyle = "#e3ecf6"; x.fillText(l.n, px, py);
-    // 특보만 볼 때 — 이름 밑에 특보 종류(호우 · 강풍 …)
-    const al = fillAl && AL.get(l.n);
-    if (al) {
-      x.font = "600 10px sans-serif";
-      const t = [...new Set(al.map(it => it.name.replace(/(중대)?(주의보|경보)$/, "")))].join("·");
-      x.strokeText(t, px, py + 12); x.fillStyle = "#fff"; x.fillText(t, px, py + 12);
-      x.font = "600 11px sans-serif";
-    }
+    names.push({ n: l.n, x: px, y: py, hw: l.n.length * 5.5, al: AL.get(l.n) || [], snow: snowOf(l.n) });
   }
-  // 고른 시군 읍면동 — 이름 · 값(큰 값부터, 겹치면 뺀다). 특보만 볼 때는 이름만
+  // 고른 시군 읍면동 — 이름 · 값(큰 값부터, 겹치면 뺀다). 왼쪽 위 특보 묶음 밑도 비운다
   if (ef && S.cv !== "grid") {
-    const ev = fillAl ? null : emdVals(V.sel), box = [];
+    const ev = emdVals(V.sel), box = hud ? [hud] : [];
     const items = ef.map(e => ({ e, v: ev?.get(e.id) })).sort((a, b) => (b.v ?? -1) - (a.v ?? -1));
     x.textAlign = "center"; x.textBaseline = "middle"; x.lineWidth = 3; x.strokeStyle = "#0a121bcc";
     for (const { e, v } of items) {
@@ -474,32 +488,32 @@ function drawMap() {
   // 제목은 범례 앞에 짧게(층 이름은 아래 탭에 있다) — 오른쪽 아래 묶음을 두 줄로
   const ttl = D.mapk ? mapkName(D.mapk) : `${S.mode === "acc" ? M.acc : M[S.mode].replace(" 강수량", "")}${gt}${g?.miss ? ` · 빈 시각 ${g.miss}` : ""}`;
   const st = o?.st || stepsNow();
-  const lvs = [...new Set([...AL.values()].flat().map(it => it.lv))].sort((a, b) => LVR[b] - LVR[a]);
-  const lvLg = cls => lvs.map(lv => `<span><i class="${cls}" style="--c:${LVC[lv]}"></i>${LVN[lv]}</span>`).join("");   // 세로 범례 — 한 줄에 하나
   const fb = $("m-fit"); if (fb) fb.hidden = V.s <= V.s0 * 1.02 && !V.sel;
   selChanged();                                     // 시군을 고르거나 풀면 아래 칸도 그 시군 읍면동 ⇄ 시군
   const cb = $("m-cv"); if (cb) { cb.hidden = !ef; cb.textContent = S.cv === "grid" ? "500m 칸 ⇄" : "읍면동 ⇄"; }
   const msg = $("m-msg");
-  if (fillAl) {
-    $("m-alg").hidden = true;
-    const a = D.alerts;
-    $("m-lg").innerHTML = lvLg("af") || "";
-    msg.hidden = !!AL.size;
-    msg.textContent = P.past ? "지난 때 특보는 지도에 없습니다(지금 것만)" : !a ? "불러오는 중…" : a.err ? `특보를 못 받았습니다 — ${a.err}` : "경남에 내려진 특보가 없습니다";
-    return;
-  }
   // 작은 세로 범례(큰 값이 위) — 제목은 오른쪽 위 머리줄(m-ttl), 누르면 단색 ⇄ 여러 색
   void ttl;
   $("m-lg").innerHTML = st.map((v, i) => `<span><i style="background:${COLS[i]}"></i>${v}</span>`).reverse().join("") + `<span class="u">㎜ <em title="누르면 단색 ⇄ 여러 색">⇄</em></span>`;
-  // 특보 테두리 범례는 따로 한 줄(비 범례가 길어 한 줄에 넣으면 깨진다)
-  const alg = $("m-alg"); alg.hidden = !(lineAl && lvs.length);
-  if (!alg.hidden) {                                 // 특보 테두리 범례 — 색은 종류, 선은 단계
-    const tys = [...new Set([...AL.values()].flat().map(it => alType(it.name)))].sort((a, b) => (ALO.indexOf(a) + 99) % 99 - (ALO.indexOf(b) + 99) % 99);
-    alg.innerHTML = tys.map(t => `<span><i class="ab" style="--c:${alCol(t)}"></i>${esc(t)}</span>`).join("")
-      + lvs.slice().reverse().map(lv => `<span class="u"><i class="ln ${lv}"></i>${LVN[lv]}</span>`).join("");
-  }
+  // 특보 · 눈 범례는 따로 — 지도에 있는 그림만. 비 범례 위
+  const one = V.sel ? [] : wholeOf(AL), alg = $("m-alg"), key = wxKey(AL, one, new Set(LABELS.map(l => snowOf(l.n))));
+  alg.hidden = !key; if (alg.wxWas !== key) alg.innerHTML = alg.wxWas = key;
+  // 이름 옆 그림 — 떠 있는 것들을 다 채운 뒤에(비켜 앉는다). 고른 시군은 왼쪽 위에 특보 이름까지
+  const host = $("m-wx"), sel = V.sel ? AL.get(V.sel) || [] : [];
+  for (const n of names) n.al = n.n === V.sel ? [] : n.al.filter(a => !one.some(b => b.t === a.t));
+  const fb2 = floatBoxes(host), far = V.s > V.s0 * 1.02;             // 확대했을 때 떠 있는 것에 이름이 가린 이웃 시군은 그림도 뺀다
+  const seen = !far ? names : names.filter(n => !fb2.some(b => n.x + n.hw > b.x0 && n.x - n.hw < b.x1 && n.y + 6 > b.y0 && n.y - 6 < b.y1));
+  placeWx(host, W, H, seen, fb2.concat(names.map(n => ({ x0: n.x - n.hw, x1: n.x + n.hw, y0: n.y - 6, y1: n.y + 6 }))), 17,
+    { at: V.sel ? "l" : "r", rows: V.sel ? sel.map(a => ["", a]) : one.map(a => ["경남 전역", a]) });
   msg.hidden = !!o;
   if (!o) msg.textContent = D.gridErr ? `지도를 못 받았습니다 — ${D.gridErr}` : g ? "이 격자 모양은 아직 그리지 않습니다" : "불러오는 중…";
+}
+// 범례 — 지도에 있는 특보 종류 · 등급 · 눈만 한 줄씩(one 은 이름을 크게 적어 뺀다)
+function wxKey(AL, one, sn = new Set()) {
+  const all = [...AL.values()].flat(), tys = [...new Set(all.map(a => a.t))].filter(t => !one.some(a => a.t === t)).sort((a, b) => alOrd(a) - alOrd(b));
+  const lvs = [...new Set(all.map(a => a.lv))].sort((a, b) => LVR[a] - LVR[b]);
+  return tys.map(t => `<span>${WX.badge(t)}${esc(t)}</span>`).join("") + lvs.map(lv => `<span class="u">${WX.ring(lv)}${LVN[lv]}</span>`).join("")
+    + (sn.has("지금눈") || sn.has("지금눈비") ? [["지금눈", "지금 눈"], ["지금눈비", "비/눈"]].filter(([k]) => sn.has(k)).map(([k, t]) => `<span>${WX.badge(k)}${t}</span>`).join("") : "");
 }
 function cellAt(px, py) {
   const g = D.grid; if (!g || !V) return null;
@@ -580,7 +594,7 @@ function bindMap() {
       if (sg && sg !== V.sel && SIGB.has(sg)) { tip.hidden = true; zoomSig(sg); return; }
       // 그 시군 특보도 같이(켜 두었거나 특보만 볼 때)
       const al = (S.al || S.mode === "al") && sg ? alertSig().get(sg) : null;
-      const alT = al ? al.map(it => `<span style="color:${alCol(alType(it.name))}">${esc(it.name)}</span>`).join(" · ") : "";
+      const alT = al ? al.map(it => `<span class="tl" style="color:${LVC[it.lv]}">${WX.badge(it.t, it.lv)}${esc(it.t + LVN[it.lv])}${it.part ? "(일부)" : ""}</span>`).join("") : "";
       const val = c && c.v !== 65535 && S.mode !== "al" ? `${(c.v / 10).toFixed(1)}㎜` : "";
       if (!val && !alT) { tip.hidden = true; return; }
       const en = emdAt(px, py);
@@ -954,7 +968,7 @@ function renderDeck(dir) {
   const canOp = !r.emd && !r.al && !!D.rain;
   const nm = x => `<span class="nm"><b>${esc(x.n)}${x.sub ? ` <small>${esc(x.sub)}</small>` : ""}</b>${canOp ? `<button class="op${D.open === x.n ? " on" : ""}" data-op="${esc(x.n)}" aria-label="${esc(x.n)} 다우지점 펼치기">▾</button>` : ""}</span>`;
   const row = (x, i) => {
-    if (r.al) return `<div class="rr" data-rs="${esc(x.n)}"><span>${esc(x.n)}</span><span class="alc">${x.al.map(it => `<em style="--c:${LVC[it.lv]}">${esc(it.name)}</em>`).join("") || '<small class="hint">—</small>'}</span></div>`;
+    if (r.al) return `<div class="rr" data-rs="${esc(x.n)}"><span>${esc(x.n)}</span><span class="alc">${x.al.map(it => `<em style="--c:${LVC[it.lv]}">${esc(it.t + LVN[it.lv])}</em>`).join("") || '<small class="hint">—</small>'}</span></div>`;
     if (x.v == null) return `<div class="rr" data-rs="${esc(x.n)}">${nm(x)}<div class="bar"></div><span class="v hint">—</span></div>`;
     const w = x.v / mx * 100, c = st ? colOf(x.v, st) || "#2a3b4f" : "var(--acc)";
     const fbc = v => st && S.pal === "multi" ? `;--fb:${colOf(v, st) || "#2a3b4f"}` : "";   // 예측 · 하루 합 점선도 그 값의 칸 색
@@ -984,20 +998,20 @@ function paintPos() {
     return `<button data-pos="${l === "al" ? "acc" : l},${i}" class="tall${on ? " on" : ""}" style="grid-area:2/${i + 1}/5"${off && l !== "al" ? " disabled" : ""} aria-label="${TSHORT[c][1]}">${on ? TSHORT[c][1].replace(" ", "") : TSHORT[c][0]}</button>`;
   }).join("");
 }
-/* ── 특보 층(넷째 줄) — 위 지도는 특보 종류마다 색(경보 칠 · 주의보 빗금), 아래는 특보별 세부(시군 나열과 다른 꼴).
-   보기 셋(S.alv): 나눠(split) = 특보 종류 수만큼 칸(1 · 2 · 3 · 4 …, 2열), 겹쳐(over) = 한 장에 다(한 시군에 둘 이상이면 첫째는 칠,
-   나머지는 안쪽 띠), 하나씩(one) = 한 장에 한 종류 — 지도를 좌우로 밀면 다음 특보(끝에서 돈다). 예비특보는 옵션(S.alpre)으로 칸 하나 더.
+/* ── 특보 층(넷째 줄) — 위 지도는 등급마다 색(경보 빨강 · 주의보 노랑 점선), 아래는 특보별 세부(시군 나열과 다른 꼴).
+   보기 셋(S.alv): 나눠(split) = 특보 종류 수만큼 칸(1 · 2 · 3 · 4 …, 2열), 겹쳐(over) = 한 장에 다(칠 · 둘레 = 그 시군의 가장 센 등급, 종류는 이름 옆 그림),
+   하나씩(one) = 한 장에 한 종류 — 지도를 좌우로 밀면 다음 특보(끝에서 돈다). 예비특보는 옵션(S.alpre) — 겹쳐 보기에서는 회색 점선 테두리 그림으로 같이, 나머지는 칸 하나 더.
    바다 특보(풍랑 등)는 지도 밑 글자 줄. 섬은 그리지 않는다(SIGB.land — 30㎢ 넘는 땅만) ── */
-// 특보 색 = 종류(단계는 선 모양 — 주의보 점선 · 경보 실선 · 중대경보 흐르는 실선). 비 청색 위에서도 보이게 파랑은 안 쓴다 — 호우 · 태풍은 같이 나지 않아 같은 색
-const ALC = { 태풍: "#FFD23F", 호우: "#FFD23F", 대설: "#F4F8FC", 폭염: "#FF5FD2", 한파: "#7FDBFF", 강풍: "#2EE6B8", 건조: "#FF8A3D", 황사: "#C49A6C" };
-const ALO = Object.keys(ALC), alCol = t => ALC[t] || "#9aa8b8", ALK = { severe: "중대경보", warn: "경보", watch: "주의보" };
+const ALO = ["태풍", "호우", "폭풍해일", "대설", "폭염", "열대야", "한파", "강풍", "건조", "황사"], alOrd = t => (ALO.indexOf(t) + 99) % 99;
 // 세부구역이 있는 시군(collect/src/alerts.rs SUBZONES) — 세부구역이 다 걸리면 시군 전체
 const ALSUB = { 합천: 3, 산청: 3, 함양: 2, 거창: 2, 하동: 2 };
 const alType = n => String(n || "").replace(/(중대경보|경보|주의보|예비특보|예비)$/, "") || String(n || "");
+let ALM = null;                          // 같은 자료면 다시 만들지 않는다(지도를 끄는 동안 그릴 때마다 부른다)
 // D.alerts → { types: Map(종류 → [{lv, tm, sig: Map(시군 → [세부구역…] | [])}]), sea: [그룹], pre: [{t, name, when, sig: Map}] }
 function alModel() {
   const a = D.alerts, M = { types: new Map(), sea: [], pre: [] };
   if (!a || a.err || P.past) return M;
+  if (ALM?.a === a && ALM.n === SIGB.size) return ALM.M;
   const sigOf = reg => { for (const s of SIGB.keys()) if (String(reg).startsWith(s)) return s; return null; };
   const add = (m, reg) => { const s = sigOf(reg); if (!s) return; const sub = String(reg).slice(s.length).replace(/^[시군]/, "");
     const l = m.get(s); if (!sub) m.set(s, []); else if (!l) m.set(s, [sub]); else if (l.length && !l.includes(sub)) l.push(sub); };
@@ -1010,7 +1024,7 @@ function alModel() {
   }
   for (const L of M.types.values()) L.sort((p, q) => LVR[q.lv] - LVR[p.lv]);
   for (const L of M.types.values()) for (const it of L) for (const [s, sub] of it.sig) if (sub.length && sub.length >= (ALSUB[s] || 99)) it.sig.set(s, []);
-  M.types = new Map([...M.types].sort((p, q) => (ALO.indexOf(p[0]) + 99) % 99 - (ALO.indexOf(q[0]) + 99) % 99));
+  M.types = new Map([...M.types].sort((p, q) => alOrd(p[0]) - alOrd(q[0])));
   // 예비특보 · 발효 예정 — 같은 이름 · 때끼리 묶는다(바다는 뺀다)
   const pk = new Map();
   for (const p of a.pending || []) {
@@ -1021,13 +1035,15 @@ function alModel() {
     const o = pk.get(k) || { t, name, when, sig: new Map() }; add(o.sig, p.sigun || p.reg || ""); pk.set(k, o);
   }
   M.pre = [...pk.values()].filter(o => o.sig.size);
+  ALM = { a, n: SIGB.size, M };
   return M;
 }
 // 칸 목록 — { k: 종류 | "*"(겹쳐) | "pre" | "none" }
 function alPanels(M = alModel()) {
   const ts = [...M.types.keys()];
-  let ps = S.alv === "over" ? (ts.length ? [{ k: "*" }] : []) : ts.map(k => ({ k }));
-  if (S.alpre && M.pre.length) ps.push({ k: "pre" });
+  const pre = S.alpre && M.pre.length, over = S.alv === "over";
+  const ps = over ? (ts.length || pre ? [{ k: "*" }] : []) : ts.map(k => ({ k }));
+  if (pre && !over) ps.push({ k: "pre" });
   return ps.length ? ps : [{ k: "none" }];
 }
 function alBox() {
@@ -1035,61 +1051,45 @@ function alBox() {
   for (const b of SIGB.values()) if (b.land) { x0 = Math.min(x0, b.lx0); x1 = Math.max(x1, b.lx1); y0 = Math.min(y0, b.ly0); y1 = Math.max(y1, b.ly1); }
   return x1 > x0 ? { x0, x1, y0, y1 } : landBox();
 }
-function alHatch(x, col) {
-  const c = document.createElement("canvas"); c.width = c.height = 6;
-  const g = c.getContext("2d"); g.strokeStyle = col; g.lineWidth = 1.6; g.beginPath(); g.moveTo(-1, 7); g.lineTo(7, -1); g.stroke();
-  return x.createPattern(c, "repeat");
-}
-// 시군 → 칠할 것 [{ c 색, lv, part 일부만, dash 예비 }](첫째 = 칠, 나머지 = 안쪽 띠)
-function alPaint(M, k) {
-  const m = new Map(), put = (s, it) => { const l = m.get(s) || []; l.push(it); m.set(s, l); };
-  if (k === "pre") { for (const p of M.pre) for (const s of p.sig.keys()) if (!(m.get(s) || []).some(it => it.t === p.t)) put(s, { t: p.t, c: alCol(p.t), lv: "watch", dash: true }); return m; }
-  for (const [t, L] of M.types) {
-    if (k !== "*" && k !== t) continue;
-    for (const s of new Set(L.flatMap(it => [...it.sig.keys()]))) {
-      const top = L.find(it => it.sig.has(s)), part = L.every(it => !it.sig.has(s) || it.sig.get(s).length);
-      put(s, { t, c: alCol(t), lv: top.lv, part });
-    }
-  }
-  for (const l of m.values()) l.sort((p, q) => LVR[q.lv] - LVR[p.lv] || (ALO.indexOf(p.t) + 99) % 99 - (ALO.indexOf(q.t) + 99) % 99);
+// 시군 → 그 칸의 특보들 [{ t 종류, lv, part 일부 구역만 }](센 것 먼저, 같은 종류는 센 것 하나). pre 면 예비특보도(lv "pre")
+function alPaint(M, k, pre = false) {
+  const m = new Map(), put = (s, it) => { const l = m.get(s) || []; if (!l.some(o => o.t === it.t)) l.push(it); m.set(s, l); };
+  if (k !== "pre") for (const [t, L] of M.types) if (k === "*" || k === t) for (const it of L) for (const [s, sub] of it.sig) put(s, { t, lv: it.lv, part: sub.length > 0 });
+  if (k === "pre" || pre) for (const p of M.pre) for (const [s, sub] of p.sig) put(s, { t: p.t, lv: "pre", part: sub.length > 0 });
+  for (const l of m.values()) l.sort((p, q) => LVR[q.lv] - LVR[p.lv] || alOrd(p.t) - alOrd(q.t));
   return m;
 }
-function drawAlPanel(cv, W, H, M, k, top) {
-  const dpr = devicePixelRatio || 1; cv.width = W * dpr; cv.height = H * dpr; cv.style.width = `${W}px`; cv.style.height = `${H}px`;
+const ALF = { severe: .42, warn: .36, watch: .17, pre: .12 };          // 칠 짙기 — 이름이 읽히게 옅게(노란 바탕은 눈에 거슬린다)
+function drawAlPanel(ap, W, H, M, k, top) {
+  const cv = ap.querySelector("canvas"), dpr = devicePixelRatio || 1; cv.width = W * dpr; cv.height = H * dpr; cv.style.width = `${W}px`; cv.style.height = `${H}px`;
   const b = alBox(), v = boxView(b.x0, b.x1, b.y0, b.y1, W, H, top, 3, 3), x = cv.getContext("2d");
   x.setTransform(dpr * v.s, 0, 0, dpr * v.s, dpr * v.ox, dpr * v.oy);
-  const P2 = alPaint(M, k);
+  const P2 = alPaint(M, k, k === "*" && S.alpre);
   for (const [n, sb] of SIGB) {
     if (!sb.land) continue;
     x.fillStyle = "#1b2634"; x.fill(sb.land);
-    const l = P2.get(n); if (!l) continue;
-    const p = l[0];
-    if (p.dash) { x.globalAlpha = .18; x.fillStyle = p.c; x.fill(sb.land); x.globalAlpha = 1; }
-    else if (p.lv !== "watch") { x.globalAlpha = p.part ? .55 : .88; x.fillStyle = p.c; x.fill(sb.land); x.globalAlpha = 1; }
-    else { x.globalAlpha = .2; x.fillStyle = p.c; x.fill(sb.land); x.globalAlpha = p.part ? .6 : 1;
-      const pt = alHatch(x, p.c); pt.setTransform(new DOMMatrix().scale(1 / v.s)); x.fillStyle = pt; x.fill(sb.land); x.globalAlpha = 1; }
-    // 겹친 특보 · 예비 — 시군 안쪽 띠(바깥에서 안으로 차례로). 예비는 점선
-    const rings = p.dash ? l : l.slice(1);
-    rings.forEach((q, i) => { x.save(); x.clip(sb.land); x.strokeStyle = q.c; x.lineWidth = (i + 1) * 2 * (q.lv === "watch" ? 2.4 : 3.2) / v.s;
-      if (q.lv === "watch") x.setLineDash([4 / v.s, 2.5 / v.s]); x.stroke(sb.land); x.restore(); });
-    if (p.lv === "severe") { x.strokeStyle = "#fff"; x.lineWidth = 2 / v.s; x.stroke(sb.land); }
+    const p = P2.get(n)?.[0]; if (!p) continue;
+    x.globalAlpha = ALF[p.lv] * (p.part ? .5 : 1); x.fillStyle = LVC[p.lv]; x.fill(sb.land); x.globalAlpha = 1;
   }
   x.strokeStyle = "#5b6d82"; x.lineWidth = .8 / v.s; for (const sb of SIGB.values()) if (sb.land) x.stroke(sb.land);
+  strokeZones(x, v.s, P2, true, W < 250 ? .75 : 1);
   x.setTransform(dpr, 0, 0, dpr, 0, 0);
   const fs = W < 250 ? 8.5 : 10.5;
+  const names = [], one = k === "*" ? wholeOf(P2) : [];
   x.font = `600 ${fs}px system-ui, sans-serif`; x.textAlign = "center"; x.textBaseline = "middle"; x.lineJoin = "round";
   for (const L of LABELS) { const px = L.x * v.s + v.ox, py = L.y * v.s + v.oy;
     if (py > H - 4) continue;
-    x.lineWidth = 3; x.strokeStyle = "#0d1520cc"; x.strokeText(L.n, px, py); x.fillStyle = P2.has(L.n) ? "#fff" : "#9fb2c6"; x.fillText(L.n, px, py); }
+    x.lineWidth = 3; x.strokeStyle = "#0d1520cc"; x.strokeText(L.n, px, py); x.fillStyle = P2.has(L.n) ? "#fff" : "#9fb2c6"; x.fillText(L.n, px, py);
+    names.push({ n: L.n, x: px, y: py, hw: L.n.length * fs / 2, al: (P2.get(L.n) || []).filter(a => !one.some(o => o.t === a.t)), snow: "" }); }
+  if (k !== "*") return;                                 // 한 종류 칸은 머리에 그림이 있다 — 이름 옆 그림은 겹쳐 보기만
+  const host = ap.querySelector(".wxl");
+  placeWx(host, W, H, names, floatBoxes(host).concat(names.map(n => ({ x0: n.x - n.hw, x1: n.x + n.hw, y0: n.y - 6, y1: n.y + 6 }))), 17, { at: "r", rows: one.map(a => ["경남 전역", a]) });
 }
-const alSw = (c, lv, sz = 10, dash) => `<i class="sw" style="--c:${c};width:${sz}px;height:${sz - 2}px"${dash ? ' data-d="1"' : lv === "watch" ? ' data-h="1"' : ""}></i>`;
-function alHead(M, p, one, n) {
-  const nav = "";                                        // 몇째인지는 아래 점(adots)으로 — 머리는 짧게(오른쪽 위 제목과 안 겹치게)
+function alHead(M, p, big) {                                   // 짧게(오른쪽 위 제목과 안 겹치게). 몇째인지는 아래 점(adots)으로
   if (p.k === "none") return `<b>특보 없음</b>`;
-  if (p.k === "*") return `<span class="lvk">${[...M.types.keys()].map(t => `<span>${alSw(alCol(t), "warn", 8)}${esc(t)}</span>`).join("")}</span>${nav}`;
-  if (p.k === "pre") return `<b>예비특보</b><span class="lvk">${[...new Set(M.pre.map(o => o.t))].map(t => `<span>${alSw(alCol(t), "", 9, 1)}${esc(t)}</span>`).join("")}</span>${nav}`;
-  const L = M.types.get(p.k) || [];
-  return `<b><i class="dot" style="background:${alCol(p.k)}"></i>${esc(p.k)}</b><span class="lvk">${L.map(it => `<span>${alSw(alCol(p.k), it.lv, 9)}${ALK[it.lv]}</span>`).join("")}</span>${nav}`;
+  if (p.k === "pre") return `<b>${WX.ring("pre")}예비특보</b><span class="lvk">${[...new Set(M.pre.map(o => o.t))].map(t => `<span>${WX.badge(t)}${esc(t)}</span>`).join("")}</span>`;
+  if (big) return `<b>${WX.badge(p.k)}${esc(p.k)}</b>`;   // 한 장이면 등급은 바로 밑 목록에 있다
+  return `<b>${WX.badge(p.k)}${esc(p.k)}</b><span class="lvk">${(M.types.get(p.k) || []).map(it => `<span>${WX.ring(it.lv)}${LVN[it.lv]}</span>`).join("")}</span>`;
 }
 function drawAlv(dir) {
   const m = $("map"), box = $("alv"); if (!m || !box) return;
@@ -1105,11 +1105,11 @@ function drawAlv(dir) {
   m.style.height = `${n === 1 ? h : T + rows * h + (rows - 1) * 3}px`;
   box.hidden = false;
   box.style.cssText = `padding-top:${n === 1 ? 0 : T}px;grid-template-columns:repeat(${cols},${w}px);grid-auto-rows:${h}px`;
-  box.innerHTML = ps.map((p, i) => `<div class="ap${dir ? ` in-${dir}` : ""}" data-ap="${one ? D.alI : i}"><canvas></canvas><div class="aph${n === 1 ? " big" : ""}">${alHead(M, p, one, all.length)}</div>`
-    + (p.k === "none" ? `<p class="anone">${D.alerts ? D.alerts.err ? `특보를 못 받았습니다 — ${esc(D.alerts.err)}` : P.past ? "지난 기간은 특보를 보여 주지 않습니다" : "지금 경남 육상 특보가 없습니다" : "불러오는 중…"}</p>` : "")
+  box.innerHTML = ps.map((p, i) => `<div class="ap${dir ? ` in-${dir}` : ""}" data-ap="${one ? D.alI : i}"><canvas></canvas>${p.k === "*" ? `<div class="wxl"></div><div class="lg v key">${wxKey(alPaint(M, "*", S.alpre), wholeOf(alPaint(M, "*")))}</div>` : `<div class="aph${n === 1 ? " big" : ""}">${alHead(M, p, n === 1)}</div>`}`
+    + (p.k === "none" ? `<p class="anone"><span>${D.alerts ? D.alerts.err ? `특보를 못 받았습니다 — ${esc(D.alerts.err)}` : P.past ? "지난 기간은 특보를 보여 주지 않습니다" : "지금 경남 육상 특보가 없습니다" : "불러오는 중…"}</span></p>` : "")
     + (one && all.length > 1 ? `<div class="adots">${all.map((_, j) => `<i${j === D.alI ? ' class="on"' : ""}></i>`).join("")}</div>` : "") + `</div>`).join("")
-    + (info ? `<div class="ap ainf"><span>${alSw("#9fb2c6", "warn")} 경보 — 칠</span><span>${alSw("#9fb2c6", "watch")} 주의보 — 빗금</span><span>옅게 = 시군 일부(○○남부)</span><span>칸을 누르면 그 특보 하나씩</span></div>` : "");
-  box.querySelectorAll(".ap[data-ap] canvas").forEach((cv, i) => drawAlPanel(cv, w, h, M, ps[i].k, n === 1 ? MAPTOP + 22 : 16));
+    + (info ? `<div class="ap ainf"><span>${WX.ring("warn")} 빨강 = 경보</span><span>${WX.ring("watch")} 노랑 점선 = 주의보</span><span>옅게 = 시군 일부(○○남부)</span><span>칸을 누르면 그 특보 하나씩</span></div>` : "");
+  box.querySelectorAll(".ap[data-ap]").forEach((ap, i) => drawAlPanel(ap, w, h, M, ps[i].k, n === 1 ? MAPTOP + 22 : 18));
 }
 function alStep(d) {
   const n = alPanels().length; if (n < 2) return;
@@ -1123,14 +1123,14 @@ function renderAlDeck(dir) {
   if (mt) mt.innerHTML = `<b>기상특보</b><small>${bt ? `${esc(bt.slice(5).replace("-", ".").replace(" ", ". "))} 발표 기준` : "기상청 특보"}</small>`;
   paintPos();
   const seg = [["split", "나눠"], ["over", "겹쳐"], ["one", "하나씩"]].map(([k, t]) => `<button data-alv="${k}" class="${S.alv === k ? "on" : ""}">${t}</button>`).join("");
-  const sig = m => [...m].map(([s, sub]) => `${esc(s)}${sub.length ? `<sup>${esc(sub.join("·"))}</sup>` : ""}`).join(" · ");
-  const sea = M.sea.map(g => `<div class="asea"><span class="k">⚓ 바다</span><b>${esc(g.name)}</b><span class="r">${esc((g.regions || []).join(" · "))}</span><span class="t">${esc(g.tmfc || "")}</span></div>`).join("");
-  const cards = [...M.types].filter(([t]) => !one || cur === t || cur === "*").map(([t, L]) => `<div class="acd" style="--c:${alCol(t)}"><div class="ah"><b>${esc(t)}</b><small>${new Set(L.flatMap(it => [...it.sig.keys()])).size}개 시군</small></div>`
-    + L.map(it => `<div class="al1"><div class="alh">${alSw(alCol(t), it.lv, 11)}<b>${ALK[it.lv]}</b><small>${it.tm ? `발표 ${esc(it.tm)}` : ""}</small></div><div class="als">${sig(it.sig)}</div></div>`).join("") + `</div>`).join("");
-  const pre = M.pre.length && (!one || cur === "pre" || !S.alpre) ? `<div class="apre"><b>예비특보</b>${M.pre.map(o => `<div>${alSw(alCol(o.t), "", 10, 1)} ${esc(o.name)} <small>${esc(o.when)}</small> — ${sig(o.sig)}</div>`).join("")}</div>` : "";
+  const sig = m => m.size === SIGB.size && [...m.values()].every(sub => !sub.length) ? "경남 전역" : [...m].map(([s, sub]) => `${esc(s)}${sub.length ? `<sup>${esc(sub.join("·"))}</sup>` : ""}`).join(" · ");
+  const sea = M.sea.map(g => `<div class="asea">${WX.badge(g.name, g.lv)}<b style="color:${LVC[g.lv] || "#dbe5ef"}">${esc(g.name)}</b><span class="r">${esc((g.regions || []).join(" · "))}</span><span class="t">${esc(g.tmfc || "")}</span></div>`).join("");
+  const cards = [...M.types].filter(([t]) => !one || cur === t || cur === "*").map(([t, L]) => `<div class="acd"><div class="ah">${WX.badge(t, L[0].lv)}<b>${esc(t)}</b><small>${new Set(L.flatMap(it => [...it.sig.keys()])).size}개 시군</small></div>`
+    + L.map(it => `<div class="al1" style="--c:${LVC[it.lv]}"><div class="alh"><b>${LVN[it.lv]}</b><small>${it.tm ? `발표 ${esc(it.tm)}` : ""}</small></div><div class="als">${sig(it.sig)}</div></div>`).join("") + `</div>`).join("");
+  const pre = M.pre.length && (!one || cur === "pre" || !S.alpre) ? `<div class="apre"><b>예비특보</b>${M.pre.map(o => `<div>${WX.badge(o.t, "pre")}<span>${esc(o.name)} <small>${esc(o.when)}</small> — ${sig(o.sig)}</span></div>`).join("")}</div>` : "";
   const none = !M.types.size && !M.sea.length && !M.pre.length ? `<p class="hint">${D.alerts ? D.alerts.err ? "특보를 못 받았습니다" : P.past ? "지난 기간은 특보를 보여 주지 않습니다" : "지금 경남에 특보가 없습니다" : "불러오는 중…"}</p>` : "";
   dk.innerHTML = `<div class="dl alk${dir ? ` in-${dir}` : ""}"><div class="alb"><span class="sg">${seg}</span>`
-    + `<button data-alpre class="pre${S.alpre ? " on" : ""}" aria-pressed="${S.alpre}">${S.alpre ? "☑" : "☐"} 예비특보 칸${M.pre.length ? ` ${M.pre.length}` : ""}</button></div>${sea}${cards}${pre}${none}</div>`;
+    + `<button data-alpre class="pre${S.alpre ? " on" : ""}" aria-pressed="${S.alpre}">${S.alpre ? "☑" : "☐"} 예비특보${M.pre.length ? ` ${M.pre.length}` : ""}</button></div>${sea}${cards}${pre}${none}</div>`;
   const l = dk.firstChild; l.classList.toggle("scr", l.scrollHeight > l.clientHeight + 2);
   D.open = null; renderDp();
 }
@@ -1264,7 +1264,8 @@ function setSheet() {
   const draw = () => openSheet(`<h3>화면 구성</h3>
     <label>지도 색(범례를 눌러도 바뀐다)</label>${seg("pal", [["mono", "단색"], ["multi", "여러 색"]])}
     <label>누적에 예측 6시간</label>${seg("fc", [[true, "보이기"], [false, "감추기"]])}
-    <label>특보 테두리(비 층 위에)</label>${seg("al", [[true, "켬"], [false, "끔"]])}
+    <label>특보 그림 · 테두리(비 지도 위에)</label>${seg("al", [[true, "켬"], [false, "끔"]])}
+    <p class="hint">이름 옆 그림에 테두리가 있으면 특보(노랑 = 주의보 · 빨강 = 경보), 없으면 지금 내리는 눈입니다.</p>
     <p class="hint">아래 순위 칸을 위아래로 밀면 층(누적 · 60분 · 15분 · 특보), 좌우로 밀면 때(오늘 · 내일 · 앞으로 몇 시간)가 바뀝니다. 이 휴대폰에만 저장됩니다.</p>
     <button class="btn" data-x>닫기</button>`);
   draw();
@@ -1435,6 +1436,7 @@ async function boot() {
   loadRep().then(() => { if (rq !== null) { openRepPage(); if (rq) repDet(rq); } });
   // 실황이면 2분마다(화면이 보일 때만)
   setInterval(() => { if (!P.past && !document.hidden && !sheet.classList.contains("on")) loadAll(); }, 120e3);
+  WX.pulse("m-wx", "alv", "dk");                       // 특보 그림은 5초마다 한 번 움직인다(PC 와 같다)
   addEventListener("resize", () => { V = null; drawMap(); });
 }
 boot();

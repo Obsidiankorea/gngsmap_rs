@@ -651,7 +651,7 @@ function renderAcc() {
     const inside = o + f > 62;
     const lastObs = r.d.reduce((a, v, j) => (typeof v === "number" ? [r.dt[j], v] : a), null);
     const po = sline(r.dt, r.d), pf = sline(r.ft, r.fcd, lastObs);
-    // 눈(사용자 12-19 시안 C3): 이름 뒤 색 점 · 막대 앞쪽 [쌓인 cm 칩][내리는 눈송이]. 막대가 짧아도 같은 칩 — 값은 칩 · 눈송이 뒤로 민다(cm → ㎜ 차례, 사용자 12-19 '칩으로 통일'). 순위 동그라미는 뺐다
+    // 눈(사용자 12-19 시안 C3): 이름 뒤 작은 구름 · 막대 앞쪽 [쌓인 cm 칩][내리는 눈송이]. 막대가 짧아도 같은 칩 — 값은 칩 · 눈송이 뒤로 민다(cm → ㎜ 차례, 사용자 12-19 '칩으로 통일'). 순위 동그라미는 뺐다
     const sw = rowSnow(r, A), sf = sw.k, cmIn = sw.cm > 0;
     const lead = (cmIn ? 40 : 0) + (sf ? 36 : 0);
     const ge = r.part ? ` title="일부 시각이 빠진 합 — 실제는 이보다 클 수 있다"` : "";
@@ -662,7 +662,7 @@ function renderAcc() {
     const sk = cmIn || sf ? `<div class="sk${sf ? ` sn-${sf}` : ""}" aria-hidden="true">${cmIn ? `<b class="cm">${snowTxt(sw.cm)}<u>cm</u></b>` : ""}${sf ? `<i class="wm"><i>❄</i><i>❄</i><i>❄</i></i>` : ""}</div>` : "";
     const stt = sf || sw.cm > 0 ? `${sf ? `지금 ${sf === "snow" ? "눈" : "비/눈"}(동네예보 실황 강수형태)` : ""}${sf && sw.cm > 0 ? " · " : ""}${sw.cm > 0 ? `쌓인 눈 ${snowTxt(sw.cm)}cm(${sw.at})` : ""} · 막대 값은 녹은 물 ㎜ — ` : "";
     return `<div class="ar${r.det ? " det" : ""}${g0 ? " g0" : ""}${A.basis === "aws" && r.org === "kma" ? " kma" : ""}" data-s="${r.sig}" data-k="${r.sig}|${r.stn}"${at} title="${r.det ? "" : `${r.sig} — 눌러서 이 시군 ${A.basis === "grid" ? "읍면동" : "지점"} 보기`}">
-      <div class="nm2"><small>${r.tag ?? r.sig}</small>${r.stn}${sf ? `<i class="sfd ${sf}" title="지금 ${sf === "snow" ? "눈" : "비/눈"}"></i>` : ""}</div>
+      <div class="nm2"><small>${r.tag ?? r.sig}</small>${r.stn}${sf ? snowDot(sf) : ""}</div>
       <div class="abar" title="${stt}막대를 누르면 색 — ${tone ? "한 색으로" : "지도 범례 색조로(값마다 그 범주 색)"}"${tone && tcol(r.sum) ? ` style="--tc:${tcol(r.sum)}"` : ""}><div class="o${fore ? (o > 0 ? " fb" : "") : hw >= o - 0.05 && !r.fc ? " all" : ""}" style="width:${o.toFixed(1)}%"></div>
         ${h1 >= 0.1 ? `<div class="h${r.fc ? "" : " end"}${hw >= o - 0.05 ? " all" : ""}" style="left:${(o - hw).toFixed(1)}%;width:${hw.toFixed(1)}%" title="그중 최근 1시간 ${h1.toFixed(1)}㎜"></div>` : ""}
         ${r.fc ? `<div class="f" style="left:${o.toFixed(1)}%;width:${f.toFixed(1)}%"></div>` : ""}${sk}
@@ -681,7 +681,7 @@ function renderAcc() {
       : A.day ? `<div class="acc-lg"><span><i class="d"></i>그날 예보 합(단기 PCP 매시 합 · 읍면동 최대)</span><span>선 그래프: 매시 값</span></div>`
       : `<div class="acc-lg">${A.basis === "aws"
           ? (rows.some(r => r.org !== "kma") ? `<span><i class="p"></i>경남 AWS</span>` : "") + (rows.some(r => r.org === "kma") ? `<span><i class="pk"></i>기상청 AWS</span>` : "")
-          : `<span><i class="p"></i>실측</span>`}${tone ? `<span title="막대를 누르면 한 색으로"><i class="tn" style="background:linear-gradient(90deg, ${tSteps.map(v => rampColor(v, tSteps, tHr) || "transparent").join(", ")})"></i>지도 범례 색</span>` : ""}${h1On ? `<span><i class="h"></i>그중 최근 1시간</span><span><i class="c1"></i>1h · 많을수록 밝게</span>` : ""}${fcOn && rows.some(r => r.fc) ? `<span><i class="f"></i>앞으로 6시간</span>` : ""}${snowOn() && rows.slice(0, n).some(r => { const w = rowSnow(r, A); return w.k || w.cm > 0; }) ? `<span title="동네예보 실황 강수형태 · 적설계 — 막대 값은 눈도 녹은 물 ㎜"><i class="sfd snow"></i>지금 눈 <i class="sfd mix"></i>비/눈 <b class="cm">cm</b> 쌓인 눈</span>` : ""}${anyAvg ? `<span title="선 그래프 — 점은 최대 시우량, 점선은 실측 구간 평균 시우량(누적 ÷ 시간)"><i class="av"></i>평균 시우량</span>` : ""}</div>`);
+          : `<span><i class="p"></i>실측</span>`}${tone ? `<span title="막대를 누르면 한 색으로"><i class="tn" style="background:linear-gradient(90deg, ${tSteps.map(v => rampColor(v, tSteps, tHr) || "transparent").join(", ")})"></i>지도 범례 색</span>` : ""}${h1On ? `<span><i class="h"></i>그중 최근 1시간</span><span><i class="c1"></i>1h · 많을수록 밝게</span>` : ""}${fcOn && rows.some(r => r.fc) ? `<span><i class="f"></i>앞으로 6시간</span>` : ""}${snowOn() && rows.slice(0, n).some(r => { const w = rowSnow(r, A); return w.k || w.cm > 0; }) ? `<span title="동네예보 실황 강수형태 · 적설계 — 막대 값은 눈도 녹은 물 ㎜">${snowDot("snow")}지금 눈 ${snowDot("mix")}비/눈 <b class="cm">cm</b> 쌓인 눈</span>` : ""}${anyAvg ? `<span title="선 그래프 — 점은 최대 시우량, 점선은 실측 구간 평균 시우량(누적 ÷ 시간)"><i class="av"></i>평균 시우량</span>` : ""}</div>`);
   rowEvents(body);
   hovEvents(body);
   for (const b of body.querySelectorAll(".abar")) b.onclick = ev => {     // 막대 = 색 바꾸기(줄의 나머지는 그대로 시군 고르기)
@@ -911,9 +911,11 @@ function cardsPlayhead() {
 }
 
 /* 지도 위 순위 표식 — 누적 상위 셋. 시군 줄이면 시군명 왼쪽, 시군을 골랐으면 그 지점·칸 자리에 */
+let RANK_S = [];                         // 순위 원이 붙은 시군 — 이름 옆 그림(05 drawMarks)이 비킨다
 function drawRanks() {
-  const g = $("ranks");
+  const g = $("ranks"), was = RANK_S.join();
   if (!g) return;
+  RANK_S = [];
   if (!tlOn || SET.panel === "timeline" || !CARDS || CARDS.err || !CARDS.acc || !V) { g.innerHTML = ""; return; }
   const det = !!CARDS.acc.sel;
   const tot = r => r.sum + (fcShown() ? r.fc : 0);
@@ -921,6 +923,8 @@ function drawRanks() {
   const rows = CARDS.acc.rows.slice().sort((a, b) => tot(b) - tot(a))
     .filter(r => tot(r) >= 0.1 && (det || (!seen.has(r.sig) && seen.add(r.sig)))).slice(0, 3);
   const r0 = FSN * 0.46;
+  if (!det) RANK_S = rows.map(r => r.sig);
+  if (RANK_S.join() !== was) marksLate();
   g.innerHTML = rows.map((r, i) => {
     let x, y;
     if (det) {

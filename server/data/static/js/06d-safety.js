@@ -158,12 +158,12 @@ function sstBody() {
 }
 async function loadSafety() {
   clearTimeout(SAF_T);
-  if (!safAny() || CASE) { SAF = null; SST_IMG = null; drawAlerts(); drawSafety(); renderSafetyLegend(); renderLyIcons(); loadVuln(); return; }
+  if (!safAny() || CASE) { SAF = null; SST_IMG = null; marksLate(); drawSafety(); renderSafetyLegend(); renderLyIcons(); loadVuln(); return; }
   try { SAF = await getJson("/api/safety"); } catch (e) { SAF = { fail: e.message }; }
   await loadSansatai();
   await loadVuln();
   if (OV.has("flood") && !SAF_FL && SAF?.flood) { try { SAF_FL = await getJson("/api/safety/flood"); } catch { SAF_FL = []; } }
-  drawAlerts(); drawSafety(); renderSafetyLegend(); renderLyIcons();   // 산사태 딱지가 생기면 특보 딱지 크기 · 기온 자리가 바뀐다
+  marksLate(); drawSafety(); renderSafetyLegend(); renderLyIcons();   // 이름 옆 산사태 그림이 생기면 특보 그림이 비킨다
   SAF_T = setTimeout(loadSafety, 5 * 60 * 1000);
 }
 /* 시군마다 지금 걸린 산사태 예보 · 예측 중 센 것 */
@@ -225,7 +225,6 @@ function drawSafety() {
     }
   }
   g.innerHTML = out.join("") + safVuln() + pts.join("") + badges.join("");
-  drawHeat();                                  // 기온은 이름 밑 딱지들 다음 줄(05 nameStack)
 }
 /* 마우스 — 저수지 계측기가 먼저, 아니면 침수흔적 면 */
 function safetyAt(mx, my) {

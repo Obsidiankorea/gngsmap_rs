@@ -247,7 +247,8 @@ $("stage").addEventListener("mousemove", ev => {
     : fac > 1 ? `${(v / 10 * fac).toFixed(1)}㎜/h 환산</b> (15분 ${(v / 10).toFixed(1)}㎜)<b>`
     : `${(v / 10).toFixed(1)}㎜`;
   const el = OV.has("relief") || OV.has("low") ? elevAt(gx, gy) : null;
-  const wn = [waterAt(mx, my), roadAt(mx, my)].filter(Boolean).join("</div><div>");
+  const al = sg?.kind === "gn" ? sigAlerts(sg.name).map(a => `<b style="color:var(--at-${a.lv})">${a.name}</b>${a.whole ? "" : ` ${[...a.subs].join("·")}부`}`).join(" · ") : "";
+  const wn = [al, waterAt(mx, my), roadAt(mx, my)].filter(Boolean).join("</div><div>");
   tip.innerHTML = `<b>${val}</b>${where ? " · " + where : ""}${el != null && el > 0 ? `<div>표고 약 <b>${el}m</b>${el <= 10 ? " · 저지대" : ""}</div>` : ""}${wn ? `<div>${wn}</div>` : ""}<div class="d">${lat.toFixed(4)}°N ${lon.toFixed(4)}°E · 칸 ${Math.round(gx)}, ${Math.round(gy)}</div>`;
   tip.hidden = false;
   const tw = tip.offsetWidth, th = tip.offsetHeight;

@@ -7,7 +7,8 @@
 <meta name="theme-color" content="#0E1723">
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iNyIgZmlsbD0iIzBFMTcyMyIvPjxwYXRoIGQ9Ik0xMCAxOC42YTQuNyA0LjcgMCAwIDEgLjUtOS4zNSA2LjQgNi40IDAgMCAxIDEyLjIgMS41IDQuNiA0LjYgMCAwIDEtLjIgOS4xSDEweiIgZmlsbD0iI0UzRUNGNiIvPjxnIHN0cm9rZT0iIzJGQTNEQyIgc3Ryb2tlLXdpZHRoPSIyLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCI+PHBhdGggZD0iTTEyLjQgMjIuNCA5LjIgMjcuNCIvPjxwYXRoIGQ9Ik0xNy42IDIyLjQgMTQuNCAyNy40Ii8+PHBhdGggZD0iTTIyLjggMjIuNCAxOS42IDI3LjQiLz48L2c+PC9zdmc+">
 <!-- 모바일 화면 — 지도(격자) · 시군 기간 누적 차트(누르면 양상 · 다우지점) · 시군별 60분 · 15분 · 특보.
-     자료는 종합 화면(index.html)과 같은 /api 를 그대로 쓴다(서버 코드 없음). 스크립트는 js/m.js 하나. -->
+     자료는 종합 화면(index.html)과 같은 /api 를 그대로 쓴다(서버 코드 없음). 스크립트는 js/m.js, 특보 · 눈 그림은 PC 지도와 같은 js/04b-wxart.js + css/wx.css. -->
+<link rel="stylesheet" href="/css/wx.css?v=20261226a">
 <style>
 :root{--bg:#0E1723;--card:#15212E;--line:#25364A;--tx:#E3ECF6;--sub:#8FA3B8;--acc:#2FA3DC;--fc:#E67E22;--warn:#E74C3C}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -28,7 +29,13 @@ button{font:inherit;color:inherit}
 #app.scrolled .top b{display:block}#app.scrolled .top .tm{display:none}
 #scroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(env(safe-area-inset-top) + 6px) 10px calc(env(safe-area-inset-bottom) + 24px)}
 .map{position:relative;border-radius:12px;overflow:hidden;background:#0a121b;border:1px solid var(--line);touch-action:none}
-.map canvas{display:block;width:100%;height:100%}.map canvas.ov{position:absolute;inset:0;pointer-events:none}
+.map canvas{display:block;width:100%;height:100%}
+/* 이름 옆 그림(특보 · 지금 눈) — 캔버스 위 얇은 층. .wxw = 이름까지 적는 묶음(r 경남 전역, l 고른 시군의 특보) */
+.wxl{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.wxl>span{position:absolute;left:0;top:0;display:flex}.wxl>span svg{display:block;width:var(--s,17px);height:var(--s,17px)}
+.wxw{position:absolute;display:flex;flex-direction:column;gap:3px}.wxw.r{right:14px;top:44px}.wxw.l{left:8px;top:50px}
+.wxw div{display:flex;align-items:center;gap:5px}.wxw b{font-weight:700;font-size:13px;line-height:1.15;text-shadow:0 0 3px #0a121b,0 0 3px #0a121b,0 1px 6px #0a121b}
+.wxw small{display:block;font-size:12px;color:#fff}.wxw em{font-style:normal;color:var(--c)}.wxw svg{width:30px;height:30px}.wxw.l svg{width:23px;height:23px}
 /* 지도 오른쪽 아래 — 전체 · 제목 · 범례 · 누적/60분/15분 */
 .map .br{position:absolute;right:6px;bottom:6px;z-index:1;display:flex;flex-direction:column;align-items:flex-end;gap:4px;pointer-events:none}
 .map .br>*{pointer-events:auto}
@@ -40,13 +47,11 @@ button{font:inherit;color:inherit}
 .map .lg{display:flex;align-items:center;gap:2px;white-space:nowrap;font-size:10px;background:#000a;padding:2px 5px;border-radius:6px;pointer-events:none}.map .lg[hidden]{display:none}
 #m-lg{pointer-events:auto;cursor:pointer}#m-lg em{font-style:normal;color:var(--sub);margin-left:4px}  /* 범례를 누르면 단색 ⇄ 여러 색 */
 .map .lg i{display:inline-block;width:12px;height:8px;border-radius:2px}
-/* 특보 켬/끔 · 전체 — 범례 위 한 줄. 켜면 비 위에 시군 테두리 띠, 「특보」 탭이면 시군을 칠한다 */
+/* 읍면동 ⇄ 단추 — 범례 위 한 줄 */
 .map .bb{display:flex;gap:4px}
 .map .alt{border:1px solid var(--line);background:#000b;border-radius:9px;padding:5px 10px;font-size:12px;cursor:pointer;color:var(--sub)}
 .map .alt.on{border-color:#E8B23A;color:#ffd27a;background:#2b230fdd}.map .alt[hidden]{display:none}
-.map .lg i.ab{background:none;box-shadow:inset 0 0 0 2px var(--c)}
-.map .lg i.ln{width:14px;height:0;border-top:2px solid #c9d6e3;background:none}.map .lg i.ln.watch{border-top-style:dashed}
-.map .lg i.ln.severe{border-top-width:3px;border-top-color:#fff}   /* 중대경보 — 굵은 실선(지도에서는 흐른다) */.map .lg i.af{background:var(--c)}
+.tip .tl{display:flex;align-items:center;gap:3px}.tip .tl svg{width:16px;height:16px}
 .map .tip{position:absolute;pointer-events:none;background:#000d;border:1px solid var(--line);border-radius:7px;padding:3px 7px;font-size:12px;white-space:nowrap;transform:translate(-50%,-120%)}
 .map .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--tx);font-size:13px;text-align:center;padding:20px;pointer-events:none;background:#0a121bb8;text-shadow:0 1px 2px #000}
 .map .msg[hidden]{display:none}  /* display:flex 가 hidden 을 이기지 않게 — 지도를 그린 뒤에도 '불러오는 중…'이 남던 것 */
@@ -78,7 +83,7 @@ button{font:inherit;color:inherit}
 /* 왼쪽 작은 세로 범례(하동 옆 빈 바다) — 누르면 단색 ⇄ 여러 색 */
 .map .bl{position:absolute;left:6px;bottom:6px;z-index:1;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
 .map .lg.v{flex-direction:column;align-items:flex-start;gap:0;padding:3px 5px;font-size:9.5px;line-height:12px}
-.map .lg.v span{display:flex;align-items:center;gap:3px}.map .lg.v i{width:9px;height:8px}.map .lg.v .u{color:var(--sub)}
+.map .lg.v span{display:flex;align-items:center;gap:3px}.map .lg.v i{width:9px;height:8px}.lg.v svg{width:14px;height:14px;margin:-1px -1px -1px -2px}.map .lg.v .u{color:var(--sub)}
 .top .tm{display:none}
 .chip.alt-c{color:var(--sub)}.chip.alt-c.on{border-color:#E8B23A;color:#ffd27a;background:#2b230fdd}
 .deck{padding:4px 10px}.deck .dl{display:flex;flex-direction:column;justify-content:center}
@@ -112,30 +117,28 @@ button{font:inherit;color:inherit}
 /* 특보 층 — 지도 자리에 특보 칸들(나눠 · 겹쳐 · 하나씩), 아래 특보별 세부 */
 .map .alv[hidden]{display:none}
 .map .alv{position:absolute;inset:0;z-index:0;display:grid;gap:3px;background:#0a121b;align-content:start;justify-content:space-between}
-.map.alm #cv,.map.alm #cv2,.map.alm #m-lg,.map.alm #m-alg,.map.alm #m-fit,.map.alm .bb,.map.alm #m-tip,.map.alm #m-msg{display:none}
+.map.alm #cv,.map.alm #m-wx,.map.alm #m-lg,.map.alm #m-alg,.map.alm #m-fit,.map.alm .bb,.map.alm #m-tip,.map.alm #m-msg{display:none}
 .alv .ap{position:relative;border-radius:8px;overflow:hidden;background:#0d1520}.alv .ap canvas{display:block}
 .alv .aph{position:absolute;left:6px;top:3px;right:5px;display:flex;align-items:center;gap:5px;font-size:12px;pointer-events:none;white-space:nowrap}
-.alv .aph.big{top:6px;right:auto}.alv .aph b{display:flex;align-items:center;gap:4px}
-.alv .aph .dot{width:8px;height:8px;border-radius:4px}.alv .aph .lvk{display:flex;gap:5px;font-size:9.5px;color:#b8c7d6;margin-left:auto}.alv .aph.big .lvk{margin-left:8px}
-.alv .aph .lvk span{display:flex;align-items:center;gap:2px}.alv .anv{font-size:10.5px;color:var(--sub);margin-left:6px}
-.alv .anone{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;margin:0;color:var(--sub);font-size:12.5px}
+.alv .aph.big{top:6px;right:auto}.alv .aph b{display:flex;align-items:center;gap:3px}.alv .aph b svg{width:17px;height:17px}.alv .aph.big b svg{width:21px;height:21px}
+.alv .key{position:absolute;right:5px;bottom:5px}
+.alv .aph .lvk{display:flex;gap:5px;font-size:9.5px;color:#b8c7d6;margin-left:auto}.alv .aph.big .lvk{margin-left:8px}
+.alv .aph .lvk span{display:flex;align-items:center;gap:1px}.alv .aph .lvk svg,.alv .ainf svg{width:13px;height:13px}
+.alv .anone{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;margin:0;color:var(--tx);font-size:12.5px}.alv .anone span{background:#0d1520e6;border-radius:14px;padding:5px 13px}
 .alv .adots{position:absolute;left:0;right:0;bottom:5px;display:flex;justify-content:center;gap:5px}.alv .adots i{width:6px;height:6px;border-radius:3px;background:#3a4b5e}.alv .adots i.on{background:var(--acc)}
 .alv .ainf{display:flex;flex-direction:column;justify-content:center;gap:5px;padding:8px 10px;font-size:10.5px;color:#b8c7d6}.alv .ainf span{display:flex;align-items:center;gap:5px}
 .alv .ap.in-left{animation:dkL .22s ease-out}.alv .ap.in-right{animation:dkR .22s ease-out}
-i.sw{display:inline-block;border-radius:2px;background:var(--c);flex:none}i.sw[data-h]{background:repeating-linear-gradient(135deg,var(--c) 0 1.6px,color-mix(in oklab,var(--c) 20%,transparent) 1.6px 4px)}
-i.sw[data-d]{background:color-mix(in oklab,var(--c) 18%,transparent);border:1.2px dashed var(--c);box-sizing:border-box}
-.dl.alk{overflow:hidden;padding-bottom:4px}.dl.alk.scr{overflow-y:auto;touch-action:pan-y}
+.dl.alk{overflow:hidden;padding-bottom:4px;word-break:keep-all}.dl.alk.scr{overflow-y:auto;touch-action:pan-y}
 .alk .alb{display:flex;align-items:center;gap:6px;padding:3px 0 4px}.alk .sg{display:flex;background:#121c28;border-radius:9px;padding:2px}
 .alk .alb button{border:0;background:none;color:var(--sub);font:inherit;font-size:11.5px;padding:2px 9px;border-radius:7px;cursor:pointer}.alk .sg button.on{background:#2a3a4e;color:#fff;font-weight:600}
-.alk .alb .pre{margin-left:auto;padding:2px 4px}.alk .alb .pre.on{color:#F5C04A}
-.alk .asea{display:flex;align-items:baseline;gap:6px;padding:5px 8px;border-radius:8px;background:#121c28;font-size:12px;margin-bottom:2px}
-.alk .asea .k{color:#6FA8FF;flex:none}.alk .asea b{flex:none}.alk .asea .r{color:#dbe5ef;min-width:0}.alk .asea .t{margin-left:auto;color:var(--sub);font-size:11px;flex:none}
-.alk .acd{display:flex;flex-direction:column;padding:6px 0 6px 11px;border-bottom:1px solid var(--line);position:relative}
-.alk .acd::before{content:"";position:absolute;left:0;top:7px;bottom:7px;width:4px;border-radius:2px;background:var(--c)}
-.alk .ah{display:flex;align-items:baseline;gap:6px}.alk .ah b{font-size:14px}.alk .ah small,.alk .alh small{color:var(--sub);font-size:11px}
-.alk .al1{margin-top:2px}.alk .alh{display:flex;align-items:center;gap:5px;font-size:12px}.alk .als{font-size:12.5px;color:#dbe5ef;padding-left:16px}
+.alk .alb .pre{margin-left:auto;padding:2px 4px}.alk .alb .pre.on{color:#dbe5ef}
+.alk .asea{display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:8px;background:#121c28;font-size:12px;margin-bottom:2px}
+.alk :is(.asea,.apre) svg{width:18px;height:18px;flex:none;margin:-2px 0}.alk .ah svg{width:24px;height:24px;flex:none}.alk .asea b{flex:none}.alk .asea .r{color:#dbe5ef;min-width:0}.alk .asea .t{margin-left:auto;color:var(--sub);font-size:11px;flex:none}
+.alk .acd{display:flex;flex-direction:column;padding:6px 0;border-bottom:1px solid var(--line)}
+.alk .ah{display:flex;align-items:center;gap:6px}.alk .ah b{font-size:14px}.alk .ah small,.alk .alh small{color:var(--sub);font-size:11px}
+.alk .al1{margin-top:4px;border-left:3px solid var(--c);padding-left:8px}.alk .alh{display:flex;align-items:center;gap:5px;font-size:12px}.alk .alh b{color:var(--c)}.alk .als{font-size:12.5px;color:#dbe5ef}
 .alk sup{font-size:9px;color:#9fb2c6;margin-left:1px}
-.alk .apre{padding:6px 0;font-size:12px;color:#c9d6e3;display:flex;flex-direction:column;gap:2px}.alk .apre>b{color:#F5C04A}.alk .apre small{color:var(--sub)}
+.alk .apre{padding:6px 0;font-size:12px;color:#c9d6e3;display:flex;flex-direction:column;gap:2px}.alk .apre>b{color:var(--al-pre)}.alk .apre>div{display:flex;align-items:center;gap:5px}.alk .apre small{color:var(--sub)}
 
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 10px 8px;margin-top:10px}
 .card h3{margin:0 0 6px;font-size:14px;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}.card h3 small{font-weight:400;color:var(--sub);font-size:11.5px}
@@ -251,7 +254,8 @@ i.sw[data-d]{background:color-mix(in oklab,var(--c) 18%,transparent);border:1.2p
 <div class="sheet" id="sheet"></div>
 <div class="toast" id="toast"></div>
 <script src="/vendor/topojson-client.min.js"></script>
-<!-- ?v= — Cloudflare 가 js 를 4시간 캐시한다(html 은 no-cache). js/m.js 를 고치면 이 값을 올린다 -->
-<script src="/js/m.js?v=20261217c"></script>
+<!-- ?v= — Cloudflare 가 js 를 4시간 캐시한다(html 은 no-cache). js/m.js · js/04b-wxart.js · css/wx.css 를 고치면 이 값을 올린다 -->
+<script src="/js/04b-wxart.js?v=20261226a"></script>
+<script src="/js/m.js?v=20261226a"></script>
 </body>
 </html>

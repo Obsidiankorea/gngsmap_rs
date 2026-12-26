@@ -24,13 +24,13 @@ const htAlerts = () => (HT_EX ? [{ name: "폭염경보", lv: "warn", where: ["�
   : (HT_AL?.land || []).filter(g => /폭염/.test(g.name)));
 async function loadHeat() {
   clearTimeout(HT_T);
-  if (!HEAT && !OV.has("temp")) { HT = null; drawHeat(); return; }
+  if (!HEAT && !OV.has("temp")) { HT = null; drawHeat(); marksLate(); return; }
   if (COLD) { try { CD = await getJson("/api/cold"); } catch (e) { CD = { err: e.message, rows: [] }; } }
   else { try { HT = await getJson("/api/heat"); } catch (e) { HT = { err: e.message, rows: [] }; } }
   if (HEAT) {
     try { const j = test ? testAlerts() : await getJson("/api/alerts"); HT_AL = parseAlerts(j); } catch { HT_AL = null; }
   }
-  drawHeat(); renderHeat();
+  drawHeat(); marksLate(); renderHeat();
   HT_T = setTimeout(loadHeat, 5 * 60 * 1000);
 }
 /* 화면을 바꿀 때 한 번 — 폭염으로: 붉게 달아오르며 해가 돈다 · 호우로: 화면 가득 빗줄기 · 겨울로: 눈송이. 누를 때만(켤 때 · 저장 없이 맞출 때는 안 한다) */
@@ -65,6 +65,11 @@ function setHeat(on, save = true, cold = false) {
   if (V) placeSw();
 }
 /* 지도 — 폭염 화면이면 시군 면 + 큰 숫자, 호우 화면에서 '기온'을 켰으면 시군 이름 밑에 작은 숫자 */
+/* 기온 글자 자리 — 이름 옆 그림 · 강수 값이 비킨다 */
+function tempBoxes() {
+  return !HT || !(OV.has("temp") || HEAT) ? [] : FEAT.filter(t => t.properties.kind !== "nb").map(({ properties: p }) => {
+    const x = V.toX(p.lx), y = V.toY(p.ly), f = FSN; return { x0: x - f * 0.85, x1: x + f * 0.85, y0: y + f * 0.6, y1: y + f * 1.25 }; });
+}
 function drawHeat() {
   const t = $("tempg");
   if (!t) return;
@@ -78,8 +83,7 @@ function drawHeat() {
   const fill = HEAT ? gn.map(ft => [ft, htCol(by[ft.properties.sigun].ta), lvOf[ft.properties.sigun] || ""]) : [];
   glData("heat", fill.map(([ft, c, lv]) => ft.properties.sigun + c + lv).join(), () => fill.map(([ft, col, lv]) => glF(ft.geometry, { col, lv })));
   t.innerHTML = !(HEAT || OV.has("temp")) ? "" : gn.map(ft => {
-    const p = ft.properties, r = by[p.sigun], st = nameStack(p.sigun), fs = FSN * (HEAT ? .78 : .52) * (st.n ? 0.85 : 1), x = V.toX(p.lx);
-    const y = (HEAT || !st.n ? V.toY(p.ly) + FSN * .62 : st.below(p.ly)) + fs * .62;   // 호우 화면이면 딱지들 밑(05 nameStack)
+    const p = ft.properties, r = by[p.sigun], fs = FSN * (HEAT ? .78 : .52), x = V.toX(p.lx), y = V.toY(p.ly) + FSN * .62 + fs * .62;
     return `<text class="${HEAT ? "b" : ""}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" style="font-size:${fs.toFixed(1)}px;stroke-width:${(fs * .2).toFixed(1)}px${HEAT ? "" : `;fill:${r.ta >= HT_ST[3] ? htCol(r.ta) : "var(--ink)"}`}">${r.ta.toFixed(1)}°</text>`;
   }).join("");
 }

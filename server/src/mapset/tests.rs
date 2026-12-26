@@ -133,3 +133,15 @@ fn missing_row_starts_from_defaults_without_python() {
     // nopy 가 꺼져 있으면(시험 기본) 예전처럼 넘긴다
     assert!(put(&con, &body, now).unwrap().is_none());
 }
+
+/// 바다 위젯 [특보] 탭 — 파이썬 판에는 없던 값이라 정답표(truth.jsonl) 밖에서 본다
+#[test]
+fn sea_widget_takes_alert_tab() {
+    for (v, ok) in [("alert", true), ("avg", true), ("alerts", false)] {
+        let Some(PyVal::Dict(b)) = loads(&format!(r#"{{"sea_w": "{v}"}}"#)) else {
+            unreachable!()
+        };
+        let mut cur = VIEW.0.clone();
+        assert_eq!(apply(&mut cur, &b, now()).is_ok(), ok, "{v}");
+    }
+}

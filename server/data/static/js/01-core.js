@@ -349,11 +349,11 @@ function buildBase() {
       style="font-size:${f.toFixed(1)}px;stroke-width:${(f * 0.16).toFixed(1)}px">${p.sigun}</text>`;
   }).join("");
   $("over").innerHTML =
-    `<defs><clipPath id="selclip"><path id="selcp"/></clipPath></defs><g id="walerts"></g><g id="wsnow"></g><path id="hl"/><path id="selh"/><path id="sel"/><g id="wping"></g><g id="emdn"></g><g id="wlab"></g><g id="stns"></g><g id="safg"></g><g id="rivr"></g><g id="tidr"></g><g id="labels"></g><g id="names">${names}</g><g id="tempg"></g>`
+    `<defs><clipPath id="selclip"><path id="selcp"/></clipPath></defs><g id="walerts"></g><g id="wsnow"></g><path id="hl"/><path id="selh"/><path id="sel"/><g id="wping"></g><g id="emdn"></g><g id="wlab"></g><g id="stns"></g><g id="safg"></g><g id="rivr"></g><g id="tidr"></g><g id="labels"></g><g id="wsnc"></g><g id="names">${names}</g><g id="tempg"></g>`
     + `<g id="wbadge"></g><g id="ranks"></g><g id="hot"></g>`;
   HL = null;
-  drawAlerts();
-  drawSnow();
+  drawAlerts(false);
+  drawSnow();                           // 이름 옆 그림(특보 · 눈)은 여기서 한 번에 놓는다(drawMarks)
   drawRanks();
   drawHeat();
   drawSel();
@@ -439,13 +439,10 @@ const seaA = () => SEA_A[SET.sea_grid] ?? SEA_A.dim;
 const OFF = new Map();
 function offscreen(gr) {
   const steps = stepsOf(kind), fac = factor(), css = colsOf(kind), sa = seaA();
-  const pm = snowPtyMask(gr.grid, gr.h, gr.w);           // 눈 · 눈/비 오는 읍면동 칸 — 그 칸은 초록 · 보라 단계로(06f)
-  const key = gr.ck + "|" + steps.join(",") + "|" + fac + "|" + css.join(",") + "|" + document.documentElement.dataset.theme + "|" + sa + "|" + (pm ? pm.key : "");
-  if (OFF.has(key)) { if (pm) snowScales(gr, pm, fac); return OFF.get(key); }   // 범례 눈금은 지금 그림에 맞춘다
+  const key = gr.ck + "|" + steps.join(",") + "|" + fac + "|" + css.join(",") + "|" + document.documentElement.dataset.theme + "|" + sa;
+  if (OFF.has(key)) return OFF.get(key);
   const { h, w, u, grid } = gr;
   const table = lut(steps, fac, css), land = landMask(grid, h, w);
-  const sc = pm ? snowScales(gr, pm, fac) : null;      // 눈 · 눈/비 자기 눈금(그 칸 최댓값에 맞춤)
-  const tabs = pm ? [table, sc.snow ? lut(sc.snow.steps, fac, sc.snow.cols) : table, sc.mix ? lut(sc.mix.steps, fac, sc.mix.cols) : table] : null;
   const img = document.createElement("canvas"); img.width = w; img.height = h;
   const ic = img.getContext("2d"), id = ic.createImageData(w, h), px = new Uint32Array(id.data.buffer);
   const miss = document.createElement("canvas"); miss.width = w; miss.height = h;
@@ -457,7 +454,7 @@ function offscreen(gr) {
       const v = u[src + c];
       if (v === MISSING) {
         if (land[src + c]) { mp[dst + c] = 0xff000000; nmiss++; }
-      } else if (land[src + c] || sa === 1) px[dst + c] = (tabs ? tabs[pm.m[src + c]] : table)[v];
+      } else if (land[src + c] || sa === 1) px[dst + c] = table[v];
       else if (sa) { const t = table[v]; px[dst + c] = (t & 0xffffff) | (Math.round((t >>> 24) * sa) << 24); }
     }
   }
@@ -484,14 +481,14 @@ function draw(fade = false) {
 function drawLabels() {
   const g = $("labels");
   if (!g) return;
-  if (!CURSTAT || !V || !V.s || BV.on) { g.innerHTML = ""; LABELBOX = NAMEBOX.concat(ALERTBOX); drawStations(); return; }
+  if (!CURSTAT || !V || !V.s || BV.on) { g.innerHTML = ""; LABELBOX = NAMEBOX.concat(ALERTBOX, SNBOX, tempBoxes()); drawStations(); return; }
   const fac = factor(), min = stepsOf(kind)[0];
   const rows = CURSTAT.rows.filter(r => r.kind === "gn" && r.max != null && r.max * fac >= min && r.where)
     .sort((a, b) => b.max - a.max);
   const fs = Math.max(14, Math.min(58, V.u * 6.2)), fs2 = fs * 0.62;
   // 다른 시군의 점 바로 옆에 붙으면 누구 값인지 헷갈린다 — 점 자리도 미리 비워 둔다
   const pr = fs * 0.45;
-  const placed = NAMEBOX.concat(ALERTBOX, rows.map(r => {
+  const placed = NAMEBOX.concat(ALERTBOX, SNBOX, tempBoxes(), rows.map(r => {
     const x = V.toX(r.where.col), y = V.toY(r.where.row);
     return { x0: x - pr, x1: x + pr, y0: y - pr, y1: y + pr };
   })), out = [];
@@ -527,7 +524,7 @@ function drawLabels() {
           style="font-size:${fs2.toFixed(1)}px;stroke-width:${(fs2 * 0.18).toFixed(1)}px">${emd}</text>` : ""));
   }
   g.innerHTML = out.join("");
-  LABELBOX = placed;                     // 관측소 글자가 피해 갈 자리(이름·특보 딱지·최대 라벨)
+  LABELBOX = placed;                     // 관측소 글자가 피해 갈 자리(이름 · 기온 · 이름 옆 특보 · 눈 그림 · 적설 딱지 · 최대 라벨)
   drawStations();
 }
 
@@ -549,24 +546,17 @@ function buildLegend() {
   const tip = richOn() && !HOURLY.has(kind) ? "다양한 색조 — 기상청 QPF 범례 색을 다 쓴다(한 색에 서너 색조). 누적 눈금은 스무 칸 남짓 고른 간격, 끝 눈금은 자료를 바짝 따른다. 누르면 청색 · 오른쪽 클릭으로 고르기"
     : kma ? (HOURLY.has(kind) ? `기상청 레이더 색(예측 분포 그림 범례에서 뽑은 색 · 같은 ㎜/h 경계)${richOn() ? " — 다양한 색조도 시간 강수는 레이더 경계 그대로" : ""} — 누르면 ${richOn() ? "청색" : "다양한 색조"}`
                                       : "기상청 레이더 색 — 누적은 레이더에 같은 자가 없어 눈금을 열 칸 남짓으로 잘게 나누고 색을 레이더 범례에서 고르게 빌렸다(약한 쪽은 바탕 쪽으로). 누르면 다양한 색조")
-                  : "누르면 기상청 레이더 색으로(노랑 · 빨강 · 보라가 특보 선 색과 겹친다)";
+                  : "누르면 기상청 레이더 색으로";
   // 15분: 기상청 색이면 늘 ×4(레이더는 시간당 자) — 단추는 켠 채 잠근다
   const x4b = kind !== "obs15" ? "" : kma
     ? `<button id="b-x4" class="on" disabled title="기상청 레이더 색은 시간당(㎜/h) 자라 15분 값을 ×4 로 본다 — 청색으로 돌리면 고를 수 있다">×4 환산</button>`
     : `<button id="b-x4" class="${x4 ? "on" : ""}" title="15분 값을 ×4 — 시간당 기세로 60분치·특보 기준과 같은 자로 본다">${x4 ? "×4 환산" : "그대로"}</button>`;
-  const sn = snowCols(bh);                               // 눈 올 때 — 비 띠 옆에 눈 · 눈/비 세로 띠(각자 눈금 · 글자는 띠 안에). 비만이면 글자는 띠 밖
-  const rainRows = `<div class="rows${sn ? " in" : ""}" style="--ch:${ch.toFixed(1)}px"><div class="band" title="${tip}" style="height:${bh}px">${cells}</div><div class="ticks">${ticks}</div></div>`;
-  const html = `<div class="lt">${unit}${x4b}</div>
-    ${sn ? `<div class="lcols"><div class="lcol"><div class="lh">비</div>${rainRows}</div>${sn}</div>` : rainRows}
+  lg.innerHTML = `<div class="lt">${unit}${x4b}</div>
+    <div class="rows" style="--ch:${ch.toFixed(1)}px"><div class="band" title="${tip}" style="height:${bh}px">${cells}</div><div class="ticks">${ticks}</div><div id="lg-wx">${markKeys()}</div></div>
     ${PAL !== "blue" && !kma ? `<div class="note">기상청 색을 아직 못 받았다 — 예측 분포 그림을 한 번 받으면 생긴다. 지금은 청색</div>` : ""}
     ${ACCK.has(kind) && (!CASE || accFix()) ? `<div class="note" title="${accFix() ? `눈금을 ${scTop()}㎜ 끝으로 고정했다(${ACC_FIXED_NOTE[scTop()]})${SLIDE_SC ? " — 화면 재생에서 이 화면만" : " — 화면 모두 같이"}. ` : "누적 눈금은 자료 크기에 맞춰 자동으로 고른다 — 경남 시군 최대 중 가장 큰 값이 끝 눈금 근처에 오게. 갱신해서 커지면 곧바로, 작아지면 다 들 때 바뀐다. "}범례를 오른쪽 클릭하면 색(청색 · 기상청 색 · 다양한 색조)과 눈금(자동 · 30 · 60 · 150 · 300 · 800㎜)을 고른다">${accFix() ? `고정 눈금 ${scTop()}㎜${SLIDE_SC ? " · 이 화면" : ""}` : richOn() ? `자동 눈금 · 끝 ${st.at(-1)}` : "자동 눈금"}${ACC_HI[kind] != null && !CASE ? ` · 최대 ${(+ACC_HI[kind]).toFixed(ACC_HI[kind] >= 100 ? 0 : 1)}㎜` : ""}</div>` : ""}
     <div class="sw"><b class="h"></b>결측(땅)</div>
     <div class="sw"><b style="background:var(--land)"></b>0 · 비 없음</div>${snowLegend()}`;
-  const wait = lgSwap(lg, html, !!sn);                   // 눈 띠가 빠질 때는 미끄러져 나간 뒤 바꾼다
-  if (wait) { wait.then(() => lgWire(lg, kma)); return; }
-  lgWire(lg, kma);
-}
-function lgWire(lg, kma) {
   const b = $("b-x4");
   if (b && !kma) b.onclick = () => { x4 = !x4; saveSetting({ x4 }); buildLegend(); draw(); paintHead(); };
   lg.querySelector(".band").onclick = togglePal;
@@ -619,7 +609,7 @@ function lgPop(ev) {
   };
 }
 // 오른쪽 클릭 — 색은 모든 층, 눈금은 누적 층만(시간 강수는 시우량 눈금 하나)
-$("legend").addEventListener("contextmenu", ev => { ev.preventDefault(); if (ev.target.closest?.("[data-sk]")) snowColPop(ev); else lgPop(ev); });
+$("legend").addEventListener("contextmenu", ev => { ev.preventDefault(); lgPop(ev); });
 document.addEventListener("pointerdown", ev => { if (!$("lg-pop").hidden && !ev.target.closest?.("#lg-pop")) lgPop(null); });
 
 /* ── 머리 ─────────────────────────────────────────────────────────── */

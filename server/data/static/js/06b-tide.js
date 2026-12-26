@@ -18,22 +18,26 @@ function tdSpringChip() {
 }
 async function loadTide() {
   clearTimeout(TID_T);
-  if (!OV.has("tide") || CASE) { TID = null; tidePop(null); drawTide(); renderTideLegend(); renderLyIcons(); return; }
+  if (!OV.has("tide") || CASE) { TID = null; tidePop(null); drawTide(); marksLate(); renderTideLegend(); renderLyIcons(); return; }
   try { TID = await getJson("/api/tide"); } catch (e) { TID = { err: e.message }; }
-  drawTide(); renderTideLegend(); renderLyIcons();
+  drawTide(); marksLate(); renderTideLegend(); renderLyIcons();
   TID_T = setTimeout(loadTide, 5 * 60 * 1000);
+}
+/* 지점 상자의 자리와 글 — 관측소 바로 아래(바다 쪽). 이름 옆 특보 그림(05 drawMarks)도 이 자리를 비킨다 */
+function tdBox(s) {
+  const fs = Math.max(10.5, Math.min(14, V.u * 2.3)), x = V.toX(s.x), y = V.toY(s.y) + 5;
+  const val = `${Math.round(s.v)}${s.diff != null ? ` (${s.diff >= 0 ? "+" : ""}${s.diff.toFixed(1)})` : ""}`;
+  const w = Math.max(s.name.length * fs * 1.05, val.length * fs * 0.64) + 10, h = fs * 2.7;
+  return { x0: x - w / 2, x1: x + w / 2, y0: y, y1: y + h, s, x, w, h, fs, val };
 }
 function drawTide() {
   const g = $("tidr");
   if (!g) return;
   TID_HIT = [];
   if (!OV.has("tide") || !V || !V.s || !TID?.rows) { g.innerHTML = ""; return; }
-  const fs = Math.max(10.5, Math.min(14, V.u * 2.3));
   g.innerHTML = TID.rows.filter(s => s.x != null).map(s => {
-    const x = V.toX(s.x), y = V.toY(s.y), val = `${Math.round(s.v)}${s.diff != null ? ` (${s.diff >= 0 ? "+" : ""}${s.diff.toFixed(1)})` : ""}`;
-    const w = Math.max(s.name.length * fs * 1.05, val.length * fs * 0.64) + 10, h = fs * 2.7;
-    const bx = x - w / 2, by = y + 5;                       // 관측소 바로 아래(바다 쪽)
-    TID_HIT.push({ x0: bx, x1: bx + w, y0: by, y1: by + h, s });
+    const b = tdBox(s), { x0: bx, y0: by, x, w, h, fs, val } = b;
+    TID_HIT.push(b);
     return `<g class="td"><rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="5" style="stroke:${tdColOf(s, s.stage)}"/>`
       + `<text class="n" x="${x.toFixed(1)}" y="${(by + h * 0.3).toFixed(1)}" style="font-size:${(fs * 0.92).toFixed(1)}px">${escH(s.name)}</text>`
       + `<text class="v" x="${x.toFixed(1)}" y="${(by + h * 0.72).toFixed(1)}" style="font-size:${fs.toFixed(1)}px">${escH(val)}</text></g>`;
