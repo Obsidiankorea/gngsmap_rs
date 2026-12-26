@@ -746,7 +746,7 @@ function lineLabels(feats, nameOf, cls, fk, placed, out) {
 }
 
 /* 재생 막대 — 범례 오른쪽 ~ 패널 왼쪽 빈자리 가운데. 막대(약 880px)가 그보다 넓으면 눈금 줄(TRK.Wt)을 줄인다.
-   ⚠️ FHD 를 125%(1536px)로 띄우고 패널을 열면 지도 칸이 976px — 막대 왼끝이 범례(결측·비 없음) 밑으로 들어갔다.
+   ⚠️ FHD 를 125%(1536px)로 띄우고 패널을 열면 지도 칸이 976px — 막대 왼끝이 범례 밑으로 들어갔다.
    ⚠️ 막대에 zoom(--k)이 걸려 있어 left 도 그만큼 곱해진다 — 나눠 둔다 */
 function placePlay() {
   if (!V) return;
@@ -758,6 +758,7 @@ function placePlay() {
     if (Math.abs(want - TRK.Wt) > 3) { TRK.Wt = want; p.dataset.sig = ""; buildPlay(); }
   }
   $("stage").style.setProperty("--playx", ((x0 + x1) / 2 / V.k).toFixed(0) + "px");
+  placeSnowList();                         // 패널을 여닫으면 쌓인 눈 목록도 새 가운데로
   placeSw();                               // 재생 막대가 생기거나 옮겼다 — 바다 위젯이 피해 간다
 }
 function setTL(on, save = true) {

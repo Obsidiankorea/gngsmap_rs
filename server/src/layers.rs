@@ -1,19 +1,20 @@
 //! 지도 · 게시판 읽기 경로 — 파이썬 판 DB · state 파일을 그대로 읽어 내주는 것들.
 //!
-//! - GET /api/snow — snow.latest(): 가장 새 적설 스냅샷
+//! - GET /api/snow — snow.latest(): 가장 새 적설 스냅샷 + 지점마다 그 시각의 기온(ta)
 //! - GET /api/bangjae — queries.bangjae_rain(): 스방 시군 평균 강수량
 //! - GET /api/posts · /api/posts/popup — posts.all_posts · popups
 //! - GET /api/sansatai/history — sansatai.history · risk_history
 //! - GET /api/safety/flood — state/cache/safety_flood.json 그대로
 //! - GET /api/slide/vuln — data/geo/slide_vuln.json(사본) 그대로
 
-use std::net::SocketAddr;
+use std::{collections::HashMap, net::SocketAddr};
 
 use axum::{
     extract::{ConnectInfo, RawQuery, Request, State},
     http::{HeaderValue, header},
     response::{IntoResponse, Response},
 };
+use chrono::{NaiveDateTime, TimeDelta};
 use rusqlite::{Connection, OptionalExtension, types::Value as Sql};
 use serde_json::{Map, Value, json};
 
@@ -44,9 +45,52 @@ pub async fn snow(
     req: Request,
 ) -> Response {
     ported::read(app, peer, req, |_, con| {
-        Ok(snow_latest(con)?.map(|v| no_store(&v)))
+        let Some(mut v) = snow_latest(con)? else {
+            return Ok(None);
+        };
+        snow_ta(con, &mut v)?;
+        Ok(Some(no_store(&v)))
     })
     .await
+}
+
+/// 적설 지점마다 그 시각의 기온 `ta`(℃)와 그 값의 정시 `ta_tm`.
+/// 정시 관측(obs_hourly)은 적설보다 몇 분 늦게 들어온다 — 아직 없으면 두 시간 전까지의 가장 새 값을,
+/// 그보다 묵은 값은 붙이지 않는다(지금 어는지 보려는 값이다).
+fn snow_ta(con: &Connection, v: &mut Value) -> rusqlite::Result<()> {
+    let at = v
+        .get("tm")
+        .and_then(Value::as_str)
+        .and_then(|t| NaiveDateTime::parse_from_str(t, "%Y%m%d%H%M").ok());
+    let Some((at, list)) = at.zip(v.get_mut("stations").and_then(Value::as_array_mut)) else {
+        return Ok(());
+    };
+    let hour = |h| {
+        (at - TimeDelta::hours(h))
+            .format("%Y-%m-%d %H:00")
+            .to_string()
+    };
+    let mut ta: HashMap<String, (String, f64)> = HashMap::new();
+    let mut q = con.prepare(
+        "SELECT stn, tm, ta FROM obs_hourly \
+         WHERE ta IS NOT NULL AND tm >= ?1 AND tm <= ?2 ORDER BY tm",
+    )?;
+    for r in q.query_map([hour(2), hour(0)], |r| {
+        Ok((r.get(0)?, (r.get(1)?, r.get(2)?)))
+    })? {
+        let (stn, x): (String, (String, f64)) = r?;
+        if -50.0 < x.1 && x.1 < 60.0 {
+            ta.insert(stn, x); // 시각 차례라 새 값이 남는다
+        }
+    }
+    for s in list.iter_mut().filter_map(Value::as_object_mut) {
+        let got = s.get("stn").and_then(Value::as_str).and_then(|n| ta.get(n));
+        if let Some((tm, t)) = got {
+            s.insert("ta".into(), json!(t));
+            s.insert("ta_tm".into(), json!(tm));
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn snow_latest(con: &Connection) -> anyhow::Result<Option<Value>> {
@@ -344,6 +388,42 @@ pub async fn slide_vuln(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snow_gets_temperature() {
+        let con = Connection::open_in_memory().unwrap();
+        con.execute_batch(
+            "CREATE TABLE obs_hourly (stn TEXT, tm TEXT, ta REAL);
+             INSERT INTO obs_hourly VALUES
+               ('935', '2026-12-21 00:00', 0.9), ('935', '2026-12-21 01:00', 0.3),
+               ('872', '2026-12-20 23:00', -8.0), ('872', '2026-12-21 01:00', NULL),
+               ('284', '2026-12-20 22:00', -2.7), ('946', '2026-12-21 02:00', -4.4),
+               ('285', '2026-12-21 01:00', -99.9);",
+        )
+        .unwrap();
+        let mut v = json!({"tm": "202612210100", "stations": [
+            {"stn": "935"}, {"stn": "872"}, {"stn": "284"}, {"stn": "946"}, {"stn": "285"}]});
+        snow_ta(&con, &mut v).unwrap();
+        let s = &v["stations"];
+        assert_eq!(
+            (&s[0]["ta"], &s[0]["ta_tm"]),
+            (&json!(0.3), &json!("2026-12-21 01:00"))
+        );
+        // 그 시각 값이 없으면 두 시간 전까지의 새 값 — 자정을 넘어도
+        assert_eq!(
+            (&s[1]["ta"], &s[1]["ta_tm"]),
+            (&json!(-8.0), &json!("2026-12-20 23:00"))
+        );
+        // 더 묵은 값 · 적설보다 나중 값 · 엉뚱한 값은 붙이지 않는다
+        for i in 2..5 {
+            assert!(s[i].get("ta").is_none(), "{}", s[i]);
+        }
+        // 눈이 없을 때의 빈 답(시각 없음)은 그대로
+        let empty = json!({"active": false, "stations": [], "fetched_at": null});
+        let mut v = empty.clone();
+        snow_ta(&con, &mut v).unwrap();
+        assert_eq!(v, empty);
+    }
 
     #[test]
     fn slide_vuln_parses() {

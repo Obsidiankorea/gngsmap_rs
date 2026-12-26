@@ -4,7 +4,7 @@ use chrono::NaiveDateTime;
 use rusqlite::Connection;
 
 use super::{CHOICES, OVERLAYS, SHOW_T, VIEW, apply, put, tuple_texts};
-use crate::pyjson::{PyVal, dumps, loads, set};
+use crate::pyjson::{PyVal, dumps, get, loads, set};
 
 const TRUTH: &str = include_str!("truth.jsonl");
 /// truth.py 의 STORED
@@ -134,14 +134,29 @@ fn missing_row_starts_from_defaults_without_python() {
     assert!(put(&con, &body, now).unwrap().is_none());
 }
 
-/// 바다 위젯 [특보] 탭 — 파이썬 판에는 없던 값이라 정답표(truth.jsonl) 밖에서 본다
+/// 바다 위젯 [특보] 탭 · 모양 · 쌓인 눈 목록 모양 — 파이썬 판에는 없던 값이라 정답표(truth.jsonl) 밖에서 본다
 #[test]
-fn sea_widget_takes_alert_tab() {
-    for (v, ok) in [("alert", true), ("avg", true), ("alerts", false)] {
-        let Some(PyVal::Dict(b)) = loads(&format!(r#"{{"sea_w": "{v}"}}"#)) else {
+fn new_looks_are_taken() {
+    for (k, v, ok) in [
+        ("sea_w", "alert", true),
+        ("sea_w", "avg", true),
+        ("sea_w", "alerts", false),
+        ("sea_look", "text", true),
+        ("sea_look", "box", true),
+        ("sea_look", "panel", false),
+        ("snow_look", "big", true),
+        ("snow_look", "hill", true),
+        ("snow_look", "row", false),
+    ] {
+        let Some(PyVal::Dict(b)) = loads(&format!(r#"{{"{k}": "{v}"}}"#)) else {
             unreachable!()
         };
         let mut cur = VIEW.0.clone();
-        assert_eq!(apply(&mut cur, &b, now()).is_ok(), ok, "{v}");
+        assert_eq!(apply(&mut cur, &b, now()).is_ok(), ok, "{k} {v}");
+        assert_eq!(
+            get(&cur, k).and_then(PyVal::as_str) == Some(v),
+            ok,
+            "{k} {v}"
+        );
     }
 }

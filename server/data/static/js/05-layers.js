@@ -200,7 +200,7 @@ function fitAlCol() {
   // 밑 끝 — 범례와 겹치는 세로 줄이면 범례 위까지, 아니면 판 밑까지
   const lg = $("legend").getBoundingClientRect();
   const bottom = r.left < lg.right && r.right > lg.left ? lg.top - 14 : st.bottom - 16;
-  al.style.maxHeight = Math.max(140, (bottom - r.top) / k).toFixed(0) + "px";
+  al.style.maxHeight = Math.max(100, (bottom - r.top) / k).toFixed(0) + "px";
   if (typeof placeSnowMsg === "function") placeSnowMsg();     // '지금 볼 것'은 특보 줄 밑
 }
 /* 특보 줄 자리(설정 › 화면 › 특보 알림) — below: 아이콘들 밑(기본) · rail: 아이콘 자리.
@@ -365,32 +365,34 @@ function alertZones() {
   ALZ = { key, z };
   return z;
 }
-/* 둘레 선 길 — 경계를 화면 4px 마다 다시 찍고 다섯 점 평균을 세 번 낸다(톱니가 펴져 굵은 선이 뭉치지 않는다).
-   확대하면(1.8배부터) 진짜 경계가 또렷이 보이므로 그대로 긋는다.
+const ringSize = r => Math.abs(ringArea(r)) / 2;                // 넓이(칸²) — ringArea 는 01b(감는 방향 부호, 두 배)
+/* 경계 고리(칸 좌표) → 화면 4px 마다 다시 찍은 점 — 다섯 점 평균을 세 번 낸다(톱니가 펴져 굵은 선이 뭉치지 않는다) */
+function ringPts(ring) {
+  const G = GEN, r = ring.map(([x, y]) => [G.ox + (x - V.X0) * G.s, G.oy + (V.Y1 - y) * G.s]);
+  let q = [], at = 0;
+  for (let i = 0; i < r.length - 1; i++) {
+    const [ax, ay] = r[i], [bx, by] = r[i + 1], L = Math.hypot(bx - ax, by - ay);
+    if (!L) continue;
+    for (; at <= L; at += 4) q.push([ax + (bx - ax) * at / L, ay + (by - ay) * at / L]);
+    at -= L;
+  }
+  const n = q.length;
+  if (n > 8) for (let k = 0; k < 3; k++) q = q.map((_, i) => {
+    let x = 0, y = 0;
+    for (let j = -2; j <= 2; j++) { const c = q[(i + j + n) % n]; x += c[0]; y += c[1]; }
+    return [x / 5, y / 5];
+  });
+  return q;
+}
+const ptsPath = q => "M" + q.map(c => c[0].toFixed(1) + "," + c[1].toFixed(1)).join("L");
+/* 둘레 선 길 — 확대하면(1.8배부터) 진짜 경계가 또렷이 보이므로 그대로 긋는다.
    ⚠️ 작은 섬까지 두르면 통영 · 거제 바다가 점선으로 어지럽다 — 15㎢(60칸) 넘는 땅만, 확대한 만큼 작은 것도 */
 function zonePath(geom) {
   const G = GEN, z = G.s / V.u;
-  const area = r => Math.abs(r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
-  const min = 60 / (z * z), big = geom.coordinates.filter(p => area(p[0]) >= min).map(p => p.filter((r, i) => !i || area(r) >= min));
+  const min = 60 / (z * z), big = geom.coordinates.filter(p => ringSize(p[0]) >= min).map(p => p.filter((r, i) => !i || ringSize(r) >= min));
   const polys = big.length ? big : geom.coordinates;
   if (z > 1.8) return PATH({ type: "MultiPolygon", coordinates: polys });
-  return polys.flat().map(ring => {
-    const r = ring.map(([x, y]) => [G.ox + (x - V.X0) * G.s, G.oy + (V.Y1 - y) * G.s]);
-    let q = [], at = 0;
-    for (let i = 0; i < r.length - 1; i++) {
-      const [ax, ay] = r[i], [bx, by] = r[i + 1], L = Math.hypot(bx - ax, by - ay);
-      if (!L) continue;
-      for (; at <= L; at += 4) q.push([ax + (bx - ax) * at / L, ay + (by - ay) * at / L]);
-      at -= L;
-    }
-    const n = q.length;
-    if (n > 8) for (let k = 0; k < 3; k++) q = q.map((_, i) => {
-      let x = 0, y = 0;
-      for (let j = -2; j <= 2; j++) { const c = q[(i + j + n) % n]; x += c[0]; y += c[1]; }
-      return [x / 5, y / 5];
-    });
-    return "M" + q.map(c => c[0].toFixed(1) + "," + c[1].toFixed(1)).join("L") + "Z";
-  }).join("");
+  return polys.flat().map(ring => ptsPath(ringPts(ring)) + "Z").join("");
 }
 /* 그 시군의 특보 — 이름마다 하나(세부구역은 모은다), 센 것부터 [{ name, lv, subs, whole }]. whole = 군 전체(세부가 다 들어도) */
 function sigAlerts(sig) {
@@ -612,7 +614,7 @@ function drawAlerts(marks = true) {
 /* ── 시군 이름 옆 그림 — 특보(테두리 있음)와 지금 오는 눈(테두리 없음, 06f snowFall) ──
    특보는 오른쪽 → 왼쪽 → 아래 → 위, 눈 구름은 왼쪽부터 빈자리에 놓는다. 이름 · 기온 · 순위 원 · 산사태 그림 · 조위 상자 · 적설 딱지 · 지도 위 판을 비킨다.
    강수 값 글자(drawLabels · drawStations)는 놓인 그림(ALERTBOX)을 비켜 단다.
-   경남 열여덟 시군이 모두 같은 특보면 시군마다 달지 않고 지도 위쪽 빈자리에 크게 하나(시군을 골랐으면 그 시군에) */
+   경남 열여덟 시군이 모두 같은 특보면 시군마다 달지 않고 바깥 테두리에 하나만 꿴다(rimSpot. 시군을 골랐으면 그 시군에) */
 let MARK_NEW = new Set(), MARK_T = 0;                          // 새로 든 특보 '시군|이름|등급'(alertPing) — 다음에 한 번 튀어나온다
 const wxAt = (x, y, s) => ` x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${s.toFixed(1)}" height="${s.toFixed(1)}"`;
 const boxHit = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
@@ -627,23 +629,113 @@ function markBoxes() {
   }
   if (OV.has("tide")) for (const s of TID?.rows || []) if (s.x != null) B.push(tdBox(s));
   const st = $("stage").getBoundingClientRect(), box = (l, t, r, b, veil) => B.push({ x0: (l - m.tx) / m.sc, x1: (r - m.tx) / m.sc, y0: (t - m.ty) / m.sc, y1: (b - m.ty) / m.sc, veil });
-  for (const el of [...["legend", "play", "snowlist", "hud", "tools", ...(CAM ? [] : ["sw"])].map($), ...$("layers").children]) {
+  for (const el of [...["legend", "play", "hud", "tools"].map($), ...$("layers").children]) {
     if (!el || el.hidden || !el.offsetWidth) continue;
     const r = el.getBoundingClientRect();
     box(r.left - st.left - 4, r.top - st.top - 4, r.right - st.left + 4, r.bottom - st.top + 4, !/^(legend|play|hud|tools)$/.test(el.id));
   }
+  if (SNL) box(SNL[0] - 4, SNL[1], SNL[2] + 4, SNL[3] + 4, true);        // 쌓인 눈 목록(06f)
+  if (SW_OB && !CAM) box(SW_OB[0] - 4, SW_OB[1] - 4, SW_OB[2] + 4, SW_OB[3] + 4, !swTxt());   // 바다 위젯 — 내용 칸만(접힌 메뉴 자리는 비어 있다)
   if (tlOn) box(V.W - tlWidth(), 0, V.W, V.H, true);
   return B;
 }
-/* 전역 특보 자리 — 지도 위쪽 합천과 창녕 사이 빈 곳이 첫째. 판 · 경남 땅과 겹치면 가장 가까운 빈 곳 */
+/* 경남 땅인가 — 지도 좌표(#over) */
+let GNID = null;
+function gnLand(x, y) {
+  const g = META.grids.hr, c = Math.round(V.fromX(x)) - g.i0, r = Math.round(V.fromY(y)) - g.j0;
+  GNID ||= new Set(GEO.sigun.filter(s => s.kind === "gn").map(s => s.id));
+  return c >= 0 && r >= 0 && c < g.w && r < g.h && GNID.has(MSIG[r * g.w + c]);
+}
+/* ── 경남 전역 특보 — 바깥 테두리 북쪽에 꿴다(사용자 12-26: 글씨가 크다 · 테두리에 딸린 느낌으로) ──
+   그림은 구슬처럼 선 위에, 글자는 그 옆에서 테두리를 따라 휘어 바깥쪽에 얹힌다(가파른 데서는 읽기 어려워 옆에 반듯이). 10초에 한 번 테두리를 따라 조금 미끄러진다(rimGo).
+   RIM = { line: 그려진 테두리 그대로의 점(서쪽 끝 함양 → 동쪽 끝 양산, 4px 마다), text: 글자가 타는 길, at: 그 길의 누적 거리, bent: 그 점의 기울기 · 꺾임이 글자를 읽기 어렵게 하는 정도 } */
+let RIM = null, RIM_U = 0.5, RIM_DIR = 1;                       // RIM_U = 미끄러질 수 있는 길에서 지금 자리(0 ~ 1)
+function rimOf() {
+  const f = FSN, key = [GEN.s, GEN.ox, GEN.oy, f].join();
+  if (RIM?.key === key) return RIM;
+  const all = topojson.merge(TOPO, TOPO.objects.sigun.geometries.filter(g => g.properties.kind !== "nb")).coordinates.map(p => p[0]);
+  const q = ringPts(all.reduce((a, b) => (ringSize(b) > ringSize(a) ? b : a))), n = q.length;
+  let w = 0, e = 0;                                             // 북서쪽 끝 · 북동쪽 끝
+  q.forEach(([x, y], i) => { if (x + y < q[w][0] + q[w][1]) w = i; if (x - y > q[e][0] - q[e][1]) e = i; });
+  const arc = (i, j) => { const o = [q[i]]; while (i !== j) o.push(q[i = (i + 1) % n]); return o; }, my = l => l.reduce((s, p) => s + p[1], 0) / l.length;
+  const a = arc(w, e), b = arc(e, w).reverse(), line = my(a) < my(b) ? a : b, N = line.length, in1 = i => Math.min(N - 1, Math.max(0, i));
+  const even = (v, r) => v.map((_, i) => { let s = 0; for (let j = -r; j <= r; j++) s += v[in1(i + j)]; return s / (2 * r + 1); });
+  let x = line.map(p => p[0]), y = line.map(p => p[1]);
+  for (let k = 0; k < 3; k++) { const r = Math.max(3, Math.round(f * 0.34)); x = even(x, r); y = even(y, r); }        // 굴곡을 편 선
+  const out = x.map((_, i) => { const dx = x[in1(i + 2)] - x[in1(i - 2)], dy = y[in1(i + 2)] - y[in1(i - 2)], L = Math.hypot(dx, dy) || 1; return [dy / L, -dx / L]; });   // 바깥 쪽
+  const up = line.map((p, i) => Math.max(0, (p[0] - x[i]) * out[i][0] + (p[1] - y[i]) * out[i][1]));                // 편 선보다 바깥으로 튀어나온 만큼
+  const lift = even(even(up.map((_, i) => Math.max(...up.slice(Math.max(0, i - 4), i + 5))), 4), 4);
+  const text = x.map((_, i) => [x[i] + out[i][0] * (lift[i] + f * 0.26), y[i] + out[i][1] * (lift[i] + f * 0.26)]), at = [0];
+  for (let i = 1; i < N; i++) at.push(at[i - 1] + Math.hypot(text[i][0] - text[i - 1][0], text[i][1] - text[i - 1][1]));
+  const deg = text.map((_, i) => { const p = text[in1(i - 2)], r = text[in1(i + 2)]; return Math.atan2(r[1] - p[1], r[0] - p[0]) * 180 / Math.PI; });
+  const bent = deg.map((d, i) => Math.max(0, Math.abs(d) - 25) * 0.04 + Math.max(0, Math.abs(deg[in1(i + 2)] - deg[in1(i - 2)]) - 14) * 0.06);
+  return RIM = { key, line, text, at, bent, was: {} };
+}
+/* 테두리의 어디에 꿸까 — 그림(s)과 글자(크기 fs, 길이 tw)가 이름 · 판 · 다른 그림을 안 덮는 곳. 앞뒤가 비어 있으면 그만큼(많아야 4.5글자) 미끄러질 길 [i0, i1](line 의 번호)로 준다.
+   side = 글자를 휘지 않고 그림 옆에 반듯이. 마땅한 곳이 없으면 null(테두리 북쪽이 화면 밖이거나 다 덮였다) */
+function rimSpot(id, s, fs, tw, B, vis) {
+  const R = rimOf(), f = FSN, N = R.line.length, ff = f * f, gap = s * 0.64;
+  const bad = (x0, y0, x1, y1) => (x0 < vis.x0 || y0 < vis.y0 || x1 > vis.x1 || y1 > vis.y1 ? 1e4 : 3 * B.reduce((v, q) => v + boxHit({ x0, x1, y0, y1 }, q), 0));     // 덮는 것이 조금 휘는 것보다 나쁘다
+  const cb = R.line.map(([x, y]) => bad(x - s / 2, y - s / 2, x + s / 2, y + s / 2)), sum = [0];
+  R.text.forEach(([x, y], i) => sum.push(sum[i] + (bad(x - fs * 0.65, y - fs, x + fs * 0.65, y + fs * 0.4) + R.bent[i] * ff) * 4 / f));
+  // 글자가 시작하는 곳(길 위의 거리) — 그림에서 gap 만큼 떨어진 첫 점
+  const from = R.line.map(([x, y], i) => { let j = i; while (j < N - 1 && Math.hypot(R.text[j][0] - x, R.text[j][1] - y) < gap) j++; return j; });
+  const to = from.map(j => { let k = j; while (k < N && R.at[k] < R.at[j] + tw) k++; return k; });
+  const bow = i => (to[i] >= N ? 1e6 : cb[i] + sum[to[i]] - sum[from[i]] + Math.max(0, Math.abs(from[Math.min(N - 1, i + 1)] - from[i]) - 3) * ff);
+  const side = i => {
+    const [x, y] = R.line[i], x0 = x + gap, x1 = x0 + tw, y0 = y - fs * 0.62, y1 = y + fs * 0.62;
+    let v = cb[i] + bad(x0, y0, x1, y1) + ff * 0.4;
+    if (v > ff * 0.8) return v;
+    for (const [a, b] of R.line) if (a > x0 - 3 && a < x1 + 3 && b > y0 - 3 && b < y1 + 3) v += ff * 0.12;            // 테두리가 글자를 지나간다
+    for (let k = 0; k < 5; k++) if (gnLand(x0 + (x1 - x0) * k / 4, y)) v += ff * 0.3;
+    return v;
+  };
+  const px = V.toX(1322), pick = (cost, flat) => {
+    const free = R.line.map((_, i) => cost(i));
+    let best = 0, bv = 1e9;
+    free.forEach((v, i) => { v += Math.abs(R.line[i][0] - px) * 0.12; if (v < bv) { bv = v; best = i; } });
+    if (free[best] > ff * 0.8) return null;
+    const w = R.was[id], top = free[best] + ff * 0.12, ok = i => i >= 0 && i < N && free[i] <= top;
+    let i0 = best, i1 = best;
+    if (w?.flat === flat && free.slice(w.i0, w.i1 + 1).every(v => v <= top)) ({ i0, i1 } = w);     // 쓰던 자리가 아직 비었으면 그대로 — 다른 것이 바뀔 때마다 튀지 않게
+    else while (i1 - i0 < f * 4.5 / 4 && (ok(i1 + 1) || ok(i0 - 1))) { if (ok(i1 + 1)) i1++; if (ok(i0 - 1)) i0--; }
+    return R.was[id] = { i0, i1, flat, gap, from, to };
+  };
+  return pick(bow, false) || pick(side, true);
+}
+/* 지금 자리(RIM_U)에 놓는다 — 그리기는 어디에 둘지(data-r)만 정하고 자리는 여기서. 그래야 다시 그려도 미끄러지던 자리가 이어진다 */
+function rimPut() {
+  const R = RIM;
+  if (R) $("wbadge")?.querySelectorAll(".wxr").forEach(e => {
+    const w = R.was[e.dataset.r];
+    if (!w) return;
+    const u = w.i0 + (w.i1 - w.i0) * RIM_U, i = Math.floor(u), k = u - i, i2 = Math.min(w.i1, i + 1), p = R.line[i], q = R.line[i2];
+    e.lastElementChild.setAttribute("transform", `translate(${(p[0] + (q[0] - p[0]) * k).toFixed(2)} ${(p[1] + (q[1] - p[1]) * k).toFixed(2)})`);
+    const a = R.at[w.from[i]], d = (a + (R.at[w.from[i2]] - a) * k).toFixed(2);
+    e.querySelectorAll("textPath").forEach(t => t.setAttribute("startOffset", d));
+  });
+}
+function rimGo() {
+  if (document.hidden || ZA || !$("wbadge")?.querySelector(".wxr")) return;
+  if (RIM_U + RIM_DIR / 3 > 1.01 || RIM_U + RIM_DIR / 3 < -0.01) RIM_DIR = -RIM_DIR;
+  const from = RIM_U, to = Math.min(1, Math.max(0, from + RIM_DIR / 3)), t0 = performance.now();
+  let was = 0;
+  requestAnimationFrame(function step(t) {
+    const k = Math.min(1, Math.max(0, (t - t0) / 2600));
+    if (k < 1 && t - was < 30) return requestAnimationFrame(step);      // 느린 움직임이라 1초에 서른 번이면 매끄럽다
+    was = t; RIM_U = from + (to - from) * k * k * (3 - 2 * k); rimPut();
+    if (k < 1) requestAnimationFrame(step);
+  });
+}
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) setInterval(rimGo, 10000);
+/* 테두리에 꿸 곳이 없을 때의 전역 특보 자리 — 지도 위쪽 합천과 창녕 사이 빈 곳이 첫째. 판 · 경남 땅과 겹치면 가장 가까운 빈 곳 */
 function wholeSpot(w, h, B, vis) {
-  const px = V.toX(1283), py = V.toY(1066) - h / 2, g = META.grids.hr, gn = new Set(GEO.sigun.filter(s => s.kind === "gn").map(s => s.id));
-  const land = (x, y) => { const c = Math.round(V.fromX(x)) - g.i0, r = Math.round(V.fromY(y)) - g.j0; return c >= 0 && r >= 0 && c < g.w && r < g.h && gn.has(MSIG[r * g.w + c]); };
+  const px = V.toX(1283), py = V.toY(1066) - h / 2;
   const cost = (x, y, lim) => {
     const b = { x0: x, x1: x + w, y0: y, y1: y + h };
     let v = Math.hypot(x - px, y - py) * 0.6;
     for (const q of B) { if (v >= lim) return v; v += boxHit(b, q); }
-    for (let i = 0; i <= 6; i++) for (let j = 0; j <= 3; j++) if (land(x + w * i / 6, y + h * j / 3)) v += 60;
+    for (let i = 0; i <= 6; i++) for (let j = 0; j <= 3; j++) if (gnLand(x + w * i / 6, y + h * j / 3)) v += 60;
     return v;
   };
   let best = { v: 1e9 };
@@ -665,20 +757,30 @@ function drawMarks() {
     const dim = n => selOn() && !isSel(n.s) ? " dim" : "";
     // 전역 — 열여덟 시군이 모두(군 전체로) 같은 특보
     const one = selOn() ? [] : (gn[0]?.al || []).filter(a => gn.every(n => n.al.some(b => b.name === a.name && b.whole)));
-    if (one.length) {
-      const s = f * 2.7, w = s * 1.08 + f * Math.max(4.2, ...one.map(a => a.name.length * 0.87)), h = s * (one.length * 1.1 - 0.1), at = wholeSpot(w, h, B, vis);
+    const big = Math.max(1, 11.5 / (f * 0.58 * m.sc)), s1 = f * 1.4 * Math.min(1.35, big), fs = f * 0.58 * big, left = new Set();   // big = 작은 화면에서도 글자가 11.5px 은 되게(지도가 패널에 밀려 줄어든다)
+    one.forEach(a => {
+      const pop = gn.some(n => fresh(n.s, a)) ? " wxnew" : "", tw = (a.name.length + 2.3) * fs * 0.95, take = b => { B.push(b); ALERTBOX.push(b); };
+      const label = `<tspan class="s">전역</tspan> <tspan class="${a.lv}">${a.name}</tspan>`, at = rimSpot(a.name, s1, fs, tw, B, vis);
+      // 바깥 띠(hl) 먼저, 글자(in)는 그 위에 — 한 번에 그리면 옆 글자의 띠가 글자를 깎는다
+      const two = (x, pos = "") => [["hl", `;stroke-width:${(fs * 0.34).toFixed(1)}px`], ["in", ""]].map(([c, st]) => `<text class="wxt ${c}"${pos} style="font-size:${fs.toFixed(1)}px${st}">${x}</text>`).join("");
       if (at) {
-        one.forEach((a, i) => {
-          const y = at.y + i * s * 1.1, tx = (at.x + s * 1.08).toFixed(1);
-          out.push(`<g class="wxb${gn.some(n => fresh(n.s, a)) ? " wxnew" : ""}">${WX.badge(a.name, a.lv, wxAt(at.x, y, s))}</g>`
-            + `<text class="wxt" x="${tx}" y="${(y + s * 0.44).toFixed(1)}" style="font-size:${(f * 0.95).toFixed(1)}px;stroke-width:${(f * 0.17).toFixed(1)}px">경남 전역</text>`
-            + `<text class="wxt ${a.lv}" x="${tx}" y="${(y + s * 0.81).toFixed(1)}" style="font-size:${(f * 0.85).toFixed(1)}px;stroke-width:${(f * 0.17).toFixed(1)}px">${a.name}</text>`);
-        });
-        const b = { x0: at.x, x1: at.x + w, y0: at.y, y1: at.y + h };
-        B.push(b); ALERTBOX.push(b);
-        for (const n of gn) n.al = n.al.filter(a => !one.some(o => o.name === a.name));
+        out.push(`<g class="wxr" data-r="${a.name}" data-at="${at.i0} ${at.i1}">${at.flat ? "" : two(`<textPath href="#wxr-path">${label}</textPath>`)}<g>${at.flat ? two(label, ` x="${at.gap.toFixed(1)}" y="${(fs * 0.36).toFixed(1)}"`) : ""}`
+          + `<circle class="wxd" r="${(s1 * 0.4).toFixed(1)}"/><g class="wxb${pop}">${WX.badge(a.name, a.lv, wxAt(-s1 / 2, -s1 / 2, s1))}</g></g></g>`);
+        for (let j = at.i0; ; j = Math.min(at.i1, j + 4)) {
+          const [x, y] = RIM.line[j]; take({ x0: x - s1 / 2, x1: x + s1 / 2, y0: y - s1 / 2, y1: y + s1 / 2 });
+          if (at.flat) take({ x0: x + at.gap, x1: x + at.gap + tw, y0: y - fs * 0.6, y1: y + fs * 0.6 });
+          if (j === at.i1) break;
+        }
+        if (!at.flat) for (let j = at.from[at.i0]; j <= at.to[at.i1]; j += 3) { const [x, y] = RIM.text[j]; take({ x0: x - fs * 0.6, x1: x + fs * 0.6, y0: y - fs * 0.9, y1: y + fs * 0.35 }); }
+      } else {
+        const w = s1 * 1.12 + tw, b = wholeSpot(w, s1, B, vis);
+        if (!b) { left.add(a.name); return; }
+        out.push(`<g class="wxb${pop}">${WX.badge(a.name, a.lv, wxAt(b.x, b.y, s1))}</g>` + two(label, ` x="${(b.x + s1 * 1.12).toFixed(1)}" y="${(b.y + s1 * 0.5 + fs * 0.36).toFixed(1)}"`));
+        take({ x0: b.x, x1: b.x + w, y0: b.y, y1: b.y + s1 });
       }
-    }
+    });
+    if (out.some(x => x.includes("#wxr-path"))) out.unshift(`<path id="wxr-path" fill="none" d="${ptsPath(RIM.text)}"/>`);
+    for (const n of gn) n.al = n.al.filter(a => left.has(a.name) || !one.some(o => o.name === a.name));      // 놓을 곳이 없던 것은 시군마다 단다
     const spot = (n, w, h, pref) => {
       const c = { r: [n.x + n.hw + f * 0.12, n.y - h / 2], l: [n.x - n.hw - f * 0.12 - w, n.y - h / 2], b: [n.x - w / 2, n.y + f * 1.4], t: [n.x - w / 2, n.y - f * 0.62 - h] };
       let best = null;
@@ -725,15 +827,18 @@ function drawMarks() {
   MARK_NEW.clear();
   if (g.wxWas === plain && plain === html.replace(/wxc\d+/g, "wxc")) return false;
   g.innerHTML = html; g.wxWas = plain;
+  rimPut();
   return true;
 }
 /* 판 · 순위 · 조위 · 기온이 바뀐 뒤 — 자리를 다시 보고, 달라졌으면 값 글자도 비켜 단다 */
-function marksLate() { clearTimeout(MARK_T); MARK_T = setTimeout(() => { if (drawMarks()) drawLabels(); }, 150); }
+function marksLate() { clearTimeout(MARK_T); MARK_T = setTimeout(() => { placeSnowList(); if (drawMarks()) drawLabels(); }, 150); }
 WX.pulse("wbadge", "sw-b", "ly-alerts");
 
-const seaShort = r => r.replace(/^남해동부/, "").replace(/시동부앞바다$/, "앞바다").replace(/(먼바다|앞바다)$/, " $1").trim();
+const seaShort = r => r.replace(/^남해동부/, "").replace(/시동부앞바다$/, "앞바다").replace(/(먼바다|앞바다)$/, "\u00a0$1").trim();   // 붙임 빈칸 — '중간 / 먼바다'로 줄이 갈리지 않게
 
-/* ── 바다 위젯 — 지도 위 반투명 판(W). 예측 상위 · 지금 오는 비 ─────────────
+/* ── 바다 위젯(W) — 예측 상위 · 지금 오는 비 · 시군 평균 · 특보 ─────────────
+   평소에는 내용만 보이고 탭 · 시각 · 범례가 든 메뉴(.sw-top)는 마우스를 올리면 위에서 내려온다(12-26). 모양(서버 설정 sea_look): 글자만(기본 — 테두리 · 바탕 없이,
+   올리면 판이 나타난다) · 판. 칸(#sw)의 크기 · 자리는 메뉴까지 든 그대로라 올려도 내용이 움직이지 않는다 — 보이는 판(.sw-f)의 위 · 아래 끝만 바뀐다(swFrame)
    바다는 지도에서 남는 자리다 — 예전에는 바다 특보 글자만 떠 있었다(10-24). 탭: 예측 상위 · 지금 오는 비 · 시군 평균 · 특보. 고른 것은 서버 설정 sea_w(화면 모두 같이),
    자리는 이 브라우저에 기억(gn-map-sw — 화면 크기가 달라서). 위젯이 켜져 있으면 지도 위 바다 특보 글자는 그리지 않는다
    (위젯이 그 바다 자리를 쓴다 — 바다 특보는 왼쪽 특보 줄과 특보 탭에). 특보 탭은 10-24 에 판이 너무 커져 뺐다가, 판 크기를 고정하고
@@ -743,8 +848,9 @@ const SW_MODES = ["fc", "now", "avg", "alert", "off"];
 // 위젯 몸 높이는 줄 수로 정한다 — 예측 상위 · 지금 오는 비 두 탭이 같은 크기(돌려도 판이 들썩이지 않게, 10-24).
 // 예측 상위 열 줄이 기본 — 빈자리가 모자라면 8 · 6 · 5 · 4 줄로(swAuto). 지금 오는 비는 그 높이를 장소 칩으로 채운다
 const SW_ROWS = 10;
-let SW_N = SW_ROWS, SW_AT = "";                        // SW_AT 지난번 자리 · 크기 — 달라지면 이름 옆 그림이 비킬 곳을 다시 본다
+let SW_N = SW_ROWS, SW_AT = "", SW_OB = null;          // SW_OB 이름 옆 그림이 비킬 곳 [x0, y0, x1, y1](탭이 돌아도 그대로) · SW_AT 지난번 그것 — 달라지면 그림 자리를 다시 본다
 const swBodyH = n => (n * 30 + 24) * (V?.k || 1);
+const swTxt = () => SET.sea_look !== "box";              // 모양 — 글자만 | 판
 /* 돌리기 — 서버 설정 sea_rot 초마다 예측 상위 → 지금 오는 비 → 시군 평균 → 특보(화면 재생과 따로. 특보는 있을 때만, 그때 비 예측이 비었으면 예측 상위는 건너뛴다). 보이는 탭(SW_ROT.m)은 이 화면에서만 바꾼다 */
 const SW_ROT = { m: null, t: null };
 const swRotOn = () => swOn() && +SET.sea_rot > 0;
@@ -780,6 +886,7 @@ function setSwOpt(k, v) {
   if (k === "sea_rot") swRotate(true);
   if (k === "sea_per") { CARDS = null; loadCards(); }    // 시군당 2곳은 읍면동 예측을 다 받아야 한다
   renderSw();
+  if (k === "sea_look") marksLate();                     // 판이면 밑에 가린 시군 그림을 뗀다
 }
 /* 예측 상위 시군당 2곳 — 읍면동 예측(emd_sigun)에서 시군마다 큰 둘 */
 function swFcRows() {
@@ -812,9 +919,9 @@ function renderNowSw(n) {
       + sec("15분 강수량 ×4 · 시간당 환산", l15, Math.floor(rows / 2), 4, "지난 15분 비 없음");
   rowEvents(body);
 }
-/* 특보 탭 — [그림 한파] 산청 · 하동 …. 등급은 그림 테두리라 이름 뒤 '주의보'는 자리가 넉넉할 때만 붙인다.
-   판 크기는 다른 탭과 같게 두고 안에서 줄인다: 아홉 단계(이름 다 쓰기 · 글자 px · 줄 사이 px · 한 문단으로 잇기 1, 줄 높이까지 좁히기 2) 중 다 들어가는 첫 단계, 그래도 넘치면 뒤를 '외 N건' */
-const SW_AL = [[1, 17, 9, 0], [1, 15, 7, 0], [0, 15, 6, 0], [0, 14, 4, 0], [0, 13, 2, 0], [0, 13, 0, 1], [0, 12, 0, 1], [0, 11, 0, 1], [0, 11, 0, 2]];
+/* 특보 탭 — [그림 한파] 산청 · 하동 …. 등급은 그림 테두리와 이름 색(지도 범례의 주의보 · 경보)이라 '주의보' 낱말은 쓰지 않는다.
+   판 크기는 다른 탭과 같게 두고 안에서 줄인다: 여덟 단계(글자 px · 줄 사이 px · 한 문단으로 잇기 1, 줄 높이까지 좁히기 2) 중 다 들어가는 첫 단계, 그래도 넘치면 뒤를 '외 N건' */
+const SW_AL = [[17, 9, 0], [15, 7, 0], [14, 4, 0], [13, 2, 0], [13, 0, 1], [12, 0, 1], [11, 0, 1], [11, 0, 2]];
 function renderAlertSw() {
   const body = $("sw-b"), lg = $("sw-lg"), none = t => { body.innerHTML = `<div class="sw-none">${t}</div>`; };
   $("sw-bt").textContent = ALERTS?.base ? String(ALERTS.base).slice(11, 16) : "—";
@@ -822,19 +929,19 @@ function renderAlertSw() {
   if (!ALERTS) return none("읽는 중…");
   if (ALERTS.err) return none(`불러오지 못했다 — ${ALERTS.err}`);
   const rows = alRows(), on = rows.filter(r => r.k === "on").length;
-  lg.innerHTML = `<span class="cap">${ALERTS.calc ? "산출 특보" : "발효"} ${on}종${rows.length > on ? ` · 예비 ${rows.length - on}` : ""}</span>`
-    + ["watch", "warn", "severe"].filter(l => l !== "severe" || rows.some(r => r.lv === l)).map(l => `<span class="ky">${WX.ring(l)}${l === "severe" ? "중대" : LVNAME[l]}</span>`).join("");
+  lg.innerHTML = `<span class="cap">${ALERTS.calc ? "산출 특보" : "발효"} ${on}종${rows.length > on ? ` · 예비 ${rows.length - on}` : ""}</span>`;
   if (!rows.length) return none(ALERTS.calc ? "호우 기준을 넘은 시군 없음" : "발효 중인 특보 없음");
-  const one = (r, full) => `<div class="r"><span class="c">${WX.badge(r.name, r.lv)}${r.k === "pre" ? "예비 " : ""}${full || r.k === "later" ? r.name : r.name.replace(/(중대경보|주의보|경보)$/, "")}</span>`
+  const one = r => `<div class="r"><span class="c ${r.lv}">${WX.badge(r.name, r.lv)}${r.k === "pre" ? "예비 " : ""}${r.k === "later" ? r.name : r.name.replace(/(중대경보|주의보|경보)$/, "")}</span>`
     + `<p>${r.where}${r.when ? ` <small>${r.when}</small>` : ""}</p></div> `;
-  const put = ([full, f, g, flow], n = rows.length) => {
-    body.innerHTML = `<div class="swa${["", " flow", " flow tt"][flow]}" style="--f:${f}px;--g:${g}px">` + rows.slice(0, n).map(r => one(r, full)).join("")
+  const put = ([f, g, flow], n = rows.length) => {
+    body.innerHTML = `<div class="swa${["", " flow", " flow tt"][flow]}" style="--f:${f}px;--g:${g}px">` + rows.slice(0, n).map(one).join("")
       + (n < rows.length ? `<span class="more">외 ${rows.length - n}건 — 왼쪽 특보 줄에</span>` : "") + "</div>";
-    return body.firstChild.offsetHeight <= body.clientHeight + 1;
+    return body.offsetHeight <= $("sw-bx").clientHeight + 1;
   };
   if (SW_AL.some(s => put(s))) return;
   for (let n = rows.length - 1; n > 0 && !put(SW_AL.at(-1), n); n--);
 }
+const swCtxOff = () => { $("sw-ctx").classList.remove("open"); $("sw-ctx").hidden = true; $("sw").classList.remove("ctx"); };
 const swMode = () => (SW_MODES.includes(SET.sea_w) ? SET.sea_w : "fc");
 const swOn = () => swMode() !== "off";
 // 사람이 옮긴 자리 { x: 왼쪽/판 너비, t: 위 끝/판 높이 | b: 아래 끝에서/판 높이, tall } — 가까운 끝에 붙인다(줄 수가 바뀌어도 그 끝에 붙어 있게).
@@ -851,12 +958,13 @@ function renderSw() {
   const box = $("sw");
   box.hidden = !swOn() || !V;
   if (swRotOn() !== !!SW_ROT.t) swRotate();
-  if (box.hidden) { if (SW_AT) { SW_AT = ""; marksLate(); } return; }
-  const m = SW_SHOWN = swView(), n = SWPOS ? SW_ROWS : SW_N;
+  if (box.hidden) { if (SW_AT) { SW_AT = ""; SW_OB = null; marksLate(); } return; }
+  const was = SW_SHOWN, m = SW_SHOWN = swView(), n = SWPOS ? SW_ROWS : SW_N;
+  box.classList.toggle("txt", swTxt());
   for (const b of box.querySelectorAll(".sw-tabs button")) b.classList.toggle("on", b.dataset.m === m);
   box.querySelector(".sw-rot").classList.toggle("on", swRotOn());
   const body = $("sw-b"), bt = $("sw-bt"), tall0 = box.classList.contains("tall");
-  body.style.height = swBodyH(n) + "px";                // 두 탭이 같은 크기
+  $("sw-bx").style.height = swBodyH(n) + "px";          // 모든 탭이 같은 크기
   $("sw-lg").innerHTML = "";
   if (m === "alert") renderAlertSw();
   else if (m === "avg") renderAvgSw(n);                 // 지도 자료라 오른쪽 패널이 꺼져 있어도 나온다
@@ -868,12 +976,28 @@ function renderSw() {
   else if (m === "fc") renderFc(SW_T, n, swFcRows());
   else renderNowSw(n);
   $("sw-lg").dataset.bt = bt.textContent;                 // 길쭉한 판은 시각을 범례 줄에(CSS)
+  $("sw-c").innerHTML = body.querySelector(":scope > :is(.sw-none, .empty-note)") ? "" : swCap(m);
+  if (was && was !== m) { body.classList.remove("swap"); void body.offsetWidth; body.classList.add("swap"); }   // 탭이 바뀌면 스며들게
   placeSw();
   // 자리를 찾다가 꼴(넓게 ↔ 길쭉하게)이 바뀌었으면 그 꼴로 다시 — 칩 칸 수 · 타일 지도가 꼴을 따른다
   if (box.classList.contains("tall") !== tall0 && !renderSw.again) {
     renderSw.again = true;
     try { renderSw(); } finally { renderSw.again = false; }
   }
+}
+/* 메뉴가 접혀 있을 때 목록 위 작은 제목 — 숫자만으로는 예측인지 지금인지 모른다. 특보는 그림이 말해 주니 없다 */
+function swCap(m) {
+  const F = CARDS?.fc, t = (b, s) => `<b>${b}</b><span>${s}</span>`;
+  if (m === "avg") return t("시군 평균", labelOf(kind)) + ($("sw-lg").querySelector(".gm")?.outerHTML || "");
+  if (CASE) return "";                                    // 사례 — 1시간 · 3시간 두 칸이 제 머리를 단다
+  return m === "fc" ? t(F?.title || "예측 상위", F?.mode === "day" ? "6시간씩" : "앞으로 6시간") : m === "now" ? t("지금 오는 비", CARDS?.now?.tm || "") : "";
+}
+/* 보이는 판의 위 · 아래 끝 — 접혔을 때 위 끝은 내용(작은 제목이 있으면 그것) 바로 위, 글자만 모양의 아래 끝은 내용 바로 밑 */
+function swFrame() {
+  const box = $("sw"), bx = $("sw-bx"), cap = $("sw-c"), k = V?.k || 1, y = bx.offsetTop - (cap.textContent ? cap.offsetHeight : 0);
+  cap.style.top = bx.offsetTop - cap.offsetHeight + "px";
+  box.style.setProperty("--ft", Math.max(-1, y - 8 * k).toFixed(0) + "px");
+  box.style.setProperty("--fb", (swTxt() ? Math.max(-1, box.clientHeight - bx.offsetTop - $("sw-b").offsetHeight - 10 * k) : -1).toFixed(0) + "px");
 }
 /* 시군 평균 — 지금 지도 층(그 시각 · 그 구간)의 시군 면 평균(시군 안 격자 칸 평균, 결측 칸 뺌 — 지도 시군 통계 CURSTAT).
    지도를 따른다(누적이면 그 구간, 1시간이면 1시간, 화면 재생이면 그 화면). 색은 지도 범례 그대로.
@@ -898,7 +1022,7 @@ function renderAvgSw(n) {
   const cls = r => (v(r) >= steps[0] ? "" : " dry") + (top > 0 && v(r) === top ? " top" : "");
   const tall = $("sw").classList.contains("tall");
   // 설명 줄은 다른 탭의 작은 범례 자리(sw-lg)에 — 세 탭이 같은 크기
-  $("sw-lg").innerHTML = `<span class="cap" title="시군 안 격자 칸의 평균(결측 칸 뺌) — 지도와 같은 면 · 같은 색. 경남은 땅 칸 전체 평균">${labelOf(kind)} · 시군 평균</span>`
+  $("sw-lg").innerHTML = `<span class="cap" title="시군 안 격자 칸의 평균(결측 칸 뺌) — 지도와 같은 면 · 같은 색. 경남은 땅 칸 전체 평균">${labelOf(kind)}</span>`
     + (tall ? `<span class="gm">경남 <b>${fmtAvg(gm)}</b></span>` : "");
   if (tall) {
     const fit = Math.max(1, Math.floor((swBodyH(n) / k + 4) / 27)), cols = Math.min(3, Math.ceil(rows.length / fit));
@@ -963,14 +1087,15 @@ function swFit(G, w, h) {
   }
   return best;
 }
+/* 보이는 높이 — 글자만 모양은 지금 내용의 아래 끝까지(칸은 어느 탭이나 같은 크기라 그것으로 재면, 아래쪽 바다에 놓은 글자가 위로 튀었다) */
+const swVis = () => (swTxt() ? $("sw-bx").offsetTop + $("sw-b").offsetHeight + 11 * (V?.k || 1) : $("sw").offsetHeight);
 function placeSw() {
   const box = $("sw");
   if (box.hidden || !V?.W || !V.H || box.classList.contains("drag")) return;   // 판 크기 0(숨은 창으로 열림) — 재면 boot 가 끊긴다. 크기가 잡히면 relayout 이 다시 부른다
   let x, y;
   if (SWPOS) {
     box.classList.toggle("tall", !!SWPOS.tall);
-    const h = box.offsetHeight;
-    x = SWPOS.x * V.W; y = isFinite(SWPOS.t) ? SWPOS.t * V.H : V.H - SWPOS.b * V.H - h;
+    x = SWPOS.x * V.W; y = isFinite(SWPOS.t) ? SWPOS.t * V.H : V.H - SWPOS.b * V.H - swVis();
   } else {
     if (CAM || ZA || !FEAT) return;                       // 시군 확대 중엔 감춰져 있다 — 경남 전체로 돌아오면 잰다
     const r = el => { const q = el.getBoundingClientRect(); return `${q.left | 0},${q.top | 0},${q.width | 0},${q.height | 0}`; };
@@ -1008,10 +1133,14 @@ function placeSw() {
     x = SW_AUTO.x; y = SW_AUTO.y;
   }
   box.querySelector(".sw-sh").textContent = box.classList.contains("tall") ? "⇔" : "⇕";
-  const w = box.offsetWidth, h = box.offsetHeight, xr = (tlOn ? V.W - tlWidth() : V.W) - 8;   // 오른쪽 패널 밑으로 들어가지 않게
-  box.style.left = Math.max(8, Math.min(xr - w, x)).toFixed(0) + "px";
-  box.style.top = Math.max(8, Math.min(V.H - h - 8, y)).toFixed(0) + "px";
-  const at = [box.style.left, box.style.top, w, h].join();
+  const w = box.offsetWidth, h = swVis(), xr = (tlOn ? V.W - tlWidth() : V.W) - 8;   // 오른쪽 패널 밑으로 들어가지 않게
+  x = Math.round(Math.max(8, Math.min(xr - w, x))); y = Math.round(Math.max(8, Math.min(V.H - h - 8, y)));
+  box.style.left = x + "px"; box.style.top = y + "px";
+  swFrame();
+  // 비킬 곳은 내용이 가장 길 때의 칸 — 놓은 끝(위 · 아래)에 붙여서
+  const bx = $("sw-bx"), y1 = Math.min(V.H, SWPOS && !isFinite(SWPOS.t) ? y + h : y + box.offsetHeight);
+  SW_OB = [x, y1 - bx.offsetHeight - 11 * (V.k || 1), x + w, y1].map(Math.round);
+  const at = SW_OB.join() + swTxt();
   if (at !== SW_AT) { SW_AT = at; marksLate(); }
 }
 {
@@ -1024,35 +1153,38 @@ function placeSw() {
     else { if (swRotOn()) swRotate(true); renderSw(); }  // 같은 탭이어도 돌리는 중이면 그 탭부터 다시
   };
   box.querySelector(".sw-rot").onclick = () => setSwOpt("sea_rot", swRotOn() ? 0 : 20);
-  // 오른쪽 클릭 — 돌리기 간격 · 예측 상위 시군당 곳 수
+  // 오른쪽 클릭 — 모양 · 돌리기 간격 · 예측 상위 시군당 곳 수. 열려 있는 동안 메뉴를 접지 않는다(.ctx)
   box.addEventListener("contextmenu", ev => {
     ev.preventDefault(); ev.stopPropagation();
     const pop = $("sw-ctx"), rot = +SET.sea_rot || 0, per = +SET.sea_per === 2 ? 2 : 1;
-    pop.innerHTML = `<div class="g">돌리기 — 예측 상위 → 지금 오는 비 → 시군 평균 → 특보(있을 때)</div>`
+    pop.innerHTML = `<div class="g">모양</div>`
+      + [["text", "글자만 — 마우스를 올리면 판"], ["box", "판 — 테두리 · 바탕이 늘 보인다"]].map(([v, l]) => `<button data-look="${v}" class="${swTxt() === (v === "text") ? "on" : ""}">${l}</button>`).join("")
+      + `<div class="sep"></div><div class="g">돌리기 — 예측 상위 → 지금 오는 비 → 시군 평균 → 특보(있을 때)</div>`
       + [[0, "끔 — 고른 탭 그대로"], [10, "10초"], [15, "15초"], [20, "20초"], [30, "30초"], [60, "1분"]].map(([v, l]) => `<button data-rot="${v}" class="${rot === v ? "on" : ""}">${l}</button>`).join("")
       + `<div class="sep"></div><div class="g">예측 상위</div>`
       + [[1, "시군당 1곳"], [2, "시군당 2곳 — 읍면동 둘"]].map(([v, l]) => `<button data-per="${v}" class="${per === v ? "on" : ""}">${l}</button>`).join("");
     const rc = $("stage").getBoundingClientRect(), k = V?.k || 1;
-    pop.hidden = false;
+    pop.hidden = false; box.classList.add("ctx");
     const pw = pop.offsetWidth * k, ph = pop.offsetHeight * k;
     pop.style.left = Math.max(4, Math.min(ev.clientX - rc.left, rc.width - pw - 8)) / k + "px";
     pop.style.top = Math.max(4, Math.min(ev.clientY - rc.top - ph / 2, rc.height - ph - 8)) / k + "px";
     void pop.offsetWidth; pop.classList.add("open");
     for (const b of pop.querySelectorAll("button")) b.onclick = e => {
-      e.stopPropagation(); pop.classList.remove("open"); pop.hidden = true;
-      if (b.dataset.rot != null) setSwOpt("sea_rot", +b.dataset.rot); else setSwOpt("sea_per", +b.dataset.per);
+      e.stopPropagation(); swCtxOff();
+      if (b.dataset.look) setSwOpt("sea_look", b.dataset.look);
+      else if (b.dataset.rot != null) setSwOpt("sea_rot", +b.dataset.rot); else setSwOpt("sea_per", +b.dataset.per);
     };
   });
-  document.addEventListener("pointerdown", ev => { if (!$("sw-ctx").hidden && !ev.target.closest?.("#sw-ctx")) { $("sw-ctx").classList.remove("open"); $("sw-ctx").hidden = true; } });
+  document.addEventListener("pointerdown", ev => { if (!$("sw-ctx").hidden && !ev.target.closest?.("#sw-ctx")) swCtxOff(); });
   box.querySelector(".sw-x").onclick = () => setSw("off");
   // 지금 자리를 기억한다 — 가까운 끝(위 · 아래)에 붙여서. 마지막으로 옮긴 자리가 이 화면의 기본 자리가 된다
-  const savePos = (tall, h = box.offsetHeight) => {
+  const savePos = (tall, h = swVis()) => {
     const top = box.offsetTop;
     SWPOS = top + h / 2 < V.H / 2 ? { x: box.offsetLeft / V.W, t: top / V.H, tall } : { x: box.offsetLeft / V.W, b: (V.H - top - h) / V.H, tall };
     try { localStorage.setItem("gn-map-sw", JSON.stringify(SWPOS)); } catch {}
   };
   box.querySelector(".sw-sh").onclick = () => {
-    const h0 = box.offsetHeight, tall = !box.classList.contains("tall");
+    const h0 = swVis(), tall = !box.classList.contains("tall");
     savePos(tall, h0);
     renderSw();
   };
@@ -1099,7 +1231,7 @@ function alRows() {
   }
   return out;
 }
-/* 지도 범례 색 띠 옆(밑으로 늘이면 낮은 화면에서 왼쪽 특보 줄과 겹친다) — 지도에 있는 것만 한 줄씩: 테두리(등급) · 구름(지금 눈). 종류 그림은 왼쪽 특보 줄과 위젯이 이름과 함께 보여 준다 */
+/* 지도 범례 맨 밑(결측 · 비 없음 줄이 있던 자리, 12-26) — 지도에 있는 것만 두 칸씩: 테두리(등급) · 구름(지금 눈). 종류 그림은 왼쪽 특보 줄과 위젯이 이름과 함께 보여 준다 */
 function markKeys() {
   const al = OV.has("alerts") && ALERTS && !ALERTS.err ? new Set(ALERTS.land.map(g => g.lv)) : new Set(), sn = new Set(FEAT ? ORDER_GN().map(s => snowFall(s)) : []);
   const row = (tip, svg, t) => `<div title="${tip}">${svg}${t}</div>`;

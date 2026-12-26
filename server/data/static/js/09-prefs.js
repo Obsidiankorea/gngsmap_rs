@@ -94,13 +94,15 @@ function openPrefs() {
     <div class="row"><span class="k"></span><span class="note">경남 · 부산 · 울산 땅 밖(바다 · 그 너머) 칸을 옅게 — 땅 · 바다가 갈리게. 흐리게는 다가오는 비 띠가 보일 만큼(35%).</span></div>
     <div class="grid2">
     <div class="row"><span class="k">바다 위젯</span>${seg("sea_w", [["off", "끔"], ["fc", "예측 상위"], ["now", "지금 오는 비"], ["avg", "시군 평균"], ["alert", "특보"]])}</div>
+    <div class="row"><span class="k">쌓인 눈 목록</span>${seg("snow_look", [["big", "1위 크게"], ["hill", "눈 언덕"]])}</div>
+    <div class="row"><span class="k">위젯 모양</span>${seg("sea_look", [["text", "글자만"], ["box", "판"]])}</div>
     <div class="row"><span class="k">위젯 돌리기</span>${seg("sea_rot", [[0, "끔"], [10, "10초"], [15, "15초"], [20, "20초"], [30, "30초"], [60, "1분"]])}</div>
     <div class="row"><span class="k">위젯 예측</span>${seg("sea_per", [[1, "시군당 1곳"], [2, "시군당 2곳"]])}</div>
     </div>
-    <div class="row"><span class="k"></span><span class="note">지도 위 반투명 판(W) — 경남 땅을 가장 적게 덮는 빈자리를 스스로 찾는다(좁고 길면 세로로 길쭉하게).
-      머리를 끌어 옮기면 마지막으로 놓은 자리가 이 화면의 기본 자리(두 번 누르면 다시 자동), ⇔ · ⇕ 로 꼴을 바꾼다.
-      예측 상위 · 지금 오는 비는 오른쪽 패널(카드)과 같은 자료. 특보는 왼쪽 특보 줄에.
-      시군 평균은 지금 지도 층의 시군 면 평균(지도를 따른다). 돌리기는 세 탭을 그 간격으로 차례로(화면 재생과 따로) · 시군당 2곳은 한 시군의 비 많은 읍면동 둘(위젯 위 오른쪽 클릭으로도).</span></div>
+    <div class="row"><span class="k"></span><span class="note">지도 바다 자리(W) — 평소에는 내용만 보이고, 마우스를 올리면 위에서 메뉴(탭 · 돌리기 · 꼴 · 닫기)가 내려온다. 모양이 글자만이면 테두리 · 바탕도 그때만 보인다.
+      경남 땅을 가장 적게 덮는 빈자리를 스스로 찾는다(좁고 길면 세로로 길쭉하게). 메뉴를 끌어 옮기면 마지막으로 놓은 자리가 이 화면의 기본 자리(두 번 누르면 다시 자동), ⇔ · ⇕ 로 꼴을 바꾼다.
+      예측 상위 · 지금 오는 비는 오른쪽 패널(카드)과 같은 자료, 특보는 왼쪽 특보 줄과 같은 자료(이름 색이 등급).
+      시군 평균은 지금 지도 층의 시군 면 평균(지도를 따른다). 돌리기는 탭을 그 간격으로 차례로(특보는 있을 때만, 화면 재생과 따로) · 시군당 2곳은 한 시군의 비 많은 읍면동 둘(위젯 위 오른쪽 클릭으로도).</span></div>
     <div class="row"><span class="k">지도 위치</span><span class="seg"><button data-cam="edit">고치기 (C)</button><button data-cam="reset"${ucOn() ? "" : " disabled"}>처음대로</button></span>
       <span class="note">${ucOn() ? `${Math.round(UC.z * 100)}% · 옮김` : "경남 전체가 꼭 차게(기본)"}</span></div>
     <div class="row"><span class="k">화면 재생</span><span class="seg"><button data-show="open">재생목록…</button><button data-show="play">${SHOW.on ? "끝" : "재생 ▶"}</button></span>
@@ -201,11 +203,12 @@ function openPrefs() {
   $("pf-x").onclick = closePrefs;
   const pickSet = (k, v) => {
     // v 는 문자열(단추 data-v · 드롭다운 value)
-    v = (k === "tl_on" || k === "sel_zoom" || k === "aws_live" || k === "al_pre") ? v === "true" : (k === "tl_stat" || k === "panel" || k === "sea_w" || k === "sea_grid") ? v : +v;
+    v = (k === "tl_on" || k === "sel_zoom" || k === "aws_live" || k === "al_pre") ? v === "true" : (k === "tl_stat" || k === "panel" || k === "sea_w" || k === "sea_grid" || k === "sea_look" || k === "snow_look") ? v : +v;
     if (k === "aws_live") { setLive(v).then(openPrefs); return; }
     if (k === "acc_scale") { setAccScale(v); openPrefs(); return; }
     if (k === "sea_w") { setSw(v); openPrefs(); return; }
-    if (k === "sea_rot" || k === "sea_per") { setSwOpt(k, v); openPrefs(); return; }
+    if (k === "sea_rot" || k === "sea_per" || k === "sea_look") { setSwOpt(k, v); openPrefs(); return; }
+    if (k === "snow_look") { setSnowLook(v); openPrefs(); return; }
     SET[k] = v;
     saveSetting({ [k]: v });
     if (k === "tl_on") setTL(v, false);
@@ -262,13 +265,15 @@ function setTools(v) {
   try { localStorage.setItem("gn-map-tools", v); } catch {}
   document.body.classList.toggle("tools-hide", v === "hide");
   document.body.classList.toggle("tools-auto", v === "auto");
+  if (V) placeSnowList();
 }
 setTools(TOOLS);
 function toolsWake() {                    // 잠깐(2.5초) 보였다가 다시 숨는다
   if (TOOLS !== "auto") return;
   document.body.classList.add("moving");
   clearTimeout(TOOLS_T);
-  TOOLS_T = setTimeout(() => document.body.classList.remove("moving"), 2500);
+  // 단추 밑으로 비킨 쌓인 눈 목록을 보고 있으면 그대로 둔다(손 밑에서 올라가 버리지 않게)
+  TOOLS_T = setTimeout(function off() { if ($("snowlist")?.matches(".lo:hover")) TOOLS_T = setTimeout(off, 1000); else document.body.classList.remove("moving"); }, 2500);
 }
 document.addEventListener("pointermove", toolsWake);
 toolsWake();                               // 처음 뜰 때 한 번 보여 준다 — 거기 있다는 걸 알게

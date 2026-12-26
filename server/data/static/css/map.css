@@ -371,9 +371,6 @@ body.tools-auto.moving #tools { opacity: 1; pointer-events: auto; }
 #legend .snlg th { font-weight: 600; color: var(--ink-3); text-align: left; padding: 1px 8px 1px 0; }
 #legend .snlg td { padding: 1px 8px 1px 0; font-variant-numeric: tabular-nums; } #legend .snlg td:first-child { color: var(--ink); }
 .ar .snc { margin-left: 5px; padding: 0 5px; font: 700 .78em var(--sans); font-style: normal; color: #DCE9FF; background: #2B5C9E; border-radius: 4px; vertical-align: 1px; }
-#legend .sw { display: flex; align-items: center; gap: 8px; font: 500 13px var(--sans); color: var(--ink-2); }
-#legend .sw b { width: 30px; height: 16px; border: 1px solid var(--line); border-radius: 3px; display: inline-block; }
-#legend .sw b.h { background: repeating-linear-gradient(135deg, transparent 0 3px, var(--hatch) 3px 4.5px); }
 #legend button { font: 600 13px var(--sans); color: var(--ink-2); background: var(--panel); border: 1px solid var(--line);
   border-radius: 5px; padding: 2px 8px; cursor: pointer; text-shadow: none; }
 #legend button.on { color: var(--ink); border-color: var(--accent); }
@@ -946,10 +943,13 @@ body.tl-on.panel-cards .card { transform: none; opacity: 1; }
 #wbadge .dim { opacity: .35; }
 #over .wxt { font-weight: 800; fill: var(--ink); } #over .wxt.watch { fill: var(--at-watch); } #over .wxt.warn { fill: var(--at-warn); } #over .wxt.severe { fill: var(--at-severe); }
 #over .wxt.s { font-weight: 600; fill: var(--ink-2); }
+/* 전역 특보 글자(테두리를 탄다) — hl 바깥 띠, in 글자 */
+#over .wxt tspan.s { font-weight: 700; fill: var(--ink-2); } #over .wxt tspan.watch { fill: var(--at-watch); } #over .wxt tspan.warn { fill: var(--at-warn); } #over .wxt tspan.severe { fill: var(--at-severe); }
+#over .wxt.hl, #over .wxt.hl tspan { fill: none; } #over .wxt.in { stroke: none; } #over .wxd { fill: var(--sea); }      /* wxd = 그림 뒤로 테두리 선이 비치지 않게 */
 #stage:is(.zooming, .panning) #mapwrap .wx path { vector-effect: none; }
 /* 범례 — 테두리 · 구름 뜻(05 markKeys) */
-#lg-wx { display: grid; gap: 5px; align-content: end; margin-left: -4px; font: 600 12px var(--sans); }
-#lg-wx div { display: flex; align-items: center; gap: 5px; white-space: nowrap; } #lg-wx svg { width: 18px; height: 18px; }
+#lg-wx { display: grid; grid-template-columns: max-content max-content; gap: 5px 14px; margin-left: -2px; font: 600 13px var(--sans); color: var(--ink-2); } #lg-wx:empty { display: none; }
+#lg-wx div { display: flex; align-items: center; gap: 6px; white-space: nowrap; } #lg-wx svg { width: 20px; height: 20px; }
 /* 새 특보 핑(05-layers.js alertPing) — 시군 둘레가 2.6배에서 좁혀 들어오는 고리 세 겹 + 땅 깜박임. 주의보 노랑, 경보 노랑→빨강 */
 #wping { pointer-events: none; }
 #over .wp { --c0: var(--al-watch); --c1: var(--al-watch); }
@@ -1392,16 +1392,49 @@ body.sm-idle #layers > .ly-ic, body.sm-idle #ly-act { opacity: 0; pointer-events
 body.cam-edit #tools { opacity: 1; pointer-events: auto; }
 #stage.panning #mapwrap path { vector-effect: non-scaling-stroke; }
 
-/* ── 바다 위젯 — 지도 남쪽 바다 위 반투명 판. 특보(바다 풍랑 등) · 예측 상위 · 지금 오는 비(W) ──
+/* ── 바다 위젯(W) — 지도 남쪽 바다 위. 특보(바다 풍랑 등) · 예측 상위 · 지금 오는 비 · 시군 평균 ──
+   평소에는 내용만 보이고, 마우스를 올리면 위에서 메뉴(.sw-top)가 내려온다. 모양(sea_look) 둘 — 글자만(.txt): 테두리 · 바탕도 올렸을 때만 / 판: 늘.
+   #sw 는 메뉴 자리까지 든 투명한 칸이라 마우스를 받지 않는다(지도가 받는다) — 보이는 판(.sw-f) · 내용 · 내려온 메뉴만 받는다.
+   --ft · --fb = 접혔을 때 판의 위 · 아래 끝(05 swFrame).
    ⚠️ 판(#rail)과 같은 calc(× --k) 크기다 — zoom 을 주면 안의 카드 줄(.mr · .fr)이 두 번 커진다 */
 #sw { position: absolute; z-index: 4; width: calc(430px * var(--k, 1)); padding: calc(6px * var(--k, 1)) calc(10px * var(--k, 1)) calc(10px * var(--k, 1));
+  border: 1px solid transparent; pointer-events: none; transition: opacity .3s var(--ease); }
+#sw .sw-f { position: absolute; z-index: -1; inset: var(--ft, 0px) -1px var(--fb, -1px); pointer-events: auto;
   border-radius: calc(14px * var(--k, 1)); border: 1px solid color-mix(in oklab, var(--line) 85%, transparent);
   background: color-mix(in oklab, var(--panel) 72%, transparent); backdrop-filter: blur(10px) saturate(1.1); -webkit-backdrop-filter: blur(10px);
-  box-shadow: 0 10px 34px rgba(0,0,0,.26); transition: opacity .3s var(--ease); }
+  box-shadow: 0 10px 34px rgba(0,0,0,.26); transition: top .22s var(--ease) .2s, opacity .22s var(--ease) .2s; }
+#sw .sw-top { position: relative; opacity: 0; transform: translateY(calc(-10px * var(--k, 1))); transition: opacity .16s var(--ease) .2s, transform .22s var(--ease) .2s; }
+#sw .sw-bx { position: relative; overflow: hidden; } #sw .sw-b { position: relative; isolation: isolate; pointer-events: auto; }
+#sw .sw-b.swap { animation: swin .45s var(--ease); } @keyframes swin { from { opacity: 0; } }
+#sw .sw-c { position: absolute; z-index: 1; left: calc(12px * var(--k, 1)); right: calc(12px * var(--k, 1)); padding-bottom: calc(5px * var(--k, 1)); display: flex; align-items: baseline; gap: .45em; white-space: nowrap;
+  font: 500 calc(11.5px * var(--k, 1))/1.3 var(--sans); color: var(--ink-3); transition: opacity .16s var(--ease) .2s; }
+#sw .sw-c b { font-weight: 700; color: var(--ink-2); } #sw .sw-c span { min-width: 0; overflow: hidden; text-overflow: ellipsis; } #sw .sw-c .gm { flex: none; } #sw .sw-c .gm { margin-left: auto; }
+#sw .sw-c:empty { display: none; }
+/* 올렸을 때(끄는 중 · 오른쪽 클릭 메뉴가 열려 있을 때 · 글쇠로 단추를 고를 때도) */
+#sw:is(:hover, .drag, .ctx, :has(:focus-visible)) :is(.sw-f, .sw-top, .sw-c) { transition-delay: 0s; }
+#sw:is(:hover, .drag, .ctx, :has(:focus-visible)) .sw-f { top: -1px; opacity: 1; pointer-events: auto; }
+#sw:is(:hover, .drag, .ctx, :has(:focus-visible)) .sw-top { opacity: 1; transform: none; pointer-events: auto; }
+#sw:is(:hover, .drag, .ctx, :has(:focus-visible)) .sw-c { opacity: 0; }
+/* 글자만 — 판이 없으니 글자에 지도 이름과 같은 그림자, 내용 뒤에는 바다색을 가장자리로 갈수록 옅게 깔아 밑의 섬 · 글자가 비치지 않게 */
+#sw.txt:not(:hover, .drag, .ctx, :has(:focus-visible)) .sw-f { opacity: 0; pointer-events: none; }
+#sw.txt .sw-bx { overflow: visible; }
+#sw.txt :is(.sw-b, .sw-c) { text-shadow: 0 0 2px var(--halo), 0 0 4px var(--halo), 0 0 8px var(--halo); }
+#sw.txt .sw-b :is(.cells i, .cells span.on) { text-shadow: none; }
+#sw.txt .sw-b::before { content: ""; position: absolute; z-index: -1; inset: calc(-9px * var(--k, 1)) calc(-15px * var(--k, 1)); border-radius: calc(20px * var(--k, 1));
+  background: var(--sea); opacity: .86; filter: blur(calc(8px * var(--k, 1))); transition: opacity .2s var(--ease) .2s; }
+#sw.txt .sw-c:not(:empty) + .sw-bx .sw-b::before { top: calc(-26px * var(--k, 1)); }
+#sw.txt .swa .r + .r { border-top-color: transparent; }
+#sw.txt:not(:hover, .drag, .ctx, :has(:focus-visible)) :is(.nw, .av, .avs) { border-color: transparent; background: transparent; }
+#sw.txt :is(.nw, .av) { position: relative; } #sw.txt :is(.nw, .av)::after { content: ""; position: absolute; border-radius: 2px; background: var(--c); opacity: 0; transition: opacity .2s var(--ease); }
+#sw.txt .nw::after { left: 0; top: 24%; bottom: 24%; width: calc(3px * var(--k, 1)); } #sw.txt .av::after { left: 26%; right: 26%; bottom: 0; height: calc(3px * var(--k, 1)); }
+#sw.txt:not(:hover, .drag, .ctx, :has(:focus-visible)) :is(.nw, .av):not(.dry)::after { opacity: 1; }
+#sw.txt:is(:hover, .drag, .ctx, :has(:focus-visible)) .sw-b { text-shadow: none; }
+#sw.txt:is(:hover, .drag, .ctx, :has(:focus-visible)) .sw-b::before { opacity: 0; transition-delay: 0s; }
+#sw.txt:is(:hover, .drag, .ctx, :has(:focus-visible)) .swa .r + .r { border-top-color: color-mix(in oklab, var(--line) 70%, transparent); }
 #sw.drag { transition: none; opacity: .85; }
-body.cam-edit #sw { pointer-events: none; opacity: .5; }
+body.cam-edit #sw { opacity: .5; } :is(body.cam-edit, #stage:is(.zooming, .zoomed)) #sw * { pointer-events: none !important; }
 /* 시군을 골라 확대하면 바다 자리가 땅이 된다 — 순위 원처럼 천천히 사라졌다가 경남 전체로 돌아오면 다시 */
-#stage:is(.zooming, .zoomed) #sw { opacity: 0; pointer-events: none; transition: opacity .6s var(--ease); }
+#stage:is(.zooming, .zoomed) #sw { opacity: 0; transition: opacity .6s var(--ease); }
 #sw .sw-h { display: flex; align-items: center; gap: 8px; cursor: move; user-select: none; padding-bottom: calc(6px * var(--k, 1)); }
 #sw .sw-h .sp { flex: 1; }
 #sw .sw-tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
@@ -1411,11 +1444,10 @@ body.cam-edit #sw { pointer-events: none; opacity: .5; }
 #sw .sw-tabs button.on { color: var(--ink); background: color-mix(in oklab, var(--accent) 24%, transparent); }
 #sw .bt { font: 600 calc(12px * var(--k, 1)) var(--mono); color: var(--ink-3); white-space: nowrap; }
 #sw .sw-rot.on { color: var(--accent); }
-#sw .sw-prog { position: absolute; left: 12px; right: 12px; top: calc(36px * var(--k, 1)); height: 2px; border-radius: 1px; overflow: hidden;
+#sw .sw-prog { position: absolute; left: 2px; right: 2px; top: calc(30px * var(--k, 1)); height: 2px; border-radius: 1px; overflow: hidden;
   background: color-mix(in oklab, var(--ink) 12%, transparent); }
 #sw .sw-prog::after { content: ""; position: absolute; inset: 0; background: var(--accent); transform-origin: left; transform: scaleX(0); }
 #sw .sw-prog.run::after { animation: sdfill var(--d, 20s) linear forwards; }
-#sw .sw-b { overflow: hidden; }
 /* 지금 오는 비 — 막대 대신 장소 + 시우량 칩, 테두리가 시우량 색(10-24) */
 #sw .nwh { font: 600 calc(11px * var(--k, 1)) var(--sans); color: var(--ink-3); padding: 0 2px calc(5px * var(--k, 1)); }
 #sw .nwg { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: calc(4px * var(--k, 1)) calc(6px * var(--k, 1)); }
@@ -1466,17 +1498,17 @@ body.cam-edit #sw { pointer-events: none; opacity: .5; }
 #sw :is(.sw-x, .sw-sh) { background: transparent; border: 0; color: var(--ink-3); font-size: calc(14px * var(--k, 1)); cursor: pointer; padding: 0 2px; }
 #sw :is(.sw-x, .sw-sh, .sw-rot):hover { color: var(--ink); }
 #sw .sw-rot { background: transparent; border: 0; color: var(--ink-3); font-size: calc(14px * var(--k, 1)); cursor: pointer; padding: 0 2px; }
-#sw .sw-lg:empty { display: none; }
 #sw .sw-lg { display: flex; justify-content: flex-end; padding-bottom: 4px; }
-#sw .sw-none { color: var(--ink-3); font-size: calc(13px * var(--k, 1)); padding: 4px 2px; }
+#sw :is(.sw-none, .empty-note) { color: var(--ink-3); font-size: calc(13px * var(--k, 1)); padding: 4px 2px; } #sw.txt :is(.sw-none, .empty-note) { color: var(--ink-2); }
 #sw .sw-tabs i { font-style: normal; }
-/* 특보 탭 — [그림 한파] 산청 · 하동 … 이름은 바탕 글자색, 등급은 그림 테두리. 많아지면 글자 · 줄 사이를 줄이고 마지막에는 한 문단으로 잇는다(05 SW_AL) */
+/* 특보 탭 — [그림 한파] 산청 · 하동 … 등급은 그림 테두리와 이름 색. 많아지면 글자 · 줄 사이를 줄이고 마지막에는 한 문단으로 잇는다(05 SW_AL) */
 #sw .swa { font: 500 calc(var(--f) * var(--k, 1))/1.42 var(--sans); }
 #sw .swa .r { display: flex; gap: .2em .6em; padding: calc(var(--g) * var(--k, 1)) 0; align-items: flex-start; }
 #sw .swa .r + .r { border-top: 1px solid color-mix(in oklab, var(--line) 70%, transparent); }
 #sw .swa .c { flex: none; display: inline-flex; align-items: center; gap: .35em; font-weight: 700; white-space: nowrap; color: var(--ink); }
+#sw .swa .c.watch { color: var(--at-watch); } #sw .swa .c.warn { color: var(--at-warn); } #sw .swa .c.severe { color: var(--at-severe); } #sw .swa .c.pre { color: var(--ink-2); }
 #sw .swa .c svg { width: 1.8em; height: 1.8em; margin: -.2em 0; }
-#sw .swa p { margin: 0; word-break: keep-all; color: color-mix(in oklab, var(--ink) 82%, transparent); }
+#sw .swa p { flex: 1; min-width: 0; margin: 0; word-break: keep-all; color: color-mix(in oklab, var(--ink) 82%, transparent); }
 #sw .swa .rg { white-space: nowrap; }
 #sw .swa sup { font-size: .72em; line-height: 0; vertical-align: .45em; margin-left: 1px; color: var(--ink-2); font-weight: 600; }
 #sw .swa small { color: var(--ink-3); font-size: .84em; }
@@ -1484,8 +1516,6 @@ body.cam-edit #sw { pointer-events: none; opacity: .5; }
 #sw .swa.flow .c { vertical-align: middle; margin-top: -.2em; }
 #sw .swa.tt { line-height: 1.44; } #sw .swa.tt .c svg { width: 1.5em; height: 1.5em; } #sw .swa.tt p { margin-right: .5em; }
 #sw .swa .more { color: var(--ink-3); font-weight: 600; white-space: nowrap; }
-#sw .sw-lg .ky { flex: none; display: inline-flex; align-items: center; gap: 3px; font: 600 calc(11px * var(--k, 1))/calc(14px * var(--k, 1)) var(--sans); color: var(--ink-3); }
-#sw .sw-lg .ky svg { width: calc(14px * var(--k, 1)); height: calc(14px * var(--k, 1)); }
 /* 세로로 길쭉한 판(tall) — 빈자리가 좁고 길면(거제 동쪽 바다 · 지도 위쪽 등) 이 꼴로. 특보는 이름 밑에 구역,
    지금 오는 비는 칩 한 칸, 예측 상위는 칸을 좁힌다 */
 #sw.tall { width: calc(262px * var(--k, 1)); }
@@ -1495,7 +1525,7 @@ body.cam-edit #sw { pointer-events: none; opacity: .5; }
 /* 탭 넷이 좁은 머리를 다 쓴다 — 시각은 밑의 범례 줄 앞에(renderSw 가 data-bt 로 옮겨 적는다) */
 #sw.tall .sw-h .bt { display: none; }
 #sw.tall .sw-lg[data-bt]::before { content: attr(data-bt); margin-right: auto; white-space: nowrap; font: 600 calc(11px * var(--k, 1))/calc(14px * var(--k, 1)) var(--mono); color: var(--ink-3); }
-#sw.tall .swa .r { flex-wrap: wrap; }
+#sw.tall .sw-lg[data-bt]:has(.cap)::before { margin-right: 0; }
 #sw .sw-tabs { flex: none; }                 /* 탭 글자가 잘리지 않게 — 줄어드는 것은 시각 글자 */
 #sw .sw-h .bt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #sw.tall .mn { grid-template-columns: 1fr; gap: calc(6px * var(--k, 1)); }
@@ -2787,32 +2817,72 @@ body.bv #bv-b::after { animation: bvGlow 1.4s .9s ease-out; }
 #tip .bvt li small { display: block; color: var(--ink-2); font-size: 10.5px; }
 #tip .bvt .ft { color: var(--ink-3); font-size: 10.5px; margin-top: 6px; }
 
-/* ── 눈 목록(위쪽 가로) · 가운데 전체 표 ── */
-#snowlist { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 4; max-width: min(56vw, 760px); width: max-content;
-  background: color-mix(in oklab, #06101F 90%, transparent); border: 1px solid color-mix(in oklab, var(--sn-snow) 55%, #243244); border-radius: 10px; padding: 5px 8px 6px; display: grid; gap: 3px; color: #E8F1FB; backdrop-filter: blur(4px); }
-#snowlist[hidden] { display: none; }
-#snowlist .lh { font: 700 11.5px var(--sans); cursor: pointer; white-space: nowrap; }
-#snowlist .lh b { color: var(--sn-snow); } #snowlist .lh small { margin-left: 8px; font-weight: 500; color: #8FA3B8; font-size: 10.5px; }
-#snowlist .lr { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; -ms-overflow-style: none; cursor: grab; }
-#snowlist .lr::-webkit-scrollbar { display: none; width: 0; height: 0; }
-#snowlist .sl { flex: 0 0 auto; min-width: 54px; display: flex; flex-direction: column; align-items: center; gap: 0; padding: 3px 6px 2px; background: #0B1422; color: #E8F1FB;
-  border: 1px solid color-mix(in oklab, var(--sn-snow) 60%, #0B1422); border-radius: 7px; font: 500 10px/1.25 var(--sans); cursor: pointer; text-align: center; user-select: none; }
-#snowlist .sl small { color: #9FB3C8; font-size: 9.5px; } #snowlist .sl b { font-size: 11px; font-weight: 700; white-space: nowrap; }
-#snowlist .sl i { font: 800 14px/1.15 var(--sans); font-style: normal; color: var(--sn-snow); } #snowlist .sl i u { text-decoration: none; font-size: 9px; font-weight: 600; margin-left: 1px; }
-#snowlist .sl em { font: 500 9.5px var(--sans); font-style: normal; color: #8FA3B8; min-height: 12px; }
-#snowlist .sl.big { border-width: 2px; } #snowlist .sl.on, #snowlist .sl:hover, #snowlist .sl:focus-visible { background: #14223A; border-color: #fff; outline: none; }
-/* 대설 기준 % (06f-snow.js snowLv) · ⓘ 설명 · 시군 이름 위 예보 칩 · '지금 볼 것' 상자 — 사용자 12-20 시안 */
-#snowlist .sl .th, #sninfo .th { margin-top: 2px; font: 800 9.5px/14px var(--sans); padding: 0 5px; border-radius: 4px; color: #06101F; white-space: nowrap; }
+/* ── 쌓인 눈 목록(위쪽) · 가운데 전체 표 ──
+   크기는 전부 em(1em = 10px × 화면 배율 --k). 늘 글자뿐 — 상자도 선도 없다(사용자 12-26 "테두리 없는게 깔끔해"). 바다색을 번지게 깔아 어느 땅 위에서도 읽힌다.
+   마우스를 올리거나 키보드로 들어가면 글자 단추 줄(.mn)이 밑에 나오고 번진 바탕이 거기까지 넓어진다. 자리와 곳 수는 06f placeSnowList */
+:root { --t-lo: #8CCBFF; --t-hi: #FFC08A; --dr-a: #FFFFFF; --dr-b: #CFE4FF; --dr-e: transparent; }
+:root[data-theme="light"] { --t-lo: #1F6FB8; --t-hi: #B4530A; --dr-b: #9CC3EC; --dr-e: #6FA3D8; }
+:is(#snowlist, #sntbl, #sninfo) .t { font-style: normal; color: var(--t-lo); } :is(#snowlist, #sntbl, #sninfo) .t.p { color: var(--t-hi); } :is(#snowlist, #sntbl) .t em { margin-left: .05em; font-size: .82em; font-style: normal; }
+#snowlist { position: absolute; top: var(--y, 12px); left: 12px; z-index: 4; width: max-content; display: flex; isolation: isolate; transition: top .25s var(--ease);
+  font: 600 calc(10px * var(--k, 1))/1.25 var(--sans); font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; user-select: none;
+  text-shadow: 0 0 2px var(--halo), 0 0 4px var(--halo), 0 0 8px var(--halo); }
+#snowlist[hidden], #snowlist [hidden] { display: none !important; }
+body:not(.tools-auto) #snowlist.lo, body.moving #snowlist.lo { top: var(--lo); }
+#snowlist::before { content: ""; position: absolute; z-index: -1; inset: -.1em -.4em; border-radius: 1em; background: var(--sea); box-shadow: 0 0 1.4em 1em var(--sea); opacity: .86; pointer-events: none; transition: inset .18s var(--ease), opacity .18s; }     /* 번짐은 그림자로 — filter: blur 는 눈송이가 움직일 때마다 다시 셈한다 */
+#snowlist button { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; text-shadow: inherit; cursor: pointer; }
+#snowlist .ic svg { display: block; fill: none; stroke: var(--t-lo); stroke-width: 1.9; stroke-linecap: round; }
+#snowlist.up .ic svg { animation: sn-turn 9s ease-in-out infinite; }        /* 더 쌓이는 중 — 가끔 한 칸(60도) 돈다 */
+@keyframes sn-turn { 0%, 78% { transform: none; } 100% { transform: rotate(60deg); } }
+#snowlist .n.watch { color: var(--at-watch); } #snowlist .n.warn { color: var(--at-warn); }
+#snowlist sup { font: 600 1.1em/1 var(--sans); vertical-align: baseline; position: relative; margin-left: .25em; color: var(--ink-2); }
+#snowlist .nm small { font-size: .88em; font-weight: 500; color: var(--ink-3); margin-right: .28em; }
+#snowlist.smp .ic small { color: var(--at-warn); font-weight: 700; }                /* 샘플 자료 */
+#snowlist .sl { transition: opacity .15s; }                                             /* 짚은 곳은 그대로, 나머지를 흐리게 — 네모를 두르지 않는다 */
+#snowlist:has(.sl:is(:hover, .on, :focus-visible)) .sl:not(:hover, .on, :focus-visible) { opacity: .4; }
+#snowlist button:focus-visible { outline: 2px solid var(--accent); outline-offset: .3em; border-radius: .3em; }       /* 키보드로 갈 때만 */
+/* 1위 크게 */
+#snowlist.big { align-items: center; gap: 2.4em; }
+#snowlist.big .ic { display: grid; justify-items: center; gap: .3em; margin-right: -1.2em; } #snowlist.big .ic svg { width: 2.9em; height: 2.9em; }
+#snowlist.big .ic small { font: 500 1.05em/1.2 var(--sans); color: var(--ink-3); text-align: center; }
+#snowlist.big .top { display: grid; }
+#snowlist.big .top .n { font: 700 3.6em/1 var(--sans); letter-spacing: -.015em; } #snowlist.big .top u { margin-left: .12em; font: 600 1.9em/1 var(--sans); text-decoration: none; color: var(--ink-2); }
+#snowlist.big .top sup { font-size: 1.25em; top: -1.25em; margin-left: -1.6em; }
+#snowlist.big .top .nm { font-size: 1.3em; line-height: 1.35; color: var(--ink-2); } #snowlist.big .top .t { margin-left: .5em; }
+#snowlist.big .g { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); gap: .7em 2.6em; }
+#snowlist.big .g .sl { display: grid; grid-template-columns: 1fr minmax(1.9em, auto) 4.4em; column-gap: .7em; align-items: baseline; }
+#snowlist.big .g .nm { font-size: 1.3em; font-weight: 500; color: var(--ink-2); } #snowlist.big .g .n { font: 700 1.65em/1.15 var(--sans); text-align: right; } #snowlist.big .g .t { font-size: 1.2em; text-align: right; }
+/* 눈 언덕 — 숫자 밑이 그만큼 높다(--h). 이름 + 기온 두 줄이 3em 이라 언덕은 그 위에 앉는다 */
+#snowlist.hill { align-items: flex-end; gap: 1.6em; }
+#snowlist.hill .ic { display: flex; align-items: center; gap: .8em; margin-bottom: .5em; } #snowlist.hill .ic svg { width: 2.4em; height: 2.4em; }
+#snowlist.hill .ic b { display: block; font: 700 1.3em/1.25 var(--sans); } #snowlist.hill .ic small { display: block; font: 500 1.1em/1.3 var(--sans); color: var(--ink-3); }
+#snowlist .dr { position: relative; display: flex; align-items: flex-end; } #snowlist .dr > svg { position: absolute; z-index: -1; left: 0; bottom: 2.9em; height: 5.8em; overflow: visible; }
+#snowlist .dr .a { stop-color: var(--dr-a); } #snowlist .dr .b { stop-color: var(--dr-b); stop-opacity: .82; } #snowlist .dr .c { stop-color: var(--dr-b); stop-opacity: .1; }
+#snowlist .dr .e { fill: none; stroke: var(--dr-e); stroke-width: 1.4; }                 /* 밝은 테마 — 흰 언덕이 바탕에 묻혀 능선을 긋는다 */
+#snowlist .dr .sl { position: relative; width: 7em; display: grid; justify-items: center; }
+#snowlist .dr .v { margin-bottom: calc(var(--h, 1em) + .35em); } #snowlist .dr .n { font: 700 1.9em/1 var(--sans); } #snowlist .dr sup { top: -.75em; }
+#snowlist .dr .nm { font-size: 1.2em; line-height: 1.35; color: var(--ink-2); } #snowlist .dr .t { font-size: 1.15em; line-height: 1.2; }
+/* 더 쌓이는 곳의 눈송이 — 숫자와 숫자 사이로만. 흰 점은 소수점으로 읽혀서(".0.5") 하늘색 눈송이 꼴로 */
+#snowlist .dr .up .v::before, #snowlist .dr .up .v::after { content: "\2744\FE0E"; position: absolute; top: 0; left: -.35em; font: 400 .85em/1 var(--sans); color: var(--t-lo); opacity: 0; animation: sn-fall 2.8s linear infinite; }
+#snowlist .dr .up .v::after { left: 7.5em; animation-delay: -1.5s; }
+@keyframes sn-fall { 0% { transform: translateY(-.8em); opacity: 0; } 22%, 70% { opacity: .95; } 100% { transform: translateY(2.9em); opacity: 0; } }
+/* 마우스를 올리면 — 글자 단추 줄 */
+#snowlist .mn { position: absolute; left: calc(0px - var(--ml, 0px)); right: calc(0px - var(--mr, 0px)); top: 100%; padding-top: 1.2em; display: flex; justify-content: center; align-items: baseline; gap: 1.5em; opacity: 0; pointer-events: none; transition: opacity .18s; }
+#snowlist .mn > * { font: 600 1.2em/1.2 var(--sans); color: var(--ink-2); } #snowlist .mn button { padding: .35em .1em; } #snowlist .mn .lk { display: flex; gap: .9em; }
+#snowlist .mn .lk [aria-pressed="false"] { color: var(--ink-3); } #snowlist .mn [aria-pressed="true"] { color: var(--ink); box-shadow: 0 .14em 0 -.02em var(--accent); }     /* 고른 모양 — 밑줄 하나 */
+#snowlist .mn button:hover { color: var(--ink); } #snowlist .mn .rot.on { color: var(--accent); }
+#snowlist:is(:hover, :has(:focus-visible)) { z-index: 5; }
+#snowlist:is(:hover, :has(:focus-visible))::before { inset: -.2em calc(-.5em - var(--mr, 0px)) -3.5em calc(-.5em - var(--ml, 0px)); opacity: .95; pointer-events: auto; }
+#snowlist:is(:hover, :has(:focus-visible)) .mn { opacity: 1; pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) { #snowlist .ic svg { animation: none !important; } #snowlist .dr .up .v::before, #snowlist .dr .up .v::after { content: none; } #snowlist :is(.sl, .mn), #snowlist::before { transition: none; } }
+/* 대설 기준 %(06f-snow.js snowLv) · ⓘ 설명 · 시군 이름 위 예보 칩 · '지금 볼 것' 상자 — 사용자 12-20 시안 */
+#sntbl .th { font: 800 10.5px/16px var(--sans); padding: 0 6px; border-radius: 4px; color: #06101F; white-space: nowrap; display: inline-block; }
 .th.w1 { background: #F0CF6A; } .th.w2 { background: #FF9D6E; } .th.w3 { background: #E5484D; color: #fff !important; } .th.lo { opacity: .55; }
-#snowlist .rot { margin-left: 8px; padding: 0 6px; height: 17px; border-radius: 9px; border: 1px solid #3A5A84; background: none; color: #C9D6E4; font: 700 11px var(--sans); cursor: pointer; vertical-align: -2px; }
-#snowlist .rot small { margin-left: 4px; font-size: 10px; font-weight: 600; color: inherit; } #snowlist .rot.on { background: var(--sn-snow); color: #06101F; border-color: transparent; }
-#snowlist .inf { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-left: 8px; padding: 0; border-radius: 50%; border: 1.5px solid #8FA3B8; background: none;
-  color: #C9D6E4; font: italic 800 10.5px Georgia, serif; cursor: pointer; vertical-align: -3px; } #snowlist .inf:hover { background: #E8F1FB; color: #06101F; border-color: #E8F1FB; }
-#sninfo { position: absolute; z-index: 6; width: 400px; background: #0B1422; border: 1px solid #3A5A84; border-radius: 10px; padding: 10px 13px 9px; box-shadow: 0 10px 30px rgba(0,0,0,.5);
-  font: 500 12px/1.45 var(--sans); color: #C9D6E4; } #sninfo[hidden] { display: none; }
-#sninfo .it { font: 700 13.5px var(--sans); color: #E8F1FB; margin-bottom: 5px; } #sninfo table { border-collapse: collapse; margin-bottom: 4px; }
-#sninfo th { font-weight: 600; color: #8FA3B8; text-align: left; padding: 1px 10px 3px 0; font-size: 11px; } #sninfo td { padding: 2px 10px 2px 0; } #sninfo td small { color: #8FA3B8; }
-#sninfo ul { margin: 4px 0 6px; padding-left: 16px; } #sninfo li { margin: 2px 0; } #sninfo b { color: #E8F1FB; } #sninfo .src { color: #5F7896; font-size: 10.5px; }
+#sninfo { position: absolute; z-index: 6; width: 33em; padding: .8em 1.2em .7em; border-radius: 1em; background: var(--sea); box-shadow: 0 0 1.5em 1.2em var(--sea);     /* 목록과 같은 결 — 선 없이 가장자리를 번지게 */
+  font: 500 calc(12px * var(--k, 1))/1.5 var(--sans); color: var(--ink-2); } #sninfo[hidden] { display: none; }
+#sninfo .it { font: 700 1.12em/1.3 var(--sans); color: var(--ink); margin-bottom: .45em; } #sninfo table { border-collapse: collapse; margin-bottom: .35em; }
+#sninfo th { font-weight: 600; color: var(--ink-3); text-align: left; padding: .1em .9em .25em 0; font-size: .92em; } #sninfo td { padding: .17em .9em .17em 0; } #sninfo td small { color: var(--ink-3); }
+#sninfo ul { margin: .35em 0 .5em; padding-left: 1.3em; } #sninfo li { margin: .17em 0; } #sninfo b { color: var(--ink); } #sninfo .src { color: var(--ink-3); font-size: .88em; }
+#sninfo b.watch { color: var(--at-watch); } #sninfo b.warn { color: var(--at-warn); }
 #wsnc .snc2 { --c: var(--sn-snow); } #wsnc .snc2.mix { --c: var(--sn-mix); } #wsnc .snc2.dim { opacity: .35; }
 #wsnc .snc2 rect { fill: color-mix(in oklab, #06101F 88%, transparent); stroke: var(--c); stroke-width: 1.5; stroke-dasharray: 4 3; }
 #wsnc .snc2 text { fill: var(--c); stroke: none; font-weight: 800; font-family: var(--sans); text-anchor: middle; dominant-baseline: central; }
@@ -2836,7 +2906,7 @@ body.bv #bv-b::after { animation: bvGlow 1.4s .9s ease-out; }
 #snowmsg .c-w1 { --c: #F0CF6A; } #snowmsg .c-w2 { --c: #FF9D6E; } #snowmsg .c-w3 { --c: #FF6B57; }
 #sntbl { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(4, 8, 14, .55); }
 #sntbl[hidden] { display: none; }
-#sntbl .pn { width: min(92%, 720px); max-height: 84%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 18px 60px rgba(0, 0, 0, .5); overflow: hidden; }
+#sntbl .pn { width: min(92%, 800px); max-height: 84%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--panel); color: var(--ink); border-radius: 14px; box-shadow: 0 18px 60px rgba(0, 0, 0, .5); overflow: hidden; }
 #sntbl .hd { display: flex; align-items: baseline; gap: 10px; padding: 12px 16px 8px; flex-wrap: wrap; }
 #sntbl .hd b { font: 800 16px var(--sans); } #sntbl .hd span { color: var(--ink-3); font: 500 12px var(--sans); } #sntbl .hd em { font: 700 12px var(--sans); font-style: normal; color: #E5484D; }
 #sntbl .x { margin-left: auto; width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-2); font-size: 15px; cursor: pointer; } #sntbl .x:hover { background: var(--panel-2); }

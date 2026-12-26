@@ -185,7 +185,7 @@ function tipUnpin() { TIP_PIN = null; const t = $("tip"); t.classList.remove("pi
 $("stage").addEventListener("mousemove", ev => {
   if (TIP_PIN) return;
   // 오른쪽 클릭 메뉴가 열려 있으면 툴팁을 감춘다 — 메뉴를 덮지 않게
-  if (!V || !GEO || !$("stn-pop").hidden || ev.target.closest("#tl, #play, #legend, #layers, #rail, #bv, #pop, #sw, #camgrab, #cambar, #tools, #aiw, #showdots, #td-pop, .rng-pop")) { $("tip").hidden = true; $("stage").style.cursor = ""; return; }
+  if (!V || !GEO || !$("stn-pop").hidden || ev.target.closest("#tl, #play, #legend, #layers, #rail, #bv, #pop, #sw, #snowlist, #sntbl, #sninfo, #camgrab, #cambar, #tools, #aiw, #showdots, #td-pop, .rng-pop")) { $("tip").hidden = true; $("stage").style.cursor = ""; return; }
   const rc = $("stage").getBoundingClientRect(), x = ev.clientX - rc.left, y = ev.clientY - rc.top;
   const mx = (x - MT.tx) / MT.sc, my = (y - MT.ty) / MT.sc;
   const gx = V.fromX(mx), gy = V.fromY(my), v = valueAt(gx, gy), tip = $("tip");
@@ -772,7 +772,7 @@ document.addEventListener("keydown", ev => {
     if (dzDlgOpen()) { dzDlg(false); return; }
     if (!$("acc-ctx").hidden) { accCtx(null); return; }
     if (!$("lg-pop").hidden) { lgPop(null); return; }
-    if (!$("sw-ctx").hidden) { $("sw-ctx").classList.remove("open"); $("sw-ctx").hidden = true; return; }
+    if (!$("sw-ctx").hidden) { swCtxOff(); return; }
     if (!$("stn-pop").hidden) { stnPop(null); return; }
     if ($("td-pop") && !$("td-pop").hidden) { tidePop(null); return; }
     if (!$("showdlg").hidden) { closeShowDlg(); return; }
@@ -830,7 +830,7 @@ document.addEventListener("keydown", ev => {
 let rsz = null;
 const relayout = () => {
   clearTimeout(rsz);
-  rsz = setTimeout(() => { if (!GNB) return; layout(); draw(); buildTL(); }, 120);
+  rsz = setTimeout(() => { if (!GNB) return; layout(); buildLegend(); draw(); buildTL(); }, 120);
 };
 window.addEventListener("resize", relayout);
 new ResizeObserver(relayout).observe($("stage"));

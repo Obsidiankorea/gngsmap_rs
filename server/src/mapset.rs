@@ -70,7 +70,7 @@ enum Choice {
 }
 
 /// gridview._CHOICES — dict 차례 그대로(오류는 이 차례로 처음 것)
-const CHOICES: [(&str, Choice); 16] = [
+const CHOICES: [(&str, Choice); 18] = [
     ("flow_step", Choice::Ints(&[10, 20, 30, 60])),
     ("flow_hours", Choice::Ints(&[1, 3, 6, 12])),
     ("play_ms", Choice::Ints(&[400, 600, 1200, 2000, 3000])),
@@ -93,6 +93,10 @@ const CHOICES: [(&str, Choice); 16] = [
     ("sea_rot", Choice::Ints(&[0, 10, 15, 20, 30, 60])),
     ("sea_per", Choice::Ints(&[1, 2])),
     ("sea_grid", Choice::Texts(&["full", "dim", "off"])),
+    // 바다 위젯 모양 — 글자만(마우스를 올리면 판) · 판(12-26, 파이썬 판에는 없던 값)
+    ("sea_look", Choice::Texts(&["text", "box"])),
+    // 쌓인 눈 목록 모양 — 1위 크게 · 눈 언덕(12-26)
+    ("snow_look", Choice::Texts(&["big", "hill"])),
 ];
 
 const SHOW_T: [&str; 11] = [

@@ -203,7 +203,7 @@ const COLLECT_OF = { obs15: "grid", obs60: "grid", obsday: "grid", acc: "grid", 
                      shrt_today: "short", shrt_tomorrow: "short" };
 const SET_DEFAULT = { flow_step: 10, flow_hours: 6, play_ms: 1200, tl_on: false, tl_stat: "max",
                       panel: "cards", acc_hours: 12, acc_from: "hours", acc_basis: "aws", sel_zoom: true, acc_fc: true, acc_h1: true,
-                      acc_per: 1, acc_full: false, aws_live: false, acc_qpf: false, qpf_ms: 600, acc_date: "", acc_hdr_pin: true, acc_tone: false, sea_grid: "dim", al_pre: true, aws_off: [], gn_off: false, acc_scale: 0, sea_w: "fc", sea_rot: 0, sea_per: 1, shows: [] };
+                      acc_per: 1, acc_full: false, aws_live: false, acc_qpf: false, qpf_ms: 600, acc_date: "", acc_hdr_pin: true, acc_tone: false, sea_grid: "dim", al_pre: true, aws_off: [], gn_off: false, acc_scale: 0, sea_w: "fc", sea_rot: 0, sea_per: 1, sea_look: "text", snow_look: "big", shows: [] };
 
 let META = null, TOPO = null, GEO = null, MSIG = null, MEMD = null, EMDN = null;
 let SET = { ...SET_DEFAULT };
@@ -539,7 +539,7 @@ function buildLegend() {
   // 띠도 조금 늘린다: 182px 로는 10·20·30·50 이 두 칸(16px)씩이라 글자가 붙었다
   // 기상청 색 누적(열 칸 남짓)은 칸마다 21px — 눈금을 다 적는다
   // 다양한 색조 누적(스무 칸 남짓)은 칸마다 11px(레이더 띠와 같은 높이 — 왼쪽 특보 줄 자리를 남긴다) — 눈금은 두세 칸 건너 하나(맨 위는 늘)
-  const bh = radar ? 230 : many ? st.length * 11 : st.length > 7 ? st.length * 21 : BAND_H, ch = bh / st.length;
+  const bh = radar ? 230 : many ? st.length * 11 : st.length > 7 ? st.length * 21 : innerHeight < 820 ? 140 : BAND_H, ch = bh / st.length;   // 낮은 화면(1366×768)은 칸마다 20px — 왼쪽 특보 줄이 범례 제목을 덮었다
   const every = many && !radar ? Math.ceil(st.length / 10) : 1;
   const ticks = st.map((v, i) => (radar ? KMA_TICKS.includes(v) : !many || i % every === 0 || i === st.length - 1)
     ? `<span style="bottom:${(i * ch).toFixed(1)}px">${v}</span>` : "").join("");
@@ -552,11 +552,10 @@ function buildLegend() {
     ? `<button id="b-x4" class="on" disabled title="기상청 레이더 색은 시간당(㎜/h) 자라 15분 값을 ×4 로 본다 — 청색으로 돌리면 고를 수 있다">×4 환산</button>`
     : `<button id="b-x4" class="${x4 ? "on" : ""}" title="15분 값을 ×4 — 시간당 기세로 60분치·특보 기준과 같은 자로 본다">${x4 ? "×4 환산" : "그대로"}</button>`;
   lg.innerHTML = `<div class="lt">${unit}${x4b}</div>
-    <div class="rows" style="--ch:${ch.toFixed(1)}px"><div class="band" title="${tip}" style="height:${bh}px">${cells}</div><div class="ticks">${ticks}</div><div id="lg-wx">${markKeys()}</div></div>
+    <div class="rows" style="--ch:${ch.toFixed(1)}px"><div class="band" title="${tip}" style="height:${bh}px">${cells}</div><div class="ticks">${ticks}</div></div>
     ${PAL !== "blue" && !kma ? `<div class="note">기상청 색을 아직 못 받았다 — 예측 분포 그림을 한 번 받으면 생긴다. 지금은 청색</div>` : ""}
     ${ACCK.has(kind) && (!CASE || accFix()) ? `<div class="note" title="${accFix() ? `눈금을 ${scTop()}㎜ 끝으로 고정했다(${ACC_FIXED_NOTE[scTop()]})${SLIDE_SC ? " — 화면 재생에서 이 화면만" : " — 화면 모두 같이"}. ` : "누적 눈금은 자료 크기에 맞춰 자동으로 고른다 — 경남 시군 최대 중 가장 큰 값이 끝 눈금 근처에 오게. 갱신해서 커지면 곧바로, 작아지면 다 들 때 바뀐다. "}범례를 오른쪽 클릭하면 색(청색 · 기상청 색 · 다양한 색조)과 눈금(자동 · 30 · 60 · 150 · 300 · 800㎜)을 고른다">${accFix() ? `고정 눈금 ${scTop()}㎜${SLIDE_SC ? " · 이 화면" : ""}` : richOn() ? `자동 눈금 · 끝 ${st.at(-1)}` : "자동 눈금"}${ACC_HI[kind] != null && !CASE ? ` · 최대 ${(+ACC_HI[kind]).toFixed(ACC_HI[kind] >= 100 ? 0 : 1)}㎜` : ""}</div>` : ""}
-    <div class="sw"><b class="h"></b>결측(땅)</div>
-    <div class="sw"><b style="background:var(--land)"></b>0 · 비 없음</div>${snowLegend()}`;
+    <div id="lg-wx">${markKeys()}</div>${snowLegend()}`;
   const b = $("b-x4");
   if (b && !kma) b.onclick = () => { x4 = !x4; saveSetting({ x4 }); buildLegend(); draw(); paintHead(); };
   lg.querySelector(".band").onclick = togglePal;
