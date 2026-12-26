@@ -919,6 +919,8 @@ async function boot() {
   // 카드·특보는 종합 화면처럼 1분마다 다시 읽는다(DB 만 읽는다 — 기상청 호출은 늘지 않는다)
   setInterval(() => { if (!test) { loadCards(); loadAlerts(); } if (qpfOn() && !SET.acc_full) loadQpf(); }, 60000);
   loadAlerts();
+  // 특보 소리를 켜 뒀으면 브라우저가 막았는지 먼저 본다 — 막혔으면 스피커가 노랗고, 한 번 알려 준다(모르고 두면 영영 안 난다)
+  if (PING_SND) beepOn().then(ac => { if (!ac) toast("특보 소리가 아직 막혀 있다 — 화면을 아무 데나 한 번 누르면 켜진다", 8000); });
   if (!CASE) showResume();               // 화면 재생 — 이 브라우저가 돌리던 목록을 이어서
   // 웹 글꼴이 늦게 오면 카드 높이가 바뀐다 — 다 오면 한 번 더 잰다(누적 카드가 아래를 비운 채 굳지 않게)
   document.fonts?.ready?.then(() => { if (CARDS && !CARDS.err && tlOn && SET.panel !== "timeline") renderCards(); });

@@ -905,6 +905,9 @@ body.tl-on.panel-cards .card { transform: none; opacity: 1; }
 #ly-alerts .hd3 { display: flex; align-items: center; gap: 6px; font: 600 11px var(--mono); color: var(--ink-3); margin: -3px 0 5px; }
 #ly-alerts .hd3 .alp { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; font: 600 11px var(--sans); color: var(--lv-pre); cursor: pointer; white-space: nowrap; }
 #ly-alerts .hd3 .alp input { margin: 0; width: 12px; height: 12px; accent-color: var(--lv-pre); cursor: pointer; }
+#ly-alerts .hd2 .als { align-self: center; margin: -6px -5px; padding: 6px 5px; border: 0; background: none; color: var(--ink-3); cursor: pointer; line-height: 0; }        /* 특보 소리 켜고 끄기 — 제목 옆 */
+#ly-alerts .als svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; } #ly-alerts .als .s { fill: currentColor; }
+#ly-alerts .als.on { color: var(--accent); } #ly-alerts .als.lock { color: var(--at-watch); } #ly-alerts .als:hover { color: var(--ink); }
 /* 앞 칸(선 견본 · 바다 · 예비 딱지)을 뺐다 — 좁은 줄이라 글자에 자리를 다 준다(10-24). 바다 · 예정은 이름 뒤 작은 글자 */
 #ly-alerts .al { display: block; padding: 5px 1px; font-size: 13px; }
 #ly-alerts .al .tg { font: 600 10.5px var(--sans); color: var(--ink-3); }

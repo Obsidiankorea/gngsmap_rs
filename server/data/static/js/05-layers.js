@@ -123,7 +123,7 @@ try { const p = JSON.parse(localStorage.getItem("gn-map-alpos") || "null"); if (
   const al = $("ly-alerts");
   al.addEventListener("pointerdown", ev => {
     const hd = ev.target.closest("#al-hd");
-    if (!hd || ev.button !== 0 || ev.target.closest(".fd, .inf")) return;
+    if (!hd || ev.button !== 0 || ev.target.closest(".fd, .inf, .als")) return;
     hd.setPointerCapture(ev.pointerId); al.classList.add("drag");
     const k = V?.k || 1, x0 = ev.clientX, y0 = ev.clientY, p0 = { ...AL_POS }, l0 = parseFloat(al.style.left) || 0, t0 = parseFloat(al.style.top) || 0;
     hd.onpointermove = e => { al.style.left = l0 + (e.clientX - x0) / k + "px"; al.style.top = t0 + (e.clientY - y0) / k + "px"; };
@@ -135,7 +135,7 @@ try { const p = JSON.parse(localStorage.getItem("gn-map-alpos") || "null"); if (
     };
   });
   al.addEventListener("dblclick", ev => {
-    if (!ev.target.closest("#al-hd") || ev.target.closest(".fd, .inf")) return;
+    if (!ev.target.closest("#al-hd") || ev.target.closest(".fd, .inf, .als")) return;
     AL_POS = { dx: 0, dy: 0 }; try { localStorage.removeItem("gn-map-alpos"); } catch {}
     fitAlCol(); if (V) { camGo(true); placeSw(); }
   });
@@ -464,35 +464,35 @@ function testAlerts() {
 /* 새 특보 알림 — 게임 미니맵 핑처럼 그 시군 둘레가 크게 떠서 좁혀 들어오고(주의보 노랑 · 경보 노랑→빨강) 땅이 깜박인다.
    열쇠 = 시군|특보 이름|단계 — 처음 열 때 이미 있던 특보는 두르지 않고, 새로 들거나 주의보가 경보로 오르면 두른다.
    ?ping=1 이면 처음 연 때의 특보도 두른다(?test=1 과 함께 보기 · 시연).
-   설정 › 화면 › 특보 알림 — 핑(네 번 · 한 번 · 끔) · 소리(켬 · 끔). 이 화면(브라우저)마다 기억(벽면 화면만 소리를 켜게) */
+   설정 › 화면 › 특보 알림 — 핑(네 번 · 한 번 · 끔) · 소리(끔 · 작게 · 보통 · 크게). 이 화면(브라우저)마다 기억(벽면 화면만 소리를 켜게) */
 let ALERT_SEEN = null;
 const PING = new Map();                                        // 시군 → { lv, until, demo }
-let PING_ANIM = "4", PING_SND = false;
-try { PING_ANIM = localStorage.getItem("gn-ping-anim") || "4"; PING_SND = localStorage.getItem("gn-ping-snd") === "1"; } catch {}
+let PING_ANIM = "4", PING_SND = 0;                             // 소리 0 끔 · 1 작게 · 2 보통 · 3 크게
+try { PING_ANIM = localStorage.getItem("gn-ping-anim") || "4"; PING_SND = Math.max(0, Math.min(3, +localStorage.getItem("gn-ping-snd") || 0)); } catch {}
 const pingMs = () => PING_ANIM === "1" ? 2800 : 10600;         // 한 바퀴 2.6초 × 1 · 4
 function setPing(anim, snd) {
   if (anim != null) PING_ANIM = anim;
-  if (snd != null) PING_SND = snd;
-  try { localStorage.setItem("gn-ping-anim", PING_ANIM); localStorage.setItem("gn-ping-snd", PING_SND ? "1" : "0"); } catch {}
+  if (snd != null) {
+    if (snd && !PING_SND && !OV.has("alerts")) ALERT_ALL = null;          // 소리도 레이어도 끈 동안은 안 봤다 — 옛것과 견주지 않고 지금부터
+    PING_SND = snd;
+  }
+  try { localStorage.setItem("gn-ping-anim", PING_ANIM); localStorage.setItem("gn-ping-snd", PING_SND); } catch {}
+  beepIcon();
 }
 function alertPing(a) {
   const keys = new Set();
   for (const [sig, list] of Object.entries(a.bySig)) for (const it of list) keys.add(`${sig}|${it.name}|${it.lv}`);
   if (ALERT_SEEN || Q.get("ping") === "1") {
     const now = performance.now(), ms = pingMs();
-    let top = null;
+    let any = false;
     for (const k of keys) {
-      if (ALERT_SEEN?.has(k)) continue;
+      if (ALERT_SEEN?.has(k) || PING_ANIM === "off") continue;
       const [sig, , lv] = k.split("|"), old = PING.get(sig);
-      if ((LVRANK[lv] || 0) > (LVRANK[top] || 0)) top = lv;
-      if (PING_ANIM === "off") continue;
+      any = true;
       MARK_NEW.add(k);                                         // 이름 옆 그림도 한 번 튀어나온다(drawMarks)
       if (!old || old.until < now || LVRANK[lv] > LVRANK[old.lv]) PING.set(sig, { lv, until: now + ms });
     }
-    if (top) {
-      if (PING_SND) pingSound(top);
-      if (PING_ANIM !== "off") setTimeout(drawPing, ms + 50);
-    }
+    if (any) setTimeout(drawPing, ms + 50);
   }
   ALERT_SEEN = keys;
 }
@@ -511,38 +511,89 @@ function drawPing() {
   }
   g.innerHTML = out.join("");
 }
-/* 소리 — 파일 없이 WebAudio 로 '삐빗'. 주의보 두 번 · 경보 세 번 · 중대경보 네 번, 단계가 높을수록 높은 음.
-   ⚠️ 브라우저는 화면을 한 번도 누르지 않은 탭의 소리를 막는다 — 처음 누를 때(또는 키) 소리 장치를 깨워 둔다 */
-let PING_AC = null;
-function pingAC() {
-  try { PING_AC ||= new (window.AudioContext || window.webkitAudioContext)(); } catch { return null; }
-  if (PING_AC.state === "suspended") PING_AC.resume().catch(() => {});
-  return PING_AC;
+/* 특보 소리 — 지난번 읽은 것과 구역|이름|단계가 하나라도 다르면 '삐비빅' 한 번(경보가 나면 두 번). 새로 남 · 오르내림 · 풀림,
+   시군 · 바다 · 발효 예정 · 예비(예비는 특보 줄에 보일 때만). 핑보다 넓다 — 핑은 새로 들거나 오른 시군만.
+   실제 한 달 기록(11-26 ~ 12-26)으로 재니 아흔여섯 번 — 하루 서너 번, 들락날락 없음.
+   ⚠️ 못 읽은 것 · 아직 받은 적 없는 것(base 없음)은 '다 풀림'이 아니다 — 견주지 않고 넘어간다.
+   지난번 것은 이 창(sessionStorage)에 적어 둔다 — 화면이 새로 뜨는 사이에 바뀐 것도 울린다 */
+let ALERT_ALL = null;
+try { ALERT_ALL = JSON.parse(sessionStorage.getItem("gn-alert-all")); } catch {}
+function alertSound(a) {
+  if (test || !a?.base) return;
+  const now = [...a.land, ...a.sea].flatMap(g => (g.regions || []).map(r => `${r}|${g.name}|${g.lv}`)).concat(a.pending.map(p => `${p.reg}|${p.name}|${p.kind}`)).sort();
+  const was = ALERT_ALL, see = k => SET.al_pre !== false || !k.endsWith("|pre");
+  ALERT_ALL = now;
+  try { sessionStorage.setItem("gn-alert-all", JSON.stringify(now)); } catch {}
+  if (!PING_SND || !Array.isArray(was)) return;
+  const add = now.filter(k => !was.includes(k) && see(k));
+  if (add.length || was.some(k => !now.includes(k) && see(k))) alertBeep(add.some(k => k.includes("경보")) ? 2 : 1, now.join());
 }
-for (const ev of ["pointerdown", "keydown"]) document.addEventListener(ev, () => { if (PING_SND) pingAC(); }, { passive: true });
-function pingSound(lv) {
-  const ac = pingAC();
-  if (!ac) return;
-  const n = lv === "watch" ? 2 : lv === "severe" ? 4 : 3, f = lv === "watch" ? 1175 : lv === "severe" ? 1760 : 1480;
-  const out = ac.createGain();
-  out.gain.value = 0.12;
-  out.connect(ac.destination);
-  const t0 = ac.currentTime + 0.03;
-  for (let i = 0; i < n; i++) {
-    const t = t0 + i * 0.14, o = ac.createOscillator(), g = ac.createGain();
-    o.type = "square";
-    o.frequency.setValueAtTime(f, t);
-    o.frequency.exponentialRampToValueAtTime(f * 1.26, t + 0.06);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(1, t + 0.006);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
-    o.connect(g).connect(out);
-    o.start(t); o.stop(t + 0.1);
+/* 지도에 지금 특보를 안 그릴 때(레이어 끔 · 재현 사례)도 소리를 켰으면 바뀌는지는 본다 */
+async function alertListen() {
+  if (!PING_SND || test) return;
+  try { alertSound(parseAlerts(await getJson("/api/alerts"))); } catch {}
+}
+/* 소리 장치 — 울릴 때만 깨우고 곧 재운다(켜 두면 PC 가 '소리 나는 중'으로 알고 절전에 못 든다).
+   ⚠️ 인터넷 브라우저는 화면을 한 번도 누르지 않은 탭의 소리를 막는다 — 막혔으면 특보 줄의 스피커가 노래지고, 아무 데나 누르면 풀린다.
+   회사 PC 앱의 대시보드 창(WebView2)은 누르지 않아도 난다.
+   3초까지 기다린다 — HDMI · USB 스피커나 화면이 막 뜨는 중인 느린 PC 는 깨는 데 한참 걸린다(막힌 것과 가르려고) */
+let BEEP_AC = null, BEEP_OK = null, BEEP_T = null;             // BEEP_OK — null 아직 모름 · false 막힘
+async function beepOn() {
+  try { BEEP_AC ||= new (window.AudioContext || window.webkitAudioContext)(); } catch { return null; }
+  const ac = BEEP_AC;
+  clearTimeout(BEEP_T);
+  if (ac.state !== "running") await Promise.race([ac.resume().catch(() => {}), new Promise(r => setTimeout(r, 3000))]);
+  BEEP_OK = ac.state === "running";
+  beepIcon();
+  clearTimeout(BEEP_T);
+  BEEP_T = setTimeout(() => { if (ac.state === "running") ac.suspend(); }, 3000);
+  return BEEP_OK ? ac : null;
+}
+for (const ev of ["pointerdown", "pointerup", "keydown"]) document.addEventListener(ev, () => { if (PING_SND && !BEEP_OK) beepOn(); }, { passive: true, capture: true });
+/* '삐비빅' — 무전 신호음처럼 짧은 세 토막(0.27초). 파일 없이 만든다: 세모파에 네모파를 조금 섞고 위쪽을 깎아 귀를 찌르지 않게 */
+const BEEP_VOL = [0, 0.05, 0.12, 0.28], BEEP = [[1976, 0, 0.07], [1976, 0.104, 0.04], [1976, 0.178, 0.056]];      // [높이 Hz, 시작, 길이 초]
+function beepTone(ac, to, t0) {
+  for (const [f, at, len] of BEEP) {
+    const t = t0 + at, g = ac.createGain();
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + 0.004);
+    g.gain.setValueAtTime(1, t + len - 0.01); g.gain.linearRampToValueAtTime(0, t + len);
+    g.connect(to);
+    for (const [type, v] of [["triangle", 0.8], ["square", 0.2]]) {
+      const o = ac.createOscillator(), m = ac.createGain();
+      o.type = type; o.frequency.value = f; m.gain.value = v;
+      o.connect(m).connect(g); o.start(t); o.stop(t + len + 0.01);
+    }
   }
+}
+/* n = 몇 번. key 를 주면(특보가 정말 바뀐 때) 같은 PC 의 다른 지도 창이 방금 울린 것은 건너뛴다. 안 주면 미리 듣기 — 바로 */
+async function alertBeep(n = 1, key) {
+  const ac = await beepOn();
+  if (!ac) return false;
+  if (key != null) try {
+    const [at, k] = JSON.parse(localStorage.getItem("gn-beep") || "[]");
+    if (k === key && Date.now() - at < 180000) return false;
+    localStorage.setItem("gn-beep", JSON.stringify([Date.now(), key]));
+  } catch {}
+  const lp = ac.createBiquadFilter(), out = ac.createGain(), t = ac.currentTime + (key != null ? 0.4 : 0.04);   // 잠든 스피커가 깨느라 앞을 삼키지 않게 조금 늦게
+  lp.type = "lowpass"; lp.frequency.value = 4200; out.gain.value = BEEP_VOL[PING_SND || 2];
+  lp.connect(out).connect(ac.destination);
+  for (let i = 0; i < n; i++) beepTone(ac, lp, t + i * 0.55);
+  return true;
+}
+/* 특보 줄 제목 옆 스피커 — 누르면 켜고 끈다(켤 때 한 번 들려준다). 크기는 설정 › 특보 알림 */
+const beepSvg = () => `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="M4 9.5v5h3.6L12.5 19V5L7.6 9.5z"/>${PING_SND ? `<path d="M15.8 9a4.2 4.2 0 0 1 0 6"/>${PING_SND > 1 ? '<path d="M18.4 6.4a8 8 0 0 1 0 11.2"/>' : ""}` : '<path d="M16 9.6l4.8 4.8M20.8 9.6 16 14.4"/>'}</svg>`;
+function beepIcon() {
+  const b = $("al-snd");
+  if (!b) return;
+  const lock = PING_SND > 0 && BEEP_OK === false;
+  b.className = "als" + (PING_SND ? " on" : "") + (lock ? " lock" : "");
+  b.setAttribute("aria-pressed", String(PING_SND > 0));
+  b.title = lock ? "브라우저가 소리를 막고 있다 — 화면을 아무 데나 한 번 누르면 풀린다" : `특보가 바뀌면 '삐비빅' — ${PING_SND ? "켜짐(누르면 끔)" : "꺼짐(누르면 켬)"}. 크기는 설정 › 특보 알림`;
+  b.innerHTML = beepSvg();
 }
 /* 미리 보기(설정 › 특보 알림) — 시군 셋에 주의보 · 경보 · 중대경보 핑을 지금 고른 대로(소리도). 설정창은 그동안 비켜 준다 */
 function pingDemo() {
-  if (PING_SND) pingSound("warn");
+  if (PING_SND) alertBeep();
   const ms = PING_ANIM === "off" ? 0 : pingMs();
   const box = $("prefs");
   box?.classList.add("peek");
@@ -560,6 +611,7 @@ function pingDemo() {
 }
 let ALERT_SEQ = 0;
 async function loadAlerts() {
+  if (!OV.has("alerts") || CASE) alertListen();
   if (!OV.has("alerts")) return;
   if (CASE) {                             // 사례: 그 시각의 산출 특보
     ALERTS = CASEM ? caseAlerts() : null;
@@ -572,7 +624,7 @@ async function loadAlerts() {
   catch (e) { j = { err: e.message }; }
   if (my !== ALERT_SEQ) return;
   ALERTS = j.err ? { err: j.err } : parseAlerts(j);
-  if (!j.err) alertPing(ALERTS);
+  if (!j.err) { alertPing(ALERTS); alertSound(ALERTS); }
   drawAlerts(); draw(); renderAlertLegend(); swAlertsNew();
 }
 
@@ -1259,11 +1311,12 @@ function renderAlertLegend() {
       : `<b>기상특보</b> — 기상청 발효 중 특보(1분마다 다시 읽는다, 조회 ${bt}). 예비특보(태풍 · 호우 …)와 발효 예정은 지도에 긋지 않고
          여기에만 — 발효 예상 날짜 · 시간대와 함께.`)
     + `<br>지도 왼쪽 빈자리에 얇게 세로로 — 펼쳐 두면 지도가 그 오른쪽으로 비켜 선다. 특보 아이콘(또는 이 머리)을 누르면 접힌다.`);
-  box.innerHTML = `<div class="hd2" id="al-hd" title="끌어서 옮기기(이 화면에 기억, 두 번 누르면 제자리) · ✕ 접기 — 지도가 다시 넓어진다"><b>기상특보${ALERTS.calc ? " · 산출" : ""}</b><i class="inf" data-tip="al-now">i</i><i class="fd" title="접기">✕</i></div>`
+  box.innerHTML = `<div class="hd2" id="al-hd" title="끌어서 옮기기(이 화면에 기억, 두 번 누르면 제자리) · ✕ 접기 — 지도가 다시 넓어진다"><b>기상특보${ALERTS.calc ? " · 산출" : ""}</b><i class="inf" data-tip="al-now">i</i>${ALERTS.calc ? "" : '<button type="button" id="al-snd"></button>'}<i class="fd" title="접기">✕</i></div>`
     + `<div class="hd3"><span>${nKind ? `${nKind}종 · ` : ""}${test ? "테스트 · " : ""}${ALERTS.calc ? "" : "조회 "}${bt}</span>`
     + (ALERTS.calc ? "" : `<label class="alp" title="예비특보(태풍 · 호우 …) 보이기 — 끄면 발효 중 · 발효 예정만(화면 모두 같이)"><input type="checkbox" id="al-pre"${preOn ? " checked" : ""}>예비${nPre ? ` ${nPre}` : ""}</label>`) + `</div>`
     + (rows.length ? rows.join("") : `<div class="al-none">${ALERTS.calc ? "호우 기준을 넘은 시군 없음" : "발효 중인 특보 없음"}</div>`);
   $("al-hd").querySelector(".fd").onclick = ev => { ev.stopPropagation(); setAlOpen(false); };
+  if ($("al-snd")) { beepIcon(); $("al-snd").onclick = ev => { if (ev.detail) ev.currentTarget.blur(); setPing(null, PING_SND ? 0 : 2); if (PING_SND) alertBeep(); }; }
   if ($("al-pre")) $("al-pre").onchange = ev => { SET.al_pre = ev.target.checked; saveSetting({ al_pre: SET.al_pre }); renderAlertLegend(); swAlertsNew(); };
   for (const r of box.querySelectorAll(".al[data-s]")) {
     const first = r.dataset.s.split(",")[0];

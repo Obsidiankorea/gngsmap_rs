@@ -57,12 +57,12 @@ function selLabel() {
   $("acc-sel").title = selOn() ? `${SELS.join("·")}${en.length ? ` ${en.join("·")}` : ""} — 경남 전체로 (Esc)` : "경남 전체로 (Esc)";
 }
 let TOASTT = null;
-function toast(msg) {
+function toast(msg, ms = 2200) {
   const t = $("toast");
   t.textContent = msg; t.hidden = false;
   requestAnimationFrame(() => t.classList.add("on"));
   clearTimeout(TOASTT);
-  TOASTT = setTimeout(() => { t.classList.remove("on"); setTimeout(() => { t.hidden = true; }, 250); }, 2200);
+  TOASTT = setTimeout(() => { t.classList.remove("on"); setTimeout(() => { t.hidden = true; }, 250); }, ms);
 }
 /* ── AI 상황판단 팝업(I) — 고른 시군(없으면 경남 전체)의 보고 → 예상 질문(규칙) → 더 묻기(LLM, 서버 GN_AI) ──
    보고와 예상 질문은 서버가 대시보드 수치와 위키 기준으로 만든다(app/aireport.py) — LLM 없이도 된다. */
