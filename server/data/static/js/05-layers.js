@@ -46,7 +46,7 @@ const TIPS = new Map([
     노란 동그라미 주의보 · 빨간 육각 경보 · 보라 육각 중대경보. 시군 둘레에도 같은 색 선(주의보 점선 · 경보 실선) — 같은 등급 이웃은 합쳐 바깥에만 긋는다.
     18개 시군이 모두 같은 특보면 지도 위에 크게 하나. 면은 칠하지 않는다 — 강수 청색 면과 섞이지 않게.
     바다 특보 · 예비특보 · 발효 예정은 왼쪽 특보 줄과 바다 위젯 [특보] 탭에. 재현 사례에서는 <b>산출</b> 특보.`],
-  ["ov-snow", `<b>눈 · 적설</b> — 지금 눈이 오는 시군은 이름 옆에 <b>눈 내리는 구름</b>(비/눈이면 눈송이 + 빗방울), 눈이 오는 땅에는 옅은 <b>점무늬</b>(비/눈은 점 + 빗금).
+  ["ov-snow", `<b>눈 · 적설</b> — 지금 눈이 오는 시군은 이름 옆에 <b>눈 내리는 구름</b>(비/눈이면 눈송이 + 빗방울), 눈이 오는 땅에는 옅은 <b>점무늬</b>(비/눈은 점 + 빗금 — 밑의 '움직임'에서 천천히 내리게 할 수 있다).
     색은 비와 같은 강수량 색이다(눈은 녹은 물 ㎜). 테두리가 없는 그림은 지금 날씨, 테두리가 있으면 특보다. 눈 쌓인 지점은 'cm' 딱지, 앞으로 3시간 안에 눈이 될 시군은 점선 칩.
     눈이 관측되거나 대설특보가 나면 저절로 켜진다. 강수형태는 기상청 동네예보 실황(5km 격자).`],
   ["ov-stations", `<b>관측소</b> — 경남 AWS 55곳의 실측을 지금 그린 격자와 <b>같은 시각</b>으로.
@@ -253,6 +253,7 @@ function renderLayers() {
   $("ly-menu").innerHTML = html;
   for (const c of $("ly-menu").querySelectorAll("input[data-ov]")) c.onchange = () => setOverlay(c.dataset.ov, c.checked);
   for (const b of $("ly-menu").querySelectorAll("button[data-snp]")) b.onclick = () => setSnowPaint(b.dataset.snp);
+  for (const b of $("ly-menu").querySelectorAll("button[data-snm]")) b.onclick = () => setSnowMove(b.dataset.snm);
   for (const c of $("ly-menu").querySelectorAll("input[data-gck]")) { c.indeterminate = !!c.dataset.mix; c.onchange = () => grpCycle(c.dataset.gck); }
   for (const b of $("ly-menu").querySelectorAll("button[data-grp]")) b.onclick = () => {
     const g = b.dataset.grp;
@@ -883,25 +884,30 @@ function drawMarks() {
   return true;
 }
 /* 판 · 순위 · 조위 · 기온이 바뀐 뒤 — 자리를 다시 보고, 달라졌으면 값 글자도 비켜 단다 */
-function marksLate() { clearTimeout(MARK_T); MARK_T = setTimeout(() => { placeSnowList(); if (drawMarks()) drawLabels(); }, 150); }
+let SW_LB = "";                                           // 값 글자를 마지막으로 놓을 때의 위젯 자리(drawLabels)
+function marksLate() { clearTimeout(MARK_T); MARK_T = setTimeout(() => { const sw = SW_LB !== SW_AT; if (sw) drawTide(); placeSnowList(); if (drawMarks() || sw) drawLabels(); }, 150); }
+/* 바다 위젯의 칸 — 지도 좌표(#over). 없거나 시군을 확대했으면 null. 값 글자(01) · 조위 상자(06b)가 비킨다 */
+function swArea() {
+  if (!SW_OB || CAM || !V) return null;
+  const m = MT;
+  return { x0: (SW_OB[0] - m.tx) / m.sc, y0: (SW_OB[1] - m.ty) / m.sc, x1: (SW_OB[2] - m.tx) / m.sc, y1: (SW_OB[3] - m.ty) / m.sc };
+}
 WX.pulse("wbadge", "sw-b", "ly-alerts");
 
 const seaShort = r => r.replace(/^남해동부/, "").replace(/시동부앞바다$/, "앞바다").replace(/(먼바다|앞바다)$/, "\u00a0$1").trim();   // 붙임 빈칸 — '중간 / 먼바다'로 줄이 갈리지 않게
 
 /* ── 바다 위젯(W) — 예측 상위 · 지금 오는 비 · 시군 평균 · 특보 ─────────────
    평소에는 내용만 보이고 탭 · 시각 · 범례가 든 메뉴(.sw-top)는 마우스를 올리면 위에서 내려온다(12-26). 모양(서버 설정 sea_look): 글자만(기본 — 테두리 · 바탕 없이,
-   올리면 판이 나타난다) · 판. 칸(#sw)의 크기 · 자리는 메뉴까지 든 그대로라 올려도 내용이 움직이지 않는다 — 보이는 판(.sw-f)의 위 · 아래 끝만 바뀐다(swFrame)
+   올리면 판이 나타난다) · 판. 칸(#sw)의 크기 · 자리는 메뉴까지 든 그대로라 올려도 내용이 움직이지 않는다 — 보이는 판(.sw-f)의 위 끝만 바뀐다(swFrame).
+   올렸을 때 옆 · 아래 변과 모서리를 끌면 크기가 바뀐다(12-26)
    바다는 지도에서 남는 자리다 — 예전에는 바다 특보 글자만 떠 있었다(10-24). 탭: 예측 상위 · 지금 오는 비 · 시군 평균 · 특보. 고른 것은 서버 설정 sea_w(화면 모두 같이),
    자리는 이 브라우저에 기억(gn-map-sw — 화면 크기가 달라서). 위젯이 켜져 있으면 지도 위 바다 특보 글자는 그리지 않는다
    (위젯이 그 바다 자리를 쓴다 — 바다 특보는 왼쪽 특보 줄과 특보 탭에). 특보 탭은 10-24 에 판이 너무 커져 뺐다가, 판 크기를 고정하고
    안에서 줄이는 꼴로 되살렸다(12-26, renderAlertSw).
    예측 상위 · 지금 오는 비는 오른쪽 패널 카드와 같은 자료(CARDS)와 같은 그림(renderFc · renderNow)이다 */
 const SW_MODES = ["fc", "now", "avg", "alert", "off"];
-// 위젯 몸 높이는 줄 수로 정한다 — 예측 상위 · 지금 오는 비 두 탭이 같은 크기(돌려도 판이 들썩이지 않게, 10-24).
-// 예측 상위 열 줄이 기본 — 빈자리가 모자라면 8 · 6 · 5 · 4 줄로(swAuto). 지금 오는 비는 그 높이를 장소 칩으로 채운다
-const SW_ROWS = 10;
-let SW_N = SW_ROWS, SW_AT = "", SW_OB = null;          // SW_OB 이름 옆 그림이 비킬 곳 [x0, y0, x1, y1](탭이 돌아도 그대로) · SW_AT 지난번 그것 — 달라지면 그림 자리를 다시 본다
-const swBodyH = n => (n * 30 + 24) * (V?.k || 1);
+// 모든 탭이 같은 칸을 쓴다(돌려도 판이 들썩이지 않게, 10-24) — 예측 상위 열 줄이 기본, 빈자리가 모자라면 8 · 6 · 5 · 4 줄(swAuto). 지금 오는 비는 그 높이를 장소 칩으로 채운다
+let SW_AT = "", SW_OB = null;                          // SW_OB 지도 글자 · 그림이 비킬 곳 [x0, y0, x1, y1](탭이 돌아도 그대로) · SW_AT 지난번 그것 — 달라지면 그 자리들을 다시 본다
 const swTxt = () => SET.sea_look !== "box";              // 모양 — 글자만 | 판
 /* 돌리기 — 서버 설정 sea_rot 초마다 예측 상위 → 지금 오는 비 → 시군 평균 → 특보(화면 재생과 따로. 특보는 있을 때만, 그때 비 예측이 비었으면 예측 상위는 건너뛴다). 보이는 탭(SW_ROT.m)은 이 화면에서만 바꾼다 */
 const SW_ROT = { m: null, t: null };
@@ -957,8 +963,8 @@ function renderNowSw(n) {
   $("sw-bt").textContent = N.tm || "—";
   $("sw-lg").innerHTML = miniLegend(SIU, "시우량", true, "시우량 범주(㎜/h) — 칩 테두리 색. 지도 1시간 · 예측 상위와 같은 자");
   const l60 = (N.r60 || []).filter(x => x.mm > 0), l15 = (N.r15 || []).filter(x => x.mm > 0);
-  const cols = $("sw").classList.contains("tall") ? 2 : 3, body = $("sw-b");
-  const rows = Math.max(2, Math.floor((n * 30 + 24 - 44) / 27));          // 44 = 묶음 머리 둘
+  const cols = Math.max(1, Math.floor((SW_G.w - 16) / 119)), body = $("sw-b");
+  const rows = Math.max(2, Math.floor((SW_G.h - 43) / 27));                // 43 = 묶음 머리 둘
   const sec = (head, list, nr, mul, none) => `<div class="nwh">${head}</div>` + (!list.length ? `<div class="sw-none">${none}</div>`
     : `<div class="nwg nws" style="--cols:${cols}">` + list.slice(0, nr * cols).map(x => {
       const v = x.mm * mul, c = rampColor(v, SIU, true) || "var(--line)", at = x.pos ? ` data-x="${x.pos.x}" data-y="${x.pos.y}"` : "";
@@ -996,10 +1002,18 @@ function renderAlertSw() {
 const swCtxOff = () => { $("sw-ctx").classList.remove("open"); $("sw-ctx").hidden = true; $("sw").classList.remove("ctx"); };
 const swMode = () => (SW_MODES.includes(SET.sea_w) ? SET.sea_w : "fc");
 const swOn = () => swMode() !== "off";
-// 사람이 옮긴 자리 { x: 왼쪽/판 너비, t: 위 끝/판 높이 | b: 아래 끝에서/판 높이, tall } — 가까운 끝에 붙인다(줄 수가 바뀌어도 그 끝에 붙어 있게).
-// 없으면 스스로 빈자리를 찾는다(swAuto)
-let SWPOS = null;
+/* ── 위젯의 칸 — 자리와 크기 ──
+   치수는 '안 px'(화면 배율 k 와 위젯 배율 s 를 뺀 값)로 셈한다 — CSS 의 --k 자리에 k·s 를 넣으면 글자 · 줄 · 메뉴가 같이 커진다(swSet).
+   ⚠️ 칸은 늘 위 끝에 붙는다: 내용이 짧든 길든 같은 높이에서 시작해 아래로 찬다. 예전에는 아래쪽에 놓으면 아래 끝에 붙여서,
+   특보 두 줄이 빈 바다를 두고 맨 밑에 몰렸다(12-26).
+   SWPOS = 사람이 놓은 것 { x: 왼쪽/판 너비, t: 위 끝/판 높이, tall, w · h: 너비 · 내용 높이(안 px), s: 배율 } — 이 브라우저에 기억(gn-map-sw).
+   w · h · s 는 손대야 생긴다. 옛 값 b(아래 끝에서/판 높이)는 열 줄이 다 찬 칸의 아래 끝으로 읽는다. 없으면 스스로 빈자리를 찾는다(swAuto) */
+const SW_FULL = 324, SW_WIDE = 400, SW_REACH = 320, SW_MIN = { w: 240, h: 114, s: 0.7 }, SW_SMAX = 2.4;   // 열 줄 · 넓은 꼴이 되는 너비 · 저절로 넓히는 끝 · 손으로 줄이는 끝
+const swBase = tall => (tall ? 262 : 430);
+let SWPOS = null, SW_G = { tall: true, w: 262, h: SW_FULL, s: 1 };
+const swK = () => (V?.k || 1) * SW_G.s;
 try { const p = JSON.parse(localStorage.getItem("gn-map-sw") || "null"); if (p && isFinite(p.x) && (isFinite(p.t) || isFinite(p.b))) SWPOS = p; } catch {}
+const swKeep = () => { try { SWPOS ? localStorage.setItem("gn-map-sw", JSON.stringify(SWPOS)) : localStorage.removeItem("gn-map-sw"); } catch {} };
 function setSw(m) {
   SET.sea_w = m;
   saveSetting({ sea_w: m });
@@ -1011,15 +1025,17 @@ function renderSw() {
   box.hidden = !swOn() || !V;
   if (swRotOn() !== !!SW_ROT.t) swRotate();
   if (box.hidden) { if (SW_AT) { SW_AT = ""; SW_OB = null; marksLate(); } return; }
-  const was = SW_SHOWN, m = SW_SHOWN = swView(), n = SWPOS ? SW_ROWS : SW_N;
+  const was = SW_SHOWN, m = SW_SHOWN = swView();
   box.classList.toggle("txt", swTxt());
   for (const b of box.querySelectorAll(".sw-tabs button")) b.classList.toggle("on", b.dataset.m === m);
   box.querySelector(".sw-rot").classList.toggle("on", swRotOn());
-  const body = $("sw-b"), bt = $("sw-bt"), tall0 = box.classList.contains("tall");
-  $("sw-bx").style.height = swBodyH(n) + "px";          // 모든 탭이 같은 크기
+  const g = swGeom();                                    // 칸부터 — 줄 수 · 칩 칸 수 · 타일 지도가 크기를 따른다. 모든 탭이 같은 크기
+  if (g) swSet(g);
+  const body = $("sw-b"), bt = $("sw-bt"), n = Math.max(2, Math.floor((SW_G.h - 23) / 30));
   $("sw-lg").innerHTML = "";
+  if (body.matches(":hover")) { highlight(null); link(null); hot(null); }     // 올려 둔 줄이 새 줄로 바뀐다 — 지도와 잇던 선이 남지 않게
   if (m === "alert") renderAlertSw();
-  else if (m === "avg") renderAvgSw(n);                 // 지도 자료라 오른쪽 패널이 꺼져 있어도 나온다
+  else if (m === "avg") renderAvgSw();                  // 지도 자료라 오른쪽 패널이 꺼져 있어도 나온다
   else if (!tlOn || SET.panel === "timeline" || !CARDS) {
     bt.textContent = "—";
     body.innerHTML = `<div class="sw-none">${tlOn && SET.panel !== "timeline" ? "읽는 중…" : "오른쪽 패널을 카드로 켜면 나온다(L · 설정 › 오른쪽 패널)"}</div>`;
@@ -1030,12 +1046,7 @@ function renderSw() {
   $("sw-lg").dataset.bt = bt.textContent;                 // 길쭉한 판은 시각을 범례 줄에(CSS)
   $("sw-c").innerHTML = body.querySelector(":scope > :is(.sw-none, .empty-note)") ? "" : swCap(m);
   if (was && was !== m) { body.classList.remove("swap"); void body.offsetWidth; body.classList.add("swap"); }   // 탭이 바뀌면 스며들게
-  placeSw();
-  // 자리를 찾다가 꼴(넓게 ↔ 길쭉하게)이 바뀌었으면 그 꼴로 다시 — 칩 칸 수 · 타일 지도가 꼴을 따른다
-  if (box.classList.contains("tall") !== tall0 && !renderSw.again) {
-    renderSw.again = true;
-    try { renderSw(); } finally { renderSw.again = false; }
-  }
+  if (g) swPut(g);
 }
 /* 메뉴가 접혀 있을 때 목록 위 작은 제목 — 숫자만으로는 예측인지 지금인지 모른다. 특보는 그림이 말해 주니 없다 */
 function swCap(m) {
@@ -1044,12 +1055,11 @@ function swCap(m) {
   if (CASE) return "";                                    // 사례 — 1시간 · 3시간 두 칸이 제 머리를 단다
   return m === "fc" ? t(F?.title || "예측 상위", F?.mode === "day" ? "6시간씩" : "앞으로 6시간") : m === "now" ? t("지금 오는 비", CARDS?.now?.tm || "") : "";
 }
-/* 보이는 판의 위 · 아래 끝 — 접혔을 때 위 끝은 내용(작은 제목이 있으면 그것) 바로 위, 글자만 모양의 아래 끝은 내용 바로 밑 */
+/* 메뉴가 접혔을 때 보이는 판의 위 끝 — 내용(작은 제목이 있으면 그것) 바로 위. 아래 끝은 늘 칸 그대로다(올렸을 때 끌 수 있는 크기가 보이게) */
 function swFrame() {
-  const box = $("sw"), bx = $("sw-bx"), cap = $("sw-c"), k = V?.k || 1, y = bx.offsetTop - (cap.textContent ? cap.offsetHeight : 0);
+  const box = $("sw"), bx = $("sw-bx"), cap = $("sw-c");
   cap.style.top = bx.offsetTop - cap.offsetHeight + "px";
-  box.style.setProperty("--ft", Math.max(-1, y - 8 * k).toFixed(0) + "px");
-  box.style.setProperty("--fb", (swTxt() ? Math.max(-1, box.clientHeight - bx.offsetTop - $("sw-b").offsetHeight - 10 * k) : -1).toFixed(0) + "px");
+  box.style.setProperty("--ft", Math.max(-1, bx.offsetTop - (cap.textContent ? cap.offsetHeight : 0) - 8 * swK()).toFixed(0) + "px");
 }
 /* 시군 평균 — 지금 지도 층(그 시각 · 그 구간)의 시군 면 평균(시군 안 격자 칸 평균, 결측 칸 뺌 — 지도 시군 통계 CURSTAT).
    지도를 따른다(누적이면 그 구간, 1시간이면 1시간, 화면 재생이면 그 화면). 색은 지도 범례 그대로.
@@ -1058,8 +1068,8 @@ const AVG_GEO = { 함양: [0, 0], 거창: [1, 0], 합천: [2, 0], 창녕: [3, 0]
   산청: [0, 1], 진주: [1, 1], 의령: [2, 1], 함안: [3, 1], 김해: [4, 1], 양산: [5, 1],
   하동: [0, 2], 사천: [1, 2], 고성: [2, 2], 창원: [3, 2], 남해: [1, 3], 통영: [2, 3], 거제: [3, 3] };
 const fmtAvg = v => (v == null ? "—" : v >= 100 ? String(Math.round(v)) : v.toFixed(1));
-function renderAvgSw(n) {
-  const body = $("sw-b"), k = V?.k || 1, fac = factor();
+function renderAvgSw() {
+  const body = $("sw-b"), { w, h } = SW_G, fac = factor();
   const rows = (CURSTAT?.rows || []).filter(r => r.kind === "gn");
   $("sw-bt").textContent = CUR?.tm ? `${CUR.tm.slice(8, 10)}:${CUR.tm.slice(10, 12)}` : "—";
   if (!rows.length) { body.innerHTML = `<div class="sw-none">${CUR ? "이 층은 시군 통계가 없다" : "지도 자료가 없다 — 지도 층을 바꿔 본다"}</div>`; return; }
@@ -1077,13 +1087,13 @@ function renderAvgSw(n) {
   $("sw-lg").innerHTML = `<span class="cap" title="시군 안 격자 칸의 평균(결측 칸 뺌) — 지도와 같은 면 · 같은 색. 경남은 땅 칸 전체 평균">${labelOf(kind)}</span>`
     + (tall ? `<span class="gm">경남 <b>${fmtAvg(gm)}</b></span>` : "");
   if (tall) {
-    const fit = Math.max(1, Math.floor((swBodyH(n) / k + 4) / 27)), cols = Math.min(3, Math.ceil(rows.length / fit));
+    const fit = Math.max(1, Math.floor((h + 4) / 27)), cols = Math.min(Math.floor((w - 16) / 72), Math.ceil(rows.length / fit));
     const list = rows.slice().sort((a, b) => (v(b) ?? -1) - (v(a) ?? -1)), nr = Math.ceil(list.length / cols);
-    const ch = Math.max(20, Math.min(32, (swBodyH(n) / k - (nr - 1) * 4) / nr));   // 칩을 판 높이에 맞춰 키운다(18곳뿐이라)
+    const ch = Math.max(20, Math.min(32, (h - (nr - 1) * 4) / nr));   // 칩을 판 높이에 맞춰 키운다(18곳뿐이라)
     body.innerHTML = `<div class="nwg avl" style="--cols:${cols};--nh:${ch.toFixed(1)}px">` + list.map(r =>
         `<div class="nw av-c${cls(r)}" data-s="${r.sigun}" style="--c:${col(v(r))}" title="${tip(r)}"><span class="nm">${r.sigun}</span><b>${fmtAvg(v(r))}</b></div>`).join("") + `</div>`;
   } else {
-    const rh = (swBodyH(n) / k - 3 * 5) / 4;               // 타일 한 줄 높이 — 낮으면 이름 · 값을 한 줄로
+    const rh = (h - 3 * 5) / 4;               // 타일 한 줄 높이 — 낮으면 이름 · 값을 한 줄로
     body.innerHTML = `<div class="avm${rh < 50 ? " sm" : ""}" style="--rh:${rh.toFixed(1)}px">` + rows.map(r => {
       const [c, w] = AVG_GEO[r.sigun] || [5, 0];
       return `<div class="av${cls(r)}" data-s="${r.sigun}" style="--c:${col(v(r))};grid-column:${c + 1};grid-row:${w + 1}" title="${tip(r)}">`
@@ -1092,108 +1102,150 @@ function renderAvgSw(n) {
   }
   rowEvents(body);
 }
-/* 빈자리 찾기 — 경남 땅을 가장 적게 덮는 자리. ⚠️ 처음에는 지도 빈자리 오른쪽 아래에 붙였더니 1920×1080 에서 거제를 덮었다(10-24).
-   판을 8px 칸으로 나눠 경남 시군(이웃 부산 · 울산 · 바다는 빈자리로 친다)을 칠하고, 범례 · 재생 막대 · 제목 · 도구 · 오른쪽 패널은 못 가는 칸으로.
-   넓은 꼴(430)과 세로로 길쭉한 꼴(262) 둘 다 재 보고 땅을 덜 덮는 쪽 — 같으면 지도 위쪽 오른편에 가까운 쪽(위에 빈자리가 있다는 말), 길쭉한 쪽.
-   지도 틀 · 패널 · 범례가 그대로면 다시 재지 않는다(몸 높이는 줄 수로 정해져 탭을 넘겨도 같다 — 머리 등으로 높이가 40px 넘게 바뀔 때만) */
-let SW_AUTO = null;
-function swGrid(C) {
-  const nx = Math.ceil(V.W / C), ny = Math.ceil(V.H / C);
-  const cv = document.createElement("canvas"); cv.width = nx; cv.height = ny;
-  const ctx = cv.getContext("2d");
-  const g = { s: V.s, ox: V.ox, oy: V.oy }, m = MT;
+/* 빈자리 — 판을 8px 칸으로 나눠 경남 땅(이웃 부산 · 울산 · 바다는 빈자리로 친다)과 못 가는 곳(범례 · 재생 막대 · 제목 · 도구 · 오른쪽 패널)을 칠한다.
+   ⚠️ 처음에는 지도 빈자리 오른쪽 아래에 붙였더니 1920×1080 에서 거제를 덮었다(10-24).
+   평소에는 글자만 보이니 바닷가에 살짝(rim) 걸치는 것은 싸게 친다(사용자 12-26: 왼쪽 여백 없이 더 당겨라, 지도와 살짝 겹쳐도 된다). 시군 이름은 덮지 않는다.
+   지도 틀 · 패널 · 범례가 그대로면 다시 재지 않는다 */
+let SW_GRID = null, SW_AUTO = null;
+function swGrid() {
+  const C = 8, st = $("stage").getBoundingClientRect(), m = MT, k = V.k || 1;
+  const at = id => { const el = $(id); if (!el || el.hidden || !el.offsetWidth) return null; const q = el.getBoundingClientRect(); return [q.left - st.left, q.top - st.top, q.right - st.left, q.bottom - st.top]; };
+  const tide = OV.has("tide") ? (TID?.rows || []).filter(s => s.x != null) : [];
+  const stops = ["legend", "play", "lefttop", "tools", "testrib"].map(at), al = at("ly-alerts");
+  if (al) stops.push([al[0], al[1], al[2], V.H]);          // 특보 판은 특보가 늘면 아래로 길어진다 — 그 밑줄은 처음부터 비워 둔다
+  if (snowOn() && (SNOW.stations || []).some(s => s.sd > 0)) stops.push([0, 0, V.W, 84 * k]);      // 쌓인 눈 목록이 앉는 맨 윗줄
+  const key = [V.W, V.H, V.s.toFixed(3), V.ox | 0, V.oy | 0, m.sc.toFixed(3), m.tx | 0, m.ty | 0, tlOn, SET.panel, tide.length, ...stops.map(q => q && q.map(v => v >> 3))].join("|");
+  if (SW_GRID?.key === key) return SW_GRID;
+  const nx = Math.ceil(V.W / C), ny = Math.ceil(V.H / C), cv = document.createElement("canvas"); cv.width = nx; cv.height = ny;
+  const ctx = cv.getContext("2d"), g = { s: V.s, ox: V.ox, oy: V.oy };
   const path = d3.geoPath(d3.geoTransform({ point(x, y) {
     this.stream.point(((g.ox + (x - V.X0) * g.s) * m.sc + m.tx) / C, ((g.oy + (V.Y1 - y) * g.s) * m.sc + m.ty) / C); } }), ctx);
   ctx.beginPath();
   for (const ft of FEAT) if (ft.properties.kind !== "nb") path(ft);
   ctx.fill();
-  const px = ctx.getImageData(0, 0, nx, ny).data, cost = new Float64Array(nx * ny);
-  for (let i = 0; i < nx * ny; i++) cost[i] = px[i * 4 + 3] > 60 ? 1 : 0;
-  const st = $("stage").getBoundingClientRect(), BIG = 1e4;
-  const block = (x0, y0, x1, y1) => {
-    const i0 = Math.max(0, Math.floor((x0 - 6) / C)), i1 = Math.min(nx, Math.ceil((x1 + 6) / C));
-    const j0 = Math.max(0, Math.floor((y0 - 6) / C)), j1 = Math.min(ny, Math.ceil((y1 + 6) / C));
-    for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) cost[j * nx + i] = BIG;
-  };
-  for (const id of ["legend", "play", "lefttop", "ly-alerts", "tools", "testrib"]) {
-    const el = $(id);
-    if (!el || el.hidden || !el.offsetWidth) continue;
-    const r = el.getBoundingClientRect();
-    block(r.left - st.left, r.top - st.top, r.right - st.left, r.bottom - st.top);
+  const px = ctx.getImageData(0, 0, nx, ny).data, land = new Uint8Array(nx * ny), cost = new Float64Array(nx * ny), stop = new Float64Array(nx * ny);
+  for (let i = 0; i < nx * ny; i++) cost[i] = land[i] = px[i * 4 + 3] > 60 ? 1 : 0;
+  const rim = Math.round(3 * k);                           // 바닷가에서 24px 까지
+  for (let d = 0, q = land; d < rim; d++) {                // 한 겹씩 깎으며 — 깎인 칸은 싸게
+    const z = q.slice();
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const p = j * nx + i;
+      if (q[p] && (!q[p - 1] || !q[p + 1] || !q[p - nx] || !q[p + nx])) { z[p] = 0; cost[p] = 0.2; }
+    }
+    q = z;
   }
-  if (tlOn) block(V.W - tlWidth(), 0, V.W, V.H);          // 오른쪽 패널(카드 · 타임라인)
-  const S = new Float64Array((nx + 1) * (ny + 1));          // 누적 합 — 판 크기 창을 미끄러뜨린다
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++)
-    S[(j + 1) * (nx + 1) + i + 1] = cost[j * nx + i] + S[j * (nx + 1) + i + 1] + S[(j + 1) * (nx + 1) + i] - S[j * (nx + 1) + i];
-  return { nx, ny, C, S };
+  const fill = (a, v, x0, y0, x1, y1) => {
+    for (let j = Math.max(0, Math.floor(y0 / C)); j < Math.min(ny, Math.ceil(y1 / C)); j++) for (let i = Math.max(0, Math.floor(x0 / C)); i < Math.min(nx, Math.ceil(x1 / C)); i++) a[j * nx + i] = v;
+  };
+  const put = (b, v, q) => fill(cost, v, b.x0 * m.sc + m.tx - q, b.y0 * m.sc + m.ty - q, b.x1 * m.sc + m.tx + q, b.y1 * m.sc + m.ty + q);
+  for (const s of tide) { const b = tdBox(s, true), c = (b.x0 + b.x1) / 2; put({ ...b, x0: c - 1, x1: c + 1 }, 9, 8); }    // 조위 상자는 옆으로 비킬 수 있다 — 가운데(관측소)만 피한다
+  for (const b of NAMEBOX) put(b, 3, 12 * k);              // 글자 뒤 바탕이 번지는 만큼 더
+  for (const q of stops) if (q) fill(stop, 1, q[0] - 6, q[1] - 6, q[2] + 6, q[3] + 6);
+  if (tlOn) fill(stop, 1, V.W - tlWidth() - 6, 0, V.W, V.H);  // 오른쪽 패널(카드 · 타임라인)
+  const acc = a => {                                       // 누적 합 — 칸 크기 창을 미끄러뜨린다
+    const S = new Float64Array((nx + 1) * (ny + 1));
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++)
+      S[(j + 1) * (nx + 1) + i + 1] = a[j * nx + i] + S[j * (nx + 1) + i + 1] + S[(j + 1) * (nx + 1) + i] - S[j * (nx + 1) + i];
+    return (i0, j0, i1, j1) => S[j1 * (nx + 1) + i1] - S[j0 * (nx + 1) + i1] - S[j1 * (nx + 1) + i0] + S[j0 * (nx + 1) + i0];
+  };
+  return (SW_GRID = { key, C, nx, ny, rim, land, name: cost, landSum: acc(cost), stopSum: acc(stop) });
 }
-function swFit(G, w, h) {
-  const { nx, ny, C, S } = G, cw = Math.ceil(w / C), ch = Math.ceil(h / C), A = mapArea();
-  const tx = A.x1, ty = A.y0, D = Math.hypot(V.W, V.H);    // 같으면 지도 위쪽 오른편에 가까운 쪽
+/* 너비 w · 내용 높이 h 인 칸이 땅을 가장 적게 덮는 자리 — 못 가는 곳은 칸 전체로, 땅은 글자가 놓이는 곳(내용과 그 위 작은 제목)만으로 셈한다. 같으면 지도 위쪽 오른편에 가까운 쪽 */
+function swFit(G, w, h, e, pad) {
+  const { C, nx, ny } = G, A = mapArea(), D = Math.hypot(V.W, V.H), H = e.top + h + e.foot;
+  const cw = Math.ceil(w / C), ch = Math.ceil(H / C), a = Math.floor(pad / C), t = Math.floor((e.top - 20 * (V.k || 1)) / C), b = Math.min(ch, Math.ceil((e.top + h) / C));
+  const free = 4 + 0.2 * G.rim * (b - t);                  // 작은 섬 몇 칸 · 한쪽이 바닷가에 rim 만큼 걸치는 것까지는 없는 셈
   let best = null;
-  const lo = Math.ceil(8 / C);
-  for (let j = lo; j + ch <= ny - lo; j++) for (let i = lo; i + cw <= nx - lo; i++) {
-    const sum = S[(j + ch) * (nx + 1) + i + cw] - S[j * (nx + 1) + i + cw] - S[(j + ch) * (nx + 1) + i] + S[j * (nx + 1) + i];
-    const x = i * C, y = j * C, score = sum + Math.hypot(x + w / 2 - tx, y + h / 2 - ty) / D;
-    if (!best || score < best.score) best = { x, y, cost: sum, score };
+  for (let j = 1; j + ch <= ny - 1; j++) for (let i = 1; i + cw <= nx - 1; i++) {
+    const sum = G.landSum(i + a, j + t, i + cw - a, j + b), over = Math.max(0, sum - free) + 1e4 * G.stopSum(i, j, i + cw, j + ch);
+    const score = over + 0.02 * sum + Math.hypot(i * C + w / 2 - A.x1, j * C + H / 2 - A.y0) / D;
+    if (!best || score < best.score) best = { x: i * C, y: j * C, over, score };
   }
   return best;
 }
-/* 보이는 높이 — 글자만 모양은 지금 내용의 아래 끝까지(칸은 어느 탭이나 같은 크기라 그것으로 재면, 아래쪽 바다에 놓은 글자가 위로 튀었다) */
-const swVis = () => (swTxt() ? $("sw-bx").offsetTop + $("sw-b").offsetHeight + 11 * (V?.k || 1) : $("sw").offsetHeight);
-function placeSw() {
-  const box = $("sw");
-  if (box.hidden || !V?.W || !V.H || box.classList.contains("drag")) return;   // 판 크기 0(숨은 창으로 열림) — 재면 boot 가 끊긴다. 크기가 잡히면 relayout 이 다시 부른다
-  let x, y;
-  if (SWPOS) {
-    box.classList.toggle("tall", !!SWPOS.tall);
-    x = SWPOS.x * V.W; y = isFinite(SWPOS.t) ? SWPOS.t * V.H : V.H - SWPOS.b * V.H - swVis();
-  } else {
-    if (CAM || ZA || !FEAT) return;                       // 시군 확대 중엔 감춰져 있다 — 경남 전체로 돌아오면 잰다
-    const r = el => { const q = el.getBoundingClientRect(); return `${q.left | 0},${q.top | 0},${q.width | 0},${q.height | 0}`; };
-    const key = [V.W, V.H, V.s.toFixed(3), V.ox | 0, V.oy | 0, MT.sc.toFixed(3), MT.tx | 0, MT.ty | 0, tlOn, SET.panel,
-                 $("play").hidden ? "" : r($("play")), r($("legend"))].join("|");
-    // 두 꼴의 크기를 잰다 — 몸 높이가 줄 수로 정해져 있어(두 탭 같은 크기) 10 · 8 · 6 · 5 · 4 줄 높이를 바로 안다
-    const shape = tall => {
-      box.classList.toggle("tall", tall);
-      const w = box.offsetWidth, h = box.offsetHeight;
-      return [10, 8, 6, 5, 4].map(n => ({ tall, n, w, h: h + swBodyH(n) - swBodyH(SW_N) }));
-    };
-    const cands = [...shape(true), ...shape(false)];
-    const hNow = cands.find(c => c.tall === !!SW_AUTO?.tall && c.n === SW_N)?.h || 0;
-    const A0 = SW_AUTO;
-    if (!A0 || A0.key !== key || Math.abs(hNow - A0.h) > 40) {
-      const G = swGrid(8);
-      // 땅을 덜 덮는 것(작은 섬 몇 칸은 셈하지 않는다) → 줄이 많은 것 → 세로로 길쭉한 것 → 지도 위쪽 오른편에 가까운 것
-      let best = null;
-      for (const c of cands) {
-        const f = swFit(G, c.w, c.h);
-        if (!f) continue;
-        const r = { ...c, ...f, land: Math.max(0, f.cost - 4) };
-        if (!best || r.land < best.land || (r.land === best.land && (r.n > best.n || (r.n === best.n && (r.tall && !best.tall
-            || (r.tall === best.tall && r.score < best.score)))))) best = r;
-      }
-      SW_AUTO = best ? { key, tall: best.tall, n: best.n, x: best.x, y: best.y, h: best.h, cost: best.cost } : null;
-    }
-    if (!SW_AUTO) return;
-    box.classList.toggle("tall", SW_AUTO.tall);
-    if (SW_AUTO.n !== SW_N && !placeSw.again) {     // 줄 수를 바꿔 다시 그린다(그 끝에서 한 번만 다시 온다)
-      SW_N = SW_AUTO.n; placeSw.again = true;
-      try { renderSw(); } finally { placeSw.again = false; }
-      return;
-    }
-    x = SW_AUTO.x; y = SW_AUTO.y;
+/* 내용 칸의 왼쪽 끝을 얼마나 더 당길 수 있나(px, max 까지) — 어느 줄에서도 땅에 40px 넘게 걸치지 않고, 시군 이름 · 범례 · 단추에 닿지 않을 만큼 */
+function swReach(x0, x1, y0, y1, max) {
+  const G = swGrid(), { C, nx, ny } = G, j0 = Math.max(0, Math.floor(y0 / C)), j1 = Math.min(ny, Math.ceil(y1 / C)), i1 = Math.min(nx, Math.ceil(x1 / C)), lim = 5 * (V.k || 1);
+  let got = 0;
+  for (let r = C; r <= max; r += C) {
+    const i0 = Math.floor((x0 - r) / C);
+    if (i0 < 1 || G.stopSum(i0, j0, i1, j1)) break;
+    let ok = true;
+    for (let j = j0; j < j1 && ok; j++) { let n = 0; for (let i = i0; i < i1; i++) { const p = j * nx + i; if (G.name[p] === 3) n = 99; n += G.land[p]; } ok = n <= lim; }
+    if (!ok) break;
+    got = r;
   }
-  box.querySelector(".sw-sh").textContent = box.classList.contains("tall") ? "⇔" : "⇕";
-  const w = box.offsetWidth, h = swVis(), xr = (tlOn ? V.W - tlWidth() : V.W) - 8;   // 오른쪽 패널 밑으로 들어가지 않게
-  x = Math.round(Math.max(8, Math.min(xr - w, x))); y = Math.round(Math.max(8, Math.min(V.H - h - 8, y)));
+  return got;
+}
+const swRight = () => (tlOn ? V.W - tlWidth() : V.W) - 8;     // 오른쪽 패널 밑으로 들어가지 않게
+/* 칸이 내려갈 수 있는 끝 — 재생 막대가 밑에 걸리면 그 위까지(막대를 가리지 않게), 아니면 판 아래 끝. y = 적어도 이만큼은 내려가야 한다 */
+function swLow(x0, x1, y) {
+  const p = $("play"), st = $("stage").getBoundingClientRect();
+  if (!p.hidden && p.offsetWidth) { const q = p.getBoundingClientRect(), t = q.top - st.top - 8; if (t >= y && q.left - st.left - 8 < x1 && q.right - st.left + 8 > x0) return t; }
+  return V.H - 8;
+}
+/* 꼴 · 크기를 입히고, 내용 칸 위(접힌 메뉴)와 밑(여백)의 높이를 돌려준다 */
+function swSet(g) {
+  const box = $("sw"), bx = $("sw-bx"), K = (V.k || 1) * g.s;
+  SW_G = g;
+  box.classList.toggle("tall", g.tall);
+  if (g.s === 1) box.style.removeProperty("--k"); else box.style.setProperty("--k", K.toFixed(4));
+  box.style.width = `${(g.w * K).toFixed(1)}px`; bx.style.height = `${(g.h * K).toFixed(1)}px`;
+  return { top: bx.offsetTop + 1, foot: box.offsetHeight - bx.offsetTop - bx.offsetHeight - 1 };
+}
+/* 사람이 놓은 칸 — 아래가 모자라면 내용 높이를 줄인다(위 끝은 그대로). 크기를 손댄 적이 없고 오른쪽 끝에 붙여 뒀으면 왼쪽으로 넓힌다 */
+function swUser() {
+  const P = SWPOS, s = Math.max(SW_MIN.s, Math.min(SW_SMAX, +P.s || 1)), K = (V.k || 1) * s, xr = swRight();
+  let w = Math.min(Math.max(SW_MIN.w, +P.w || swBase(P.tall)), (xr - 8) / K), h = Math.max(SW_MIN.h, +P.h || SW_FULL);
+  const tall = w < SW_WIDE, e = swSet({ tall, w, h, s });
+  let x = Math.max(8, Math.min(xr - w * K, P.x * V.W)), y = Math.max(8, isFinite(P.t) ? P.t * V.H : V.H * (1 - P.b) - e.top - SW_FULL * K - e.foot);
+  const low = swLow(x, x + w * K, y + e.top + SW_MIN.h * K + e.foot) - e.foot;
+  y = Math.max(8, Math.min(y, low - e.top - SW_MIN.h * K));
+  h = Math.max(SW_MIN.h, Math.min(h, (low - y - e.top) / K));
+  if (!P.w && tall && FEAT && xr - x - w * K < 24) { const r = swReach(x + 11 * K, x + (w - 11) * K, y + e.top, y + e.top + h * K, Math.min((SW_REACH - w) * K, x - 8)); x -= r; w += r / K; }
+  return { tall, w, h, s, x, y };
+}
+/* 스스로 찾은 칸 — 넓은 꼴(430)과 세로로 길쭉한 꼴(262)을 10 · 8 · 6 · 5 · 4 줄 높이로 재 보고: 땅을 덜 덮는 것 → 줄이 많은 것 → 길쭉한 것(빈자리가 위아래로 길다는 말).
+   판이 작아(윈도 배율 125 · 150%) 땅을 덮거나 여섯 줄이 안 들어가면 글자를 0.9 · 0.8 배로 줄여 본다 — 덮은 것이 8칸(22px 네모) 안쪽이면 안 덮은 셈 */
+function swAuto() {
+  const k = V.k || 1, G = swGrid(), forms = s => [true, false].map(tall => ({ tall, s, w: swBase(tall), e: swSet({ tall, w: swBase(tall), h: SW_FULL, s }) })), full = forms(1);
+  const key = [G.key, ...full.map(f => `${f.e.top},${f.e.foot}`)].join("|");
+  if (SW_AUTO?.key === key) return SW_AUTO;
+  let best = null;
+  for (const s of [1, 0.9, 0.8]) {
+    let b = null;
+    for (const { tall, w, e } of s === 1 ? full : forms(s)) for (const n of [10, 8, 6, 5, 4]) {
+      const h = n * 30 + 24, f = swFit(G, w * k * s, h * k * s, e, 11 * k * s);
+      if (f && (!b || f.over < b.over || (f.over === b.over && (n > b.n || (n === b.n && tall && !b.tall))))) b = { key, tall, n, w, h, s, e, ...f };
+    }
+    if (b && (!best || b.over < best.over - 8 || (b.over < 8 && b.n > best.n))) best = b;
+    if (best && best.over < 8 && best.n >= 6) break;
+  }
+  if (best?.tall) {
+    const { x, y, w, h, e } = best, K = k * best.s, r = swReach(x + 11 * K, x + (w - 11) * K, y + e.top, y + e.top + h * K, Math.min((SW_REACH - w) * K, x - 8));
+    best.x -= r; best.w += r / K;
+  }
+  return (SW_AUTO = best);
+}
+/* 지금 칸. 잴 수 없으면 null — 판 크기 0(숨은 창으로 열림, 잡히면 relayout 이 다시 부른다) · 시군 확대 중(감춰져 있다, 경남 전체로 돌아오면 잰다) */
+const swGeom = () => (!V?.W || !V.H || !FEAT || CAM || ZA ? null : SWPOS ? swUser() : swAuto());
+function swPut(g) {
+  const box = $("sw"), bx = $("sw-bx"), x = Math.round(g.x), y = Math.round(g.y);
+  box.querySelector(".sw-sh").textContent = g.tall ? "⇔" : "⇕";
   box.style.left = x + "px"; box.style.top = y + "px";
   swFrame();
-  // 비킬 곳은 내용이 가장 길 때의 칸 — 놓은 끝(위 · 아래)에 붙여서
-  const bx = $("sw-bx"), y1 = Math.min(V.H, SWPOS && !isFinite(SWPOS.t) ? y + h : y + box.offsetHeight);
-  SW_OB = [x, y1 - bx.offsetHeight - 11 * (V.k || 1), x + w, y1].map(Math.round);
+  // 지도 글자 · 그림이 비킬 곳 — 내용이 가장 길 때의 칸과 그 위 작은 제목(탭이 돌아도 그대로)
+  SW_OB = [x, y + bx.offsetTop - 20 * swK(), x + box.offsetWidth, y + box.offsetHeight].map(Math.round);
   const at = SW_OB.join() + swTxt();
   if (at !== SW_AT) { SW_AT = at; marksLate(); }
+}
+/* 지도 틀 · 패널 · 재생 막대가 바뀌었다 — 크기가 달라지면 내용도 다시 그린다 */
+function placeSw() {
+  if ($("sw").hidden || $("sw").classList.contains("drag")) return;
+  const o = SW_G, g = swGeom();
+  if (!g) return;
+  swSet(g);
+  if (g.tall !== o.tall || g.s !== o.s || Math.abs(g.w - o.w) > 0.5 || Math.abs(g.h - o.h) > 0.5) renderSw(); else swPut(g);
 }
 {
   const box = $("sw"), hd = box.querySelector(".sw-h");
@@ -1214,7 +1266,8 @@ function placeSw() {
       + `<div class="sep"></div><div class="g">돌리기 — 예측 상위 → 지금 오는 비 → 시군 평균 → 특보(있을 때)</div>`
       + [[0, "끔 — 고른 탭 그대로"], [10, "10초"], [15, "15초"], [20, "20초"], [30, "30초"], [60, "1분"]].map(([v, l]) => `<button data-rot="${v}" class="${rot === v ? "on" : ""}">${l}</button>`).join("")
       + `<div class="sep"></div><div class="g">예측 상위</div>`
-      + [[1, "시군당 1곳"], [2, "시군당 2곳 — 읍면동 둘"]].map(([v, l]) => `<button data-per="${v}" class="${per === v ? "on" : ""}">${l}</button>`).join("");
+      + [[1, "시군당 1곳"], [2, "시군당 2곳 — 읍면동 둘"]].map(([v, l]) => `<button data-per="${v}" class="${per === v ? "on" : ""}">${l}</button>`).join("")
+      + `<div class="sep"></div><div class="g">자리 · 크기</div><button data-auto="1" class="${SWPOS ? "" : "on"}">저절로 — 빈자리를 스스로 찾는다</button>`;
     const rc = $("stage").getBoundingClientRect(), k = V?.k || 1;
     pop.hidden = false; box.classList.add("ctx");
     const pw = pop.offsetWidth * k, ph = pop.offsetHeight * k;
@@ -1223,39 +1276,54 @@ function placeSw() {
     void pop.offsetWidth; pop.classList.add("open");
     for (const b of pop.querySelectorAll("button")) b.onclick = e => {
       e.stopPropagation(); swCtxOff();
-      if (b.dataset.look) setSwOpt("sea_look", b.dataset.look);
+      if (b.dataset.auto) auto();
+      else if (b.dataset.look) setSwOpt("sea_look", b.dataset.look);
       else if (b.dataset.rot != null) setSwOpt("sea_rot", +b.dataset.rot); else setSwOpt("sea_per", +b.dataset.per);
     };
   });
   document.addEventListener("pointerdown", ev => { if (!$("sw-ctx").hidden && !ev.target.closest?.("#sw-ctx")) swCtxOff(); });
   box.querySelector(".sw-x").onclick = () => setSw("off");
-  // 지금 자리를 기억한다 — 가까운 끝(위 · 아래)에 붙여서. 마지막으로 옮긴 자리가 이 화면의 기본 자리가 된다
-  const savePos = (tall, h = swVis()) => {
-    const top = box.offsetTop;
-    SWPOS = top + h / 2 < V.H / 2 ? { x: box.offsetLeft / V.W, t: top / V.H, tall } : { x: box.offsetLeft / V.W, b: (V.H - top - h) / V.H, tall };
-    try { localStorage.setItem("gn-map-sw", JSON.stringify(SWPOS)); } catch {}
-  };
-  box.querySelector(".sw-sh").onclick = () => {
-    const h0 = swVis(), tall = !box.classList.contains("tall");
-    savePos(tall, h0);
-    renderSw();
-  };
-  hd.addEventListener("pointerdown", ev => {
-    if (ev.button !== 0 || ev.target.closest("button")) return;
-    hd.setPointerCapture(ev.pointerId); box.classList.add("drag");
-    const x0 = ev.clientX, y0 = ev.clientY, l0 = box.offsetLeft, t0 = box.offsetTop;
-    hd.onpointermove = e => { box.style.left = l0 + e.clientX - x0 + "px"; box.style.top = t0 + e.clientY - y0 + "px"; };
-    hd.onpointerup = hd.onpointercancel = () => {
-      hd.onpointermove = hd.onpointerup = null; box.classList.remove("drag");
-      savePos(box.classList.contains("tall"));
-      renderSw();                         // 줄 수를 다 채워(자동 자리에서 줄였을 수 있다) 이 자리에 다시
+  const auto = () => { SWPOS = SW_AUTO = null; swKeep(); renderSw(); };
+  /* 끌기 — 손을 따라 그 자리 · 그 크기로 다시 그리고(내용이 바로 따라 바뀐다), 놓으면 기억한다. 3px 안쪽은 누른 것으로 친다.
+     to(dx, dy, 처음) → 새 SWPOS. 처음 = { ...칸, L · T · W · H: 처음 자리와 크기(px), K } */
+  const grab = (el, cls, to) => el.addEventListener("pointerdown", ev => {
+    if (ev.button !== 0 || ev.target.closest("button, [data-s]")) return;     // 단추 · 시군 줄(누르면 그 시군)
+    ev.preventDefault(); el.setPointerCapture(ev.pointerId); box.classList.add("ctx", cls);
+    const x0 = ev.clientX, y0 = ev.clientY, was = SWPOS, o = { ...SW_G, L: box.offsetLeft, T: box.offsetTop, W: box.offsetWidth, H: box.offsetHeight, K: swK(), h0: was?.h, foot: box.offsetHeight - $("sw-bx").offsetHeight };
+    let last = null, raf = 0;
+    const run = () => { raf = 0; SWPOS = to(last.clientX - x0, last.clientY - y0, o); renderSw(); };
+    const mv = e => { if (!last && Math.hypot(e.clientX - x0, e.clientY - y0) < 3) return; last = e; raf = raf || requestAnimationFrame(run); };
+    const up = () => {
+      el.removeEventListener("pointermove", mv); el.removeEventListener("lostpointercapture", up);
+      cancelAnimationFrame(raf); if (last) run();
+      box.classList.remove("ctx", cls);
+      if (last) { SWPOS = { ...SWPOS, x: box.offsetLeft / V.W, t: box.offsetTop / V.H }; swKeep(); }     // 판 밖으로 끌었으면 멈춘 자리로
     };
+    el.addEventListener("pointermove", mv); el.addEventListener("lostpointercapture", up);      // 뗌 · 취소 · 떼는 것을 놓침(창 밖) 모두 이것으로 온다 — 위젯이 마우스에 붙어 다니지 않게
   });
-  hd.addEventListener("dblclick", ev => {
-    if (ev.target.closest("button")) return;
-    SWPOS = null; SW_AUTO = null; try { localStorage.removeItem("gn-map-sw"); } catch {}
-    placeSw();
-  });
+  const pos = (o, x, y, w, h, s = o.s) => ({ x: x / V.W, t: y / V.H, tall: w < SW_WIDE, w: Math.round(w), ...(h ? { h: Math.round(h) } : {}), ...(s !== 1 ? { s: +s.toFixed(3) } : {}) });
+  // 자리만 — 메뉴 줄 · 범례 줄 · 글 · 판의 빈 곳 어디를 잡아도. 줄 수는 자리에 맞춰 다시 찬다(높이를 정해 두지 않았으면)
+  for (const el of [hd, $("sw-lg"), $("sw-b"), box.querySelector(".sw-f")]) grab(el, "drag", (dx, dy, o) => pos(o, o.L + dx, o.T + dy, o.w, o.h0));
+  /* 크기 — 옆 · 아래 변은 너비 · 높이만, 두 모서리는 글자까지 통째로 */
+  const room = o => (swLow(o.L, o.L + o.W, o.T + o.foot + SW_MIN.h * o.K) - o.T - o.foot + 1) / o.K;
+  const edge = {
+    l: (dx, dy, o) => { const w = Math.max(SW_MIN.w, Math.min((o.L + o.W - 8) / o.K, o.w - dx / o.K)); return pos(o, o.L + o.W - w * o.K, o.T, w, o.h0); },
+    r: (dx, dy, o) => pos(o, o.L, o.T, Math.max(SW_MIN.w, Math.min((swRight() - o.L) / o.K, o.w + dx / o.K)), o.h0),
+    b: (dx, dy, o) => pos(o, o.L, o.T, o.w, Math.max(SW_MIN.h, Math.min(room(o), o.h + dy / o.K))),
+  };
+  const corner = left => (dx, dy, o) => {
+    const wide = (left ? o.L + o.W - 8 : swRight() - o.L) / o.W, tall = (swLow(o.L, o.L + o.W, o.T + o.foot + SW_MIN.h * o.K) - o.T) / o.H;
+    const r = ((o.W + (left ? -dx : dx)) * o.W + (o.H + dy) * o.H) / (o.W * o.W + o.H * o.H), s = Math.max(SW_MIN.s, Math.min(SW_SMAX, o.s * Math.min(r, wide, tall)));
+    return pos(o, left ? o.L + o.W * (1 - s / o.s) : o.L, o.T, o.w, o.h, s);
+  };
+  edge.bl = corner(true); edge.br = corner(false);
+  for (const z of box.querySelectorAll(".sw-rz")) grab(z, "size", edge[z.dataset.e]);
+  // 꼴 바꾸기 — 오른쪽 끝에 붙어 있으면 그 끝을 두고 왼쪽으로 넓어진다
+  box.querySelector(".sw-sh").onclick = () => {
+    const K = swK(), w = SW_G.tall ? swBase(false) : SW_REACH, R = box.offsetLeft + box.offsetWidth, x = swRight() - R < 24 ? R - w * K : box.offsetLeft;
+    SWPOS = { ...pos(SW_G, x, box.offsetTop, w, SWPOS?.h) }; swKeep(); renderSw();
+  };
+  hd.addEventListener("dblclick", ev => { if (!ev.target.closest("button")) auto(); });
 }
 
 const alLand = () => (ALERTS?.land || []).filter(g => !selOn() || (g.regs || []).some(r => isSel(r[0])));

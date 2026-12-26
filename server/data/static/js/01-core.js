@@ -270,6 +270,7 @@ function setTheme(th) {
   try { localStorage.setItem("gn-theme", th); } catch {}
   LUTS.clear(); OFF.clear();
   glTheme(); draw(); buildLegend(); buildPlay(); buildTL();
+  if ($("fall").firstChild) drawSnow();                 // 내리는 눈의 색
 }
 
 /* ── 투영(칸 → 경위도). 마우스를 올렸을 때 좌표만 쓴다 — 그리기에는 쓰지 않는다.
@@ -481,14 +482,15 @@ function draw(fade = false) {
 function drawLabels() {
   const g = $("labels");
   if (!g) return;
-  if (!CURSTAT || !V || !V.s || BV.on) { g.innerHTML = ""; LABELBOX = NAMEBOX.concat(ALERTBOX, SNBOX, tempBoxes()); drawStations(); return; }
+  SW_LB = SW_AT;                         // 바다 위젯의 칸(swArea)도 비킨다 — 위젯이 옮겨지면 marksLate(05)가 다시 부른다
+  if (!CURSTAT || !V || !V.s || BV.on) { g.innerHTML = ""; LABELBOX = NAMEBOX.concat(ALERTBOX, SNBOX, tempBoxes(), swArea() || []); drawStations(); return; }
   const fac = factor(), min = stepsOf(kind)[0];
   const rows = CURSTAT.rows.filter(r => r.kind === "gn" && r.max != null && r.max * fac >= min && r.where)
     .sort((a, b) => b.max - a.max);
   const fs = Math.max(14, Math.min(58, V.u * 6.2)), fs2 = fs * 0.62;
   // 다른 시군의 점 바로 옆에 붙으면 누구 값인지 헷갈린다 — 점 자리도 미리 비워 둔다
   const pr = fs * 0.45;
-  const placed = NAMEBOX.concat(ALERTBOX, SNBOX, tempBoxes(), rows.map(r => {
+  const placed = NAMEBOX.concat(ALERTBOX, SNBOX, tempBoxes(), swArea() || [], rows.map(r => {
     const x = V.toX(r.where.col), y = V.toY(r.where.row);
     return { x0: x - pr, x1: x + pr, y0: y - pr, y1: y + pr };
   })), out = [];
@@ -524,7 +526,7 @@ function drawLabels() {
           style="font-size:${fs2.toFixed(1)}px;stroke-width:${(fs2 * 0.18).toFixed(1)}px">${emd}</text>` : ""));
   }
   g.innerHTML = out.join("");
-  LABELBOX = placed;                     // 관측소 글자가 피해 갈 자리(이름 · 기온 · 이름 옆 특보 · 눈 그림 · 적설 딱지 · 최대 라벨)
+  LABELBOX = placed;                     // 관측소 글자가 피해 갈 자리(이름 · 기온 · 이름 옆 특보 · 눈 그림 · 적설 딱지 · 바다 위젯 · 최대 라벨)
   drawStations();
 }
 

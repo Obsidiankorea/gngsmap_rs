@@ -20,14 +20,18 @@ async function loadTide() {
   clearTimeout(TID_T);
   if (!OV.has("tide") || CASE) { TID = null; tidePop(null); drawTide(); marksLate(); renderTideLegend(); renderLyIcons(); return; }
   try { TID = await getJson("/api/tide"); } catch (e) { TID = { err: e.message }; }
-  drawTide(); marksLate(); renderTideLegend(); renderLyIcons();
+  placeSw(); drawTide(); marksLate(); renderTideLegend(); renderLyIcons();
   TID_T = setTimeout(loadTide, 5 * 60 * 1000);
 }
-/* 지점 상자의 자리와 글 — 관측소 바로 아래(바다 쪽). 이름 옆 특보 그림(05 drawMarks)도 이 자리를 비킨다 */
-function tdBox(s) {
-  const fs = Math.max(10.5, Math.min(14, V.u * 2.3)), x = V.toX(s.x), y = V.toY(s.y) + 5;
+/* 지점 상자의 자리와 글 — 관측소 바로 아래(바다 쪽). 이름 옆 특보 그림(05 drawMarks)도 이 자리를 비킨다.
+   바다 위젯의 왼쪽 끝에 걸리면 걸린 만큼 왼쪽으로 비킨다(제 너비까지 — 더 멀면 어느 관측소인지 모른다). raw = 비키기 전 자리 */
+function tdBox(s, raw) {
+  const fs = Math.max(10.5, Math.min(14, V.u * 2.3)), y = V.toY(s.y) + 5, q = raw ? null : swArea();
+  let x = V.toX(s.x);
   const val = `${Math.round(s.v)}${s.diff != null ? ` (${s.diff >= 0 ? "+" : ""}${s.diff.toFixed(1)})` : ""}`;
   const w = Math.max(s.name.length * fs * 1.05, val.length * fs * 0.64) + 10, h = fs * 2.7;
+  const off = q && y < q.y1 && y + h > q.y0 && x - w / 2 < q.x1 ? x + w / 2 - q.x0 + 4 : 0;
+  if (off > 0 && off <= w) x -= off;
   return { x0: x - w / 2, x1: x + w / 2, y0: y, y1: y + h, s, x, w, h, fs, val };
 }
 function drawTide() {

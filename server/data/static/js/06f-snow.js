@@ -45,8 +45,64 @@ function setSnowPaint(v) {
   try { localStorage.setItem("gn-snow-paint", SNOW_PAINT); } catch {}
   renderLayers(); drawSnow();
 }
-const snowPaintRow = () => `<div class="ly-it sub ly-snp${OV.has("snow") ? "" : " off"}"><span></span><b>점무늬</b><span class="seg">${[["grid", "격자", "기상청 강수형태 5km 칸 그대로"], ["emd", "읍면동 전체", "읍면동마다 대표 칸 하나로 통째로"]]
-  .map(([v, l, t]) => `<button type="button" data-snp="${v}" aria-pressed="${SNOW_PAINT === v}" title="${t}"${OV.has("snow") ? "" : " disabled"}>${l}</button>`).join("")}</span></div>`;
+/* 점무늬의 움직임(사용자 12-26) — still 멈춤(기본) · fall 천천히 내림 · none 무늬 없음(이름 옆 구름만). PC 마다 힘이 달라 이 브라우저에만 기억 */
+let SNOW_MOVE = "still";
+try { const v = localStorage.getItem("gn-snow-move"); if (v === "fall" || v === "none") SNOW_MOVE = v; } catch {}
+const SNOW_MOVES = [["still", "멈춤", "점무늬를 그대로 둔다"], ["fall", "내림", "눈송이는 천천히, 비/눈의 빗줄기는 조금 빠르게 내린다"], ["none", "없음", "점무늬를 빼고 이름 옆 구름만 둔다"]];
+function setSnowMove(v) {
+  SNOW_MOVE = SNOW_MOVES.some(m => m[0] === v) ? v : "still";
+  try { localStorage.setItem("gn-snow-move", SNOW_MOVE); } catch {}
+  renderLayers(); drawSnow();
+}
+const snowPaintRow = () => { const on = OV.has("snow"), row = (name, key, now, opts) => `<div class="ly-it sub ly-snp${on ? "" : " off"}"><span></span><b>${name}</b><span class="seg">${opts
+  .map(([v, l, t]) => `<button type="button" data-${key}="${v}" aria-pressed="${now === v}" title="${t}"${on ? "" : " disabled"}>${l}</button>`).join("")}</span></div>`;
+  return row("점무늬", "snp", SNOW_PAINT, [["grid", "격자", "기상청 강수형태 5km 칸 그대로"], ["emd", "읍면동 전체", "읍면동마다 대표 칸 하나로 통째로"]]) + row("움직임", "snm", SNOW_MOVE, SNOW_MOVES); };
+/* ── 내리는 눈 · 비/눈 — 지도(#gl)와 글자(#over) 사이의 얇은 층(#fall) ──
+   ⚠️ SVG 무늬를 움직이면 매 장 지도 글자까지 다시 칠한다. 여기서는 반복 무늬를 깐 판을 한 번만 그려 두고, 눈 오는 땅 모양 창(clip-path) 안에서
+   미끄러뜨리기만 한다(CSS transform — 다시 칠하지 않는다). 모두 80ms 걸음으로 맞춰 1초에 12장 남짓이면 된다(css .fl).
+   겹: 먼 눈(작고 느리게) · 가까운 눈(크고 조금 빠르게) / 비/눈은 먼 눈 + 빗줄기 */
+const FALL_T = {                                        // w × h 한 칸, dx = 한 칸 내려가는 동안 옆으로 밀리는 만큼(칸 너비를 나누어 떨어지게) · 그림 = [x, y, 크기]
+  far: { w: 78, h: 78, dx: -13, dots: [[7, 9, 1.2], [31, 4, 1], [56, 14, 1.3], [19, 30, 1.1], [44, 35, 1.2], [70, 41, 1], [8, 55, 1.2], [35, 61, 1.1], [60, 66, 1.2]] },
+  near: { w: 96, h: 96, dx: -24, dots: [[20, 17, 1.9], [68, 40, 1.7], [38, 72, 2], [86, 84, 1.6]] },
+  rain: { w: 78, h: 78, dx: -26, lines: [[18, 8, 9], [52, 27, 9], [30, 51, 9], [70, 62, 9]] },
+};
+function fallTile(id, sc, ink) {
+  const { w, h, dx, dots = [], lines = [] } = FALL_T[id], n = Math.round(w / Math.abs(dx)), out = [];
+  for (let r = 0; r < n; r++) {                         // 아래 칸일수록 옆으로 밀어 — 한 칸 내려가면 저와 똑같이 겹친다(이음매 없이)
+    const at = (x, y, f) => { const X = ((x + r * dx) % w + w) % w, Y = y + r * h; for (const a of [-w, 0, w]) for (const b of [-n * h, 0, n * h]) if (X + a > -12 && X + a < w + 12 && Y + b > -12 && Y + b < n * h + 12) out.push(f(X + a, Y + b)); };
+    for (const [x, y, q] of dots) at(x, y, (X, Y) => `<circle cx="${X}" cy="${Y}" r="${q}"/>`);
+    for (const [x, y, q] of lines) at(x, y, (X, Y) => `<path d="M${X} ${Y}l${(q * dx / h).toFixed(2)} ${q}"/>`);
+  }
+  return { url: `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${n * h}" fill="${ink}" stroke="none">${out.join("").replace(/<path /g, `<path fill="none" stroke="${ink}" stroke-width="1.6" stroke-linecap="round" `)}</svg>`)}")`,
+    w: w * sc, h: n * h * sc, dx: dx * sc, dy: h * sc };
+}
+/* dots = "종류|dim" → 땅 모양(지도 좌표). null 이면 걷는다. 시각이 바뀌어 모양만 달라지면 창만 갈아 끼운다 — 내리던 것이 처음으로 튀지 않게 */
+function drawFall(dots, sc) {
+  const el = $("fall");
+  if (!dots) { if (el.firstChild) el.innerHTML = ""; return; }
+  const ink = getComputedStyle(document.documentElement).getPropertyValue("--sn-dot").trim(), look = `${ink}|${sc.toFixed(3)}`;
+  if (drawFall.look !== look) { drawFall.look = look; drawFall.t = {}; for (const id in FALL_T) drawFall.t[id] = fallTile(id, sc, ink); el.innerHTML = ""; }
+  for (const box of [...el.children]) if (!dots.has(box.dataset.k)) box.remove();
+  for (const [key, d] of dots) {
+    let box = [...el.children].find(b => b.dataset.k === key);
+    if (!box) {
+      const [k, dm] = key.split("|");
+      box = document.createElement("div"); box.className = "fl" + dm; box.dataset.k = key;
+      box.innerHTML = (k === "mix" ? ["far", "rain"] : ["far", "near"]).map(id => `<i class="${id}"></i>`).join("");
+      el.append(box);
+    }
+    if (box.d === d) continue;
+    box.d = d; box.style.clipPath = `path("${d}")`;
+    // 판은 눈 오는 땅을 덮을 만큼만(지도 전체 크기로 두면 겹마다 화면 한 장씩 기억을 먹는다) + 한 바퀴 미끄러질 거리
+    const m = document.createElementNS("http://www.w3.org/2000/svg", "path"); m.setAttribute("d", d); $("over").append(m);
+    const q = m.getBBox(); m.remove();
+    for (const p of box.children) {
+      const t = drawFall.t[p.className], x = Math.floor(q.x / t.w) * t.w, y = Math.floor(q.y / t.h) * t.h;      // 무늬 한 장의 배수 자리에서 시작 — 모양이 바뀌어도 무늬는 제자리
+      p.style.cssText = `left:${x.toFixed(2)}px;top:${(y - t.dy).toFixed(2)}px;width:${(q.x + q.width - x - t.dx).toFixed(2)}px;height:${(q.y + q.height - y + t.dy).toFixed(2)}px;`
+        + `background-image:${t.url};background-size:${t.w.toFixed(2)}px ${t.h.toFixed(2)}px;--fx:${t.dx.toFixed(2)}px;--fy:${t.dy.toFixed(2)}px`;
+    }
+  }
+}
 /* 500m 칸마다 0 없음 · 1 = 눈 · 2 = 비/눈 — 5km 칸 값(ptg)으로. 경남 땅만. 눈 층이 꺼졌거나 눈이 없으면 null */
 let PTYM = null;
 function snowPtyMask() {
@@ -91,7 +147,7 @@ setInterval(loadSnow, 300e3);
 function drawSnow() {
   const g = $("wsnow");
   if (!g) return;
-  if (!snowOn() || !V || !V.s) { SNBOX = []; g.innerHTML = $("wsnc").innerHTML = ""; snowList(); drawMarks(); drawSnowMsg(); if (SNOW_ROT_T) { clearInterval(SNOW_ROT_T); SNOW_ROT_T = null; SNOW_CI = 0; } return; }
+  if (!snowOn() || !V || !V.s) { drawFall(null); SNBOX = []; g.innerHTML = $("wsnc").innerHTML = ""; snowList(); drawMarks(); drawSnowMsg(); if (SNOW_ROT_T) { clearInterval(SNOW_ROT_T); SNOW_ROT_T = null; SNOW_CI = 0; } return; }
   if (SNOW_ROT && !SNOW_ROT_T) SNOW_ROT_T = setInterval(snowRotTick, 4000);
   const only = snowOnly(), sc = V.u / 3.3, gap = Math.max(6, 7 * sc), dim = sg => selOn() && !isSel(sg) ? " dim" : "";
   // 지금 눈이 오는 땅 — 옅은 점무늬(비/눈은 점 + 빗금). 색은 강수량 색 그대로 비친다. 격자 방식이면 5km 칸 모양, 아니면 읍면동(경계를 받는 동안은 시군째)
@@ -110,8 +166,10 @@ function drawSnow() {
     const key = `${k}|${dim(sg)}`;
     dots.set(key, (dots.get(key) || "") + `M${px(V.toX(x0))},${px(V.toY(y0))}H${px(V.toX(x1))}V${px(V.toY(y1))}H${px(V.toX(x0))}Z`);
   } } else for (const [key, xs] of groups) dots.set(key, PATH(ETOPO ? topojson.merge(ETOPO, xs) : { type: "FeatureCollection", features: xs.map(sg => FEAT.find(f => f.properties.sigun === sg)).filter(Boolean) }));
-  const fallArea = [...dots].map(([key, d]) => { const [k, dm] = key.split("|"); return `<path class="sna${dm}" fill="url(#snp-${k})" d="${d}"/>`; }).join("");
-  const tile = (id, x) => `<pattern id="snp-${id}" width="26" height="26" patternUnits="userSpaceOnUse" patternTransform="scale(${Math.max(0.8, V.u / 3.74).toFixed(3)})">${x}</pattern>`;
+  const psc = Math.max(0.8, V.u / 3.74);
+  drawFall(SNOW_MOVE === "fall" && dots.size ? dots : null, psc);
+  const fallArea = SNOW_MOVE !== "still" ? "" : [...dots].map(([key, d]) => { const [k, dm] = key.split("|"); return `<path class="sna${dm}" fill="url(#snp-${k})" d="${d}"/>`; }).join("");
+  const tile = (id, x) => `<pattern id="snp-${id}" width="26" height="26" patternUnits="userSpaceOnUse" patternTransform="scale(${psc.toFixed(3)})">${x}</pattern>`;
   // 쌓인 눈 — 시군 안쪽으로만 두른다(제 모양으로 잘라 이웃 시군 색과 겹치지 않게). 면을 덮지 않아 비 색이 그대로 보인다
   const bw = Math.max(4, Math.min(9, V.u * 0.75));
   let defs = !fallArea ? "" : tile("snow", `<circle cx="5" cy="6" r="1.5"/><circle cx="18" cy="13" r="1.2"/><circle cx="8" cy="20" r="1.2"/>`)

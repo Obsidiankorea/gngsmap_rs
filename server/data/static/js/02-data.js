@@ -410,7 +410,7 @@ function camSet(T) {
   MT = T.mt;
   Object.assign(V, T.zoom || T.user ? T.cam : V.b);
   setWrap(MT, false);
-  $("over").style.transform = "";
+  $("over").style.transform = $("fall").style.transform = "";
   glCam();
   const st = $("stage");
   st.classList.toggle("zoomed", !!CAM);
@@ -445,7 +445,7 @@ function ucSave() { try { ucOn() || CAM_EDIT ? localStorage.setItem("gn-map-cam"
 function camFrame() {
   glCam();
   const g = GEN, k = V.s / g.s;
-  $("over").style.transform = `translate(${(V.ox - g.ox * k).toFixed(2)}px, ${(V.oy - g.oy * k).toFixed(2)}px) scale(${k.toFixed(5)})`;
+  $("over").style.transform = $("fall").style.transform = `translate(${(V.ox - g.ox * k).toFixed(2)}px, ${(V.oy - g.oy * k).toFixed(2)}px) scale(${k.toFixed(5)})`;
 }
 function camLive() {                     // 끄는 동안 — 손을 떼면 camSettle 이 새로 그린다
   if (!V || !GEN) return;

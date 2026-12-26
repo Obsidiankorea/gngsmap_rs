@@ -354,6 +354,11 @@ body.tools-auto.moving #tools { opacity: 1; pointer-events: auto; }
 /* 눈 오는 땅 — 점무늬만(색은 강수량 색 그대로). 비/눈은 점 + 빗금 */
 #wsnow .sna { stroke: none; pointer-events: none; opacity: .42; } #wsnow .sna.dim { opacity: .16; } #wsnow .snf.dim, #wsnc .snp.dim { opacity: .35; }
 #wsnow pattern circle { fill: var(--sn-dot); } #wsnow pattern path { fill: none; stroke: var(--sn-dot); stroke-width: 1.7; stroke-linecap: round; }
+/* 내리는 눈 · 비/눈(06f drawFall) — 창(.fl, 눈 오는 땅 모양) 안에서 무늬 판이 한 칸씩 미끄러진다. 걸음은 모두 80ms — 겹이 여럿이어도 1초에 12장 남짓만 새로 합친다 */
+#fall, #fall .fl { position: absolute; inset: 0; pointer-events: none; overflow: hidden; } #fall .fl { opacity: .6; } #fall .fl.dim { opacity: .2; }
+#fall .fl i { position: absolute; will-change: transform; animation: snpour 6.24s steps(78) infinite; }
+#fall .fl .near { animation-duration: 5.12s; animation-timing-function: steps(64); } #fall .fl .rain { animation-duration: 2.08s; animation-timing-function: steps(26); }
+@keyframes snpour { to { transform: translate3d(var(--fx), var(--fy), 0); } }
 #wsnow .snf { pointer-events: none; } #wsnow .snf path { fill: none; stroke-linejoin: round; } #wsnow .snf .cs { stroke: #06101F; opacity: .7; }
 
 #wsnc .snp.z circle { fill: var(--panel); stroke: #8DB6E6; stroke-width: 1.4; }
@@ -852,7 +857,7 @@ body.tl-on.panel-cards .card { transform: none; opacity: 1; }
 #over .nm.wa.bl { animation: nmblink .7s steps(2, jump-none) 6; }
 @keyframes nmblink { 0% { opacity: 1; } 50% { opacity: .15; } 100% { opacity: 1; } }
 /* 펼친 메뉴·범례 — 아이콘 오른쪽. 위치(top)는 누른 아이콘에 맞춘다 */
-#layers .ly-pop { position: absolute; left: calc(100% + 10px); top: 0; }
+#layers .ly-pop { position: absolute; left: calc(100% + 10px); top: 0; z-index: 1; }
 .ly-pop { min-width: 260px; padding: 8px; border-radius: 12px;
   background: color-mix(in oklab, var(--panel) 94%, transparent); border: 1px solid var(--line);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 16px 40px rgba(0,0,0,.35); }
@@ -894,14 +899,14 @@ body.tl-on.panel-cards .card { transform: none; opacity: 1; }
 .ly-it small { display: block; font-size: 12px; color: var(--ink-3); margin-top: 1px; }
 .ly-it.off { opacity: .45; cursor: default; }
 .ly-it.sub { margin-left: 26px; padding-top: 4px; }
-.ly-snp { grid-template-columns: 22px 1fr auto; cursor: default; }
+.ly-snp { grid-template-columns: 6px 1fr auto; cursor: default; } .ly-snp b { white-space: nowrap; } .ly-snp + .ly-snp { padding-top: 0; }
 .ly-snp .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .ly-snp .seg button { padding: 4px 9px; font: 600 12.5px var(--sans); color: var(--ink-2); background: transparent; border: 0; cursor: pointer; white-space: nowrap; }
 .ly-snp .seg button[aria-pressed="true"] { color: var(--on-accent); background: var(--accent); }
 /* 특보 범례 — 켜면 레이어 단추 밑에 붙는다 */
 #ly-alerts { width: 188px; min-width: 0; padding: 8px 9px 9px; overflow-y: auto; overscroll-behavior: contain;
   background: var(--panel); backdrop-filter: none; -webkit-backdrop-filter: none; }   /* 불투명 — 끌어 올리면 뒤 아이콘이 비치지 않게 */
-#layers #ly-alerts { left: 0; }            /* 아이콘 오른쪽이 아니라 아이콘들 밑에 — 지도 왼쪽 빈자리(위치 top 은 renderLyIcons) */
+#layers #ly-alerts { left: 0; z-index: 0; }            /* 아이콘 오른쪽이 아니라 아이콘들 밑에 — 지도 왼쪽 빈자리(위치 top 은 renderLyIcons) */
 #ly-alerts .hd3 { display: flex; align-items: center; gap: 6px; font: 600 11px var(--mono); color: var(--ink-3); margin: -3px 0 5px; }
 #ly-alerts .hd3 .alp { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; font: 600 11px var(--sans); color: var(--lv-pre); cursor: pointer; white-space: nowrap; }
 #ly-alerts .hd3 .alp input { margin: 0; width: 12px; height: 12px; accent-color: var(--lv-pre); cursor: pointer; }
@@ -1398,11 +1403,11 @@ body.cam-edit #tools { opacity: 1; pointer-events: auto; }
 /* ── 바다 위젯(W) — 지도 남쪽 바다 위. 특보(바다 풍랑 등) · 예측 상위 · 지금 오는 비 · 시군 평균 ──
    평소에는 내용만 보이고, 마우스를 올리면 위에서 메뉴(.sw-top)가 내려온다. 모양(sea_look) 둘 — 글자만(.txt): 테두리 · 바탕도 올렸을 때만 / 판: 늘.
    #sw 는 메뉴 자리까지 든 투명한 칸이라 마우스를 받지 않는다(지도가 받는다) — 보이는 판(.sw-f) · 내용 · 내려온 메뉴만 받는다.
-   --ft · --fb = 접혔을 때 판의 위 · 아래 끝(05 swFrame).
+   --ft = 접혔을 때 판의 위 끝(05 swFrame). 너비 · 내용 높이 · 배율(--k)은 05 swSet 이 넣는다 — 여기 너비는 그 전까지의 값.
    ⚠️ 판(#rail)과 같은 calc(× --k) 크기다 — zoom 을 주면 안의 카드 줄(.mr · .fr)이 두 번 커진다 */
 #sw { position: absolute; z-index: 4; width: calc(430px * var(--k, 1)); padding: calc(6px * var(--k, 1)) calc(10px * var(--k, 1)) calc(10px * var(--k, 1));
   border: 1px solid transparent; pointer-events: none; transition: opacity .3s var(--ease); }
-#sw .sw-f { position: absolute; z-index: -1; inset: var(--ft, 0px) -1px var(--fb, -1px); pointer-events: auto;
+#sw .sw-f { position: absolute; z-index: -1; inset: var(--ft, 0px) -1px -1px; pointer-events: auto;
   border-radius: calc(14px * var(--k, 1)); border: 1px solid color-mix(in oklab, var(--line) 85%, transparent);
   background: color-mix(in oklab, var(--panel) 72%, transparent); backdrop-filter: blur(10px) saturate(1.1); -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 10px 34px rgba(0,0,0,.26); transition: top .22s var(--ease) .2s, opacity .22s var(--ease) .2s; }
@@ -1423,7 +1428,7 @@ body.cam-edit #tools { opacity: 1; pointer-events: auto; }
 #sw.txt .sw-bx { overflow: visible; }
 #sw.txt :is(.sw-b, .sw-c) { text-shadow: 0 0 2px var(--halo), 0 0 4px var(--halo), 0 0 8px var(--halo); }
 #sw.txt .sw-b :is(.cells i, .cells span.on) { text-shadow: none; }
-#sw.txt .sw-b::before { content: ""; position: absolute; z-index: -1; inset: calc(-9px * var(--k, 1)) calc(-15px * var(--k, 1)); border-radius: calc(20px * var(--k, 1));
+#sw.txt .sw-b::before { content: ""; position: absolute; z-index: -1; pointer-events: none; inset: calc(-9px * var(--k, 1)) calc(-15px * var(--k, 1)); border-radius: calc(20px * var(--k, 1));
   background: var(--sea); opacity: .86; filter: blur(calc(8px * var(--k, 1))); transition: opacity .2s var(--ease) .2s; }
 #sw.txt .sw-c:not(:empty) + .sw-bx .sw-b::before { top: calc(-26px * var(--k, 1)); }
 #sw.txt .swa .r + .r { border-top-color: transparent; }
@@ -1435,10 +1440,21 @@ body.cam-edit #tools { opacity: 1; pointer-events: auto; }
 #sw.txt:is(:hover, .drag, .ctx, :has(:focus-visible)) .sw-b::before { opacity: 0; transition-delay: 0s; }
 #sw.txt:is(:hover, .drag, .ctx, :has(:focus-visible)) .swa .r + .r { border-top-color: color-mix(in oklab, var(--line) 70%, transparent); }
 #sw.drag { transition: none; opacity: .85; }
+/* 크기 손잡이 — 올렸을 때만. 옆 · 아래 변은 너비 · 높이, 두 모서리(작은 꺾쇠)는 글자까지 통째로(05 grab) */
+#sw .sw-rz { position: absolute; z-index: 2; pointer-events: none; touch-action: none; }
+#sw:is(:hover, .ctx, :has(:focus-visible)) .sw-rz { pointer-events: auto; }
+#sw .sw-rz[data-e=l], #sw .sw-rz[data-e=r] { top: calc(34px * var(--k, 1)); bottom: calc(18px * var(--k, 1)); width: 10px; cursor: ew-resize; } #sw .sw-rz[data-e=l] { left: -5px; } #sw .sw-rz[data-e=r] { right: -5px; }
+#sw .sw-rz[data-e=b] { left: calc(18px * var(--k, 1)); right: calc(18px * var(--k, 1)); bottom: -5px; height: 11px; cursor: ns-resize; }
+#sw .sw-rz[data-e=bl], #sw .sw-rz[data-e=br] { bottom: -4px; width: calc(20px * var(--k, 1)); height: calc(20px * var(--k, 1)); } #sw .sw-rz[data-e=bl] { left: -4px; cursor: nesw-resize; } #sw .sw-rz[data-e=br] { right: -4px; cursor: nwse-resize; }
+#sw .sw-rz:is([data-e=bl], [data-e=br])::after { content: ""; position: absolute; bottom: 7px; width: calc(8px * var(--k, 1)); height: calc(8px * var(--k, 1)); border: solid var(--ink-3); border-width: 0 2px 2px 0; border-radius: 0 0 calc(5px * var(--k, 1)); opacity: 0; transition: opacity .16s var(--ease); }
+#sw .sw-rz[data-e=br]::after { right: 7px; } #sw .sw-rz[data-e=bl]::after { left: 7px; border-width: 0 0 2px 2px; border-radius: 0 0 0 calc(5px * var(--k, 1)); }
+#sw:is(:hover, .ctx, :has(:focus-visible)) .sw-rz::after { opacity: .75; } #sw .sw-rz:hover::after { border-color: var(--accent); opacity: 1; }
+#sw.size { transition: none; }
 body.cam-edit #sw { opacity: .5; } :is(body.cam-edit, #stage:is(.zooming, .zoomed)) #sw * { pointer-events: none !important; }
 /* 시군을 골라 확대하면 바다 자리가 땅이 된다 — 순위 원처럼 천천히 사라졌다가 경남 전체로 돌아오면 다시 */
 #stage:is(.zooming, .zoomed) #sw { opacity: 0; transition: opacity .6s var(--ease); }
-#sw .sw-h { display: flex; align-items: center; gap: 8px; cursor: move; user-select: none; padding-bottom: calc(6px * var(--k, 1)); }
+#sw { user-select: none; } #sw :is(.sw-f, .sw-lg, .swa, .sw-none) { cursor: move; touch-action: none; }
+#sw .sw-h { display: flex; align-items: center; gap: 8px; cursor: move; touch-action: none; padding-bottom: calc(6px * var(--k, 1)); }
 #sw .sw-h .sp { flex: 1; }
 #sw .sw-tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 #sw .sw-tabs button { font: 600 calc(12.5px * var(--k, 1)) var(--sans); color: var(--ink-3); background: transparent; border: 0; white-space: nowrap;
@@ -1502,7 +1518,7 @@ body.cam-edit #sw { opacity: .5; } :is(body.cam-edit, #stage:is(.zooming, .zoome
 #sw :is(.sw-x, .sw-sh, .sw-rot):hover { color: var(--ink); }
 #sw .sw-rot { background: transparent; border: 0; color: var(--ink-3); font-size: calc(14px * var(--k, 1)); cursor: pointer; padding: 0 2px; }
 #sw .sw-lg { display: flex; justify-content: flex-end; padding-bottom: 4px; }
-#sw :is(.sw-none, .empty-note) { color: var(--ink-3); font-size: calc(13px * var(--k, 1)); padding: 4px 2px; } #sw.txt :is(.sw-none, .empty-note) { color: var(--ink-2); }
+#sw :is(.sw-none, .empty-note) { color: var(--ink-3); font-size: calc(11px * var(--k, 1)); padding: 3px 0; } #sw.txt :is(.sw-none, .empty-note) { color: var(--ink-2); }
 #sw .sw-tabs i { font-style: normal; }
 /* 특보 탭 — [그림 한파] 산청 · 하동 … 등급은 그림 테두리와 이름 색. 많아지면 글자 · 줄 사이를 줄이고 마지막에는 한 문단으로 잇는다(05 SW_AL) */
 #sw .swa { font: 500 calc(var(--f) * var(--k, 1))/1.42 var(--sans); }
