@@ -79,6 +79,7 @@ mod situation;
 mod terrain;
 mod tide;
 mod tiles;
+mod via;
 mod watch;
 mod wiki;
 mod write;
@@ -108,8 +109,9 @@ fn main() -> anyhow::Result<()> {
     if std::env::args().nth(1).as_deref() == Some("clear-collected") {
         std::process::exit(clear::cli(std::env::args().nth(2)));
     }
-    // 받는 곳 gisang.day(GN_ORIGIN) — PC 런처가 띄운 '서버에서 받기': 수집 · DB 없이 서버 자료만 보여 준다(origin.rs)
-    if let Some(o) = origin::from_env() {
+    // 받는 곳 gisang.day(GN_ORIGIN) — PC 런처가 띄운 '서버에서 받기': 수집 · DB 없이 서버 자료만 보여 준다(origin.rs).
+    // 당분간은 옛 판 앱이 '자체 API'로 띄운 것도 같은 모양으로(via.rs)
+    if let Some(o) = origin::from_env().or_else(via::from_env) {
         let (base, key) = o?;
         return origin_main(base, key);
     }

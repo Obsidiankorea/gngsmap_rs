@@ -188,7 +188,8 @@ button { font-family: inherit; }
   background: var(--panel); border: 1px solid #8a5a12; border-radius: 10px; }
 #colwarn-pop[hidden] { display: none; }
 #colwarn-pop ul { margin: 6px 0; padding-left: 16px; } #colwarn-pop li b { color: var(--ink); }
-#colwarn-pop li small { display: block; color: var(--ink-2); font-size: 11.5px; } #colwarn-pop > small { font-size: 12px; }
+#colwarn-pop li small { display: block; color: var(--ink-2); font-size: 11.5px; } #colwarn-pop > small { display: block; font-size: 12px; }
+#colwarn-pop > .via { color: var(--ink); margin: 8px 0 4px; }
 .badge {
   display: inline-block; font-size: 13px; font-weight: 600; padding: 2px 9px; border-radius: 6px;
   border: 1px solid var(--line); color: var(--ink-2); white-space: nowrap;

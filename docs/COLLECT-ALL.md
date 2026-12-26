@@ -95,6 +95,11 @@ rhwpwatch · river · safety · sansatai · its)을 받는다 · `state/runtime.
 | Rust 를 다시 띄울 때마다 | 위와 같다(파이썬 판 재시작과 같음). 넘김 경로만 쓰는 파이썬 판 재시작(NO_COLLECT)은 0 |
 | 둘이 같이 돈다면(막아 둠) | 두 배(+1.2만~1.4만/일). 문이 켤 때 막고, 도는 동안 파이썬 판이 나타나면 Rust 가 쉰다 — 겹치는 것은 그때 이미 돌던 Rust 수집 한 번씩 |
 | 파이썬 판이 NO_COLLECT 로 남아 넘겨받는 드문 요청 | `/api/rain` 이 넘겨지는 꼴(로그인 없음 → 401 이라 0, 지도 설정 `map` 이 깨짐 · `rain_depth` 가 정수 아님)에서 파이썬 판 rain 한 번. 수동 조회는 force 가 이상할 때만(FastAPI 422 — 0) |
+| PC 대시보드를 '자체 API'로 띄울 때마다 | 같은 수집기 전부라 **PC 한 대마다** +1.2만~1.4만/일(같은 키면 한도를 같이 쓴다) — 그래서 당분간 막아 둠(아래) |
+
+> [!important] 당분간 서버 경유(2026-12-26, 사용자) — 기상청 API 호출 한도를 넘겼다
+> PC 앱이 '자체 API'로 띄운 대시보드(`GN_COLLECT_LIVE=1` · `GN_KEYS_FILE` · 127.0.0.1)는 수집하지 않고 gisang.day 자료를 보여 준다 — `server/src/via.rs`, 모양은 `GN_ORIGIN` 과 같다(스방은 그대로 이 PC 가 모음).
+> 열쇠(`GN_SERVER_KEY`)가 없으면 까닭을 적고 뜨지 않는다. 언레이드 서버는 걸리지 않는다. **풀 때**: `via.rs` 의 `ON` 을 false, `data/static/js/11-misc.js` 의 `VIA_NOTE` 를 빈 글로. 보고서 앱 쪽 스위치는 jaenan_rs `core/src/source.rs` `VIA_SERVER`.
 
 ## 남은 것 · 확인 못 한 것
 
