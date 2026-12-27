@@ -642,7 +642,7 @@ function lgPop(ev) {
   };
 }
 // 오른쪽 클릭 — 색은 모든 층, 눈금은 누적 층만(시간 강수는 시우량 눈금 하나)
-$("legend").addEventListener("contextmenu", ev => { ev.preventDefault(); lgPop(ev); });
+$("legend").addEventListener("contextmenu", ev => { ev.preventDefault(); if (ev.target.closest("[data-sni]")) { lgPop(null); setSnowIcon(!SNOW_ICON); return; } lgPop(ev); });
 document.addEventListener("pointerdown", ev => { if (!$("lg-pop").hidden && !ev.target.closest?.("#lg-pop")) lgPop(null); });
 
 /* ── 머리 ─────────────────────────────────────────────────────────── */

@@ -977,7 +977,7 @@ body.tl-on.panel-cards .card { transform: none; opacity: 1; }
 #stage:is(.zooming, .panning) #mapwrap .wx path { vector-effect: none; }
 /* 범례 — 테두리 · 구름 뜻(05 markKeys) */
 #lg-wx { display: grid; grid-template-columns: max-content max-content; gap: 5px 14px; margin-left: -2px; font: 600 13px var(--sans); color: var(--ink-2); } #lg-wx:empty { display: none; }
-#lg-wx div { display: flex; align-items: center; gap: 6px; white-space: nowrap; } #lg-wx svg { width: 20px; height: 20px; }
+#lg-wx div { display: flex; align-items: center; gap: 6px; white-space: nowrap; } #lg-wx svg { width: 20px; height: 20px; } #lg-wx [data-sni] { cursor: context-menu; } #lg-wx .off svg { opacity: .35; } #lg-wx .off svg * { animation: none; } #lg-wx small { font-size: 11px; opacity: .8; }
 /* 새 특보 핑(05-layers.js alertPing) — 시군 둘레가 2.6배에서 좁혀 들어오는 고리 세 겹 + 땅 깜박임. 주의보 노랑, 경보 노랑→빨강 */
 #wping { pointer-events: none; }
 #over .wp { --c0: var(--al-watch); --c1: var(--al-watch); }
