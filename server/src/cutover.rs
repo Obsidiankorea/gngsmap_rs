@@ -273,10 +273,10 @@ mod tests {
                 && k.starts_with("GN_")
                 && k.bytes().all(|b| b.is_ascii_uppercase() || b == b'_')
             {
-                let v = if v == "$PUBLIC_URL" {
-                    "https://gisang.day"
-                } else {
-                    v
+                let v = match v {
+                    "$PUBLIC_URL" => "https://gisang.day",
+                    "$kma" => "https://apihub.kma.go.kr", // kma_base 의 기본(일반 계정)
+                    _ => v,
                 };
                 env.insert(k.into(), v.into());
             }
@@ -385,8 +385,26 @@ mod tests {
             })
             .is_ok(),
         );
-        gn_collect::guard::kma_config(&get, |p| std::fs::read_to_string(p), dir.clone())
-            .expect("기상청 설정");
+        // 기상청 주소 — kma_base 가 고를 수 있는 둘 다 수집기 · 대신 받기가 진짜 주소로 받아들이고, 이미지에는 그 이름표가 있다
+        for h in ["apihub", "apihub-pub"] {
+            assert!(
+                sh.contains("apihub | apihub-pub)"),
+                "kma_base 가 고르는 이름"
+            );
+            let base = format!("https://{h}.kma.go.kr");
+            let get = |k: &str| match k {
+                "GN_COLLECT_KMA_BASE" | "GN_KMA_PASS_URL" => Some(base.clone()),
+                _ => env.get(k).cloned(),
+            };
+            let c =
+                gn_collect::guard::kma_config(&get, |p| std::fs::read_to_string(p), dir.clone())
+                    .expect("기상청 설정");
+            assert!(c.live && c.kma_base == base);
+            let p = crate::raw::pass::Pass::new(get, true).expect("pass");
+            assert!(p.expect("켜짐").live, "{base}");
+        }
+        let docker = std::fs::read_to_string(root.join("../Dockerfile")).expect("Dockerfile");
+        assert!(docker.lines().any(|l| l == "LABEL gn.kma-hosts=2"));
         // 보고서 서버용 날씨누리 그림 수집기(docs/REPORT-DATA.md) — 진짜 날씨누리로 켜진다
         // 보고서 서버용 브이월드 타일(요청 때만, 키는 GN_GEOCODE_KEY) — 진짜 주소로 켜진다
         let vw = crate::reportdata::vworld::Vworld::new(&get)

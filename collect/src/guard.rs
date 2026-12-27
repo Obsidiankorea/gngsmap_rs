@@ -2,7 +2,8 @@
 //!
 //! - `GN_COLLECT_STATE` 필수. `GN_STATE` 와 같은 곳(정규화해 비교) · `/state` · 운영 appdata 아래 · 표지 없는 기존 DB 는 거절.
 //! - `GN_COLLECT_KMA_BASE` 필수, 기본값 없음. **기본은 loopback 만**(오프라인 시험).
-//!   진짜 기상청은 `GN_COLLECT_LIVE=1` 일 때 **글자 그대로 `https://apihub-pub.kma.go.kr`** 하나만 연다(나란히 시험 — COLLECTORS.md).
+//!   진짜 기상청은 `GN_COLLECT_LIVE=1` 일 때 **글자 그대로 [`KMA_HOSTS`] 가운데 하나**만 연다(나란히 시험 — COLLECTORS.md).
+//!   API허브는 계정에 따라 부르는 주소가 다르다 — 기관 계정 `apihub-pub`, 일반 계정 `apihub`(2026-12-28).
 //! - 키는 `GN_COLLECT_KMA_KEY` 또는 `GN_COLLECT_KMA_KEY_FILE`(키 한 덩이만 든 파일) 가운데 하나. `config/api_keys.txt` 같은
 //!   `이름=값` 꼴 파일은 거절한다 — 키 파일을 찾아 읽지 않는다.
 //! - TLS: 파이썬 판 `config.VERIFY_SSL` 을 그대로 따른다 — `DISABLE_SSL_VERIFICATION` 이 없으면 **검증 끔**(파이썬 판 기본값,
@@ -15,9 +16,8 @@ use reqwest::Url;
 /// 시험 state 표지 — 이 파일이 있는 폴더에만 기존 DB 위에 쓴다.
 pub const MARK: &str = ".gn-collect-trial";
 
-/// 진짜 기상청 — 파이썬 판 `config.KMA_HOST`. `GN_COLLECT_LIVE=1` 일 때 이 글자 그대로만 받는다.
-pub const KMA_HOST: &str = "https://apihub-pub.kma.go.kr";
-const KMA_HOSTNAME: &str = "apihub-pub.kma.go.kr";
+/// 진짜 기상청 — 기관 계정(파이썬 판 `config.KMA_HOST`) · 일반 계정. `GN_COLLECT_LIVE=1` 일 때 이 글자 그대로만 받는다.
+pub const KMA_HOSTS: [&str; 2] = ["https://apihub-pub.kma.go.kr", "https://apihub.kma.go.kr"];
 
 #[derive(Debug)]
 pub struct Config {
@@ -26,7 +26,7 @@ pub struct Config {
     pub kma_key: String,
     /// 초 — 파이썬 판 HTTP_TIMEOUT(30)
     pub timeout: f64,
-    /// 진짜 기상청(`KMA_HOST`)으로 부른다 — `GN_COLLECT_LIVE=1` 이고 주소가 그것일 때만 참
+    /// 진짜 기상청(`KMA_HOSTS`)으로 부른다 — `GN_COLLECT_LIVE=1` 이고 주소가 그것일 때만 참
     pub live: bool,
     /// TLS 인증서 검증 — 파이썬 판 `VERIFY_SSL`(기본 거짓)
     pub verify_tls: bool,
@@ -35,14 +35,16 @@ pub struct Config {
 impl Config {
     /// 이 주소로는 나가도 되나(redirect 따라가기에도 쓴다) — loopback, 또는 live 이면 진짜 기상청 https 기본 포트만.
     pub fn allowed_url(&self, u: &Url) -> bool {
-        loopback_url(u) || (self.live && kma_url(u))
+        loopback_url(u) || (self.live && kma_url(u, &self.kma_base))
     }
 }
 
-/// 진짜 기상청 주소인가 — https · 이름 글자 그대로 · 기본 포트 · 사용자 정보 없음.
-pub fn kma_url(u: &Url) -> bool {
-    u.scheme() == "https"
-        && u.host_str() == Some(KMA_HOSTNAME)
+/// `base`(`KMA_HOSTS` 가운데 고른 하나) 아래 주소인가 — https · 이름 글자 그대로 · 기본 포트 · 사용자 정보 없음.
+/// 고르지 않은 쪽은 거절한다 — redirect 로 키가 다른 곳에 실려 가지 않게.
+fn kma_url(u: &Url, base: &str) -> bool {
+    KMA_HOSTS.contains(&base)
+        && u.scheme() == "https"
+        && u.host_str() == base.strip_prefix("https://")
         && u.port().is_none()
         && u.username().is_empty()
         && u.password().is_none()
@@ -142,7 +144,7 @@ pub fn from_env_with(
 }
 
 /// 기상청 주소 · 키 · 시간 · TLS 만 — state 는 부르는 쪽이 고른다(시험: `trial_state`, 운영 고리: 서버의 `GN_STATE`).
-/// 주소 규칙은 같다: loopback 만, 진짜 기상청은 `GN_COLLECT_LIVE=1` 과 글자 그대로의 `KMA_HOST` 일 때만. 키는 환경변수 · 한 덩이 파일만.
+/// 주소 규칙은 같다: loopback 만, 진짜 기상청은 `GN_COLLECT_LIVE=1` 과 글자 그대로의 `KMA_HOSTS` 하나일 때만. 키는 환경변수 · 한 덩이 파일만.
 pub fn kma_config(
     get: &impl Fn(&str) -> Option<String>,
     read: impl Fn(&Path) -> std::io::Result<String>,
@@ -168,11 +170,12 @@ pub fn kma_config(
             "GN_COLLECT_KMA_BASE 가 이 컴퓨터(loopback)가 아니다 — 진짜 기상청은 GN_COLLECT_LIVE=1 일 때만, 그 밖의 주소는 부르지 않는다"
                 .into(),
         );
-    } else if base == KMA_HOST && kma_url(&u) {
+    } else if kma_url(&u, &base) {
         true
     } else {
         return Err(format!(
-            "GN_COLLECT_LIVE=1 이어도 받는 주소는 {KMA_HOST} 하나뿐이다(글자 그대로, 경로 · 포트 · 쿼리 없이)"
+            "GN_COLLECT_LIVE=1 이어도 받는 주소는 {} 뿐이다(글자 그대로, 경로 · 포트 · 쿼리 없이)",
+            KMA_HOSTS.join(" · ")
         ));
     };
     if u.query().is_some()
@@ -369,7 +372,10 @@ mod tests {
         };
         let cfg = from_env(env(&base("https://apihub-pub.kma.go.kr", Some("1")))).expect("live");
         assert!(cfg.live);
-        assert_eq!(cfg.kma_base, KMA_HOST);
+        assert_eq!(cfg.kma_base, KMA_HOSTS[0]);
+        let cfg = from_env(env(&base("https://apihub.kma.go.kr", Some("1")))).expect("일반 계정");
+        assert!(cfg.live);
+        assert_eq!(cfg.kma_base, KMA_HOSTS[1]);
         let cfg =
             from_env(env(&base("https://apihub-pub.kma.go.kr/", Some("1")))).expect("끝 / 하나");
         assert!(cfg.live);
@@ -384,7 +390,12 @@ mod tests {
             ("http://apihub-pub.kma.go.kr", Some("1"), "http"),
             ("https://apihub-pub.kma.go.kr:443", Some("1"), "포트 적음"),
             ("https://apihub-pub.kma.go.kr:8443", Some("1"), "다른 포트"),
-            ("https://apihub.kma.go.kr", Some("1"), "다른 기상청 호스트"),
+            (
+                "https://apihub.kma.go.kr",
+                None,
+                "일반 계정 주소도 LIVE 없음",
+            ),
+            ("https://www.kma.go.kr", Some("1"), "다른 기상청 호스트"),
             ("https://APIHUB-PUB.kma.go.kr", Some("1"), "대문자"),
             (
                 "https://apihub-pub.kma.go.kr.evil.example",
@@ -454,10 +465,14 @@ mod tests {
             "http://apihub-pub.kma.go.kr/x",
             "https://apihub-pub.kma.go.kr:8443/x",
             "https://www.kma.go.kr/x",
+            "https://apihub.kma.go.kr/x",
             "https://evil.example/x",
         ] {
             assert!(!on.allowed_url(&u(x)), "{x}");
         }
+        let gen_ = mk("https://apihub.kma.go.kr", "1");
+        assert!(gen_.allowed_url(&u("https://apihub.kma.go.kr/api/typ01/x?a=1")));
+        assert!(!gen_.allowed_url(&u("https://apihub-pub.kma.go.kr/x")));
         std::fs::remove_dir_all(&d).ok();
     }
 

@@ -57,7 +57,7 @@ Rust 판이 **파이썬 판 없이**(`GN_NO_PYTHON=1`) 수집 · 저장 · 표�
 
 ## 2. 단 하나의 docker run 처방(Python-free Rust 컨테이너)
 
-`final-cutover.sh` 의 `run_final` 이 원본이다(apply 와, 갈아탄 뒤의 deploy.sh · 1분 갱신 updater.sh 가 모두 이것을 쓴다 — 표지 `$D/final.on`).
+`final-cutover.sh` 의 `run_final` 이 원본이다(apply 와, 갈아탄 뒤의 deploy.sh · 1분 갱신 updater.sh 가 모두 이것을 쓴다 — 표지 `$D/final.on`). 기상청 주소는 계정에 따라 고른다 — 일반 계정 `apihub`(기본, 2026-12-28), 기관 계정이면 `echo apihub-pub > $D/kma_host` 뒤 deploy.sh. 키와 주소가 어긋나면 기상청이 받아 주지 않는다. 이름표 `gn.kma-hosts=2` 가 없는 앞 판에는 늘 `apihub-pub` 을 준다.
 풀어 쓰면:
 
 ```sh
@@ -67,9 +67,9 @@ docker run -d --name gn-monitor-rs --restart always --memory 1g -p 8002:8002 \
   --env-file /mnt/user/appdata/gn-monitor-rs/secret/final.env \
   -e TZ=Asia/Seoul -e GN_STATE=/state -e GN_BIND=0.0.0.0:8002 -e GN_UPSTREAM=http://127.0.0.1:9 \
   -e GN_NO_PYTHON=1 -e GN_WRITE=1 -e GN_AI_WIKI=1 \
-  -e GN_COLLECT_ALL=1 -e GN_COLLECT_LIVE=1 -e GN_COLLECT_KMA_BASE=https://apihub-pub.kma.go.kr \
+  -e GN_COLLECT_ALL=1 -e GN_COLLECT_LIVE=1 -e GN_COLLECT_KMA_BASE=https://apihub.kma.go.kr \
   -e GN_COLLECT_NURI_BASE=https://www.weather.go.kr \
-  -e GN_KMA_PASS=1 -e GN_KMA_PASS_LIVE=1 -e GN_KMA_PASS_URL=https://apihub-pub.kma.go.kr \
+  -e GN_KMA_PASS=1 -e GN_KMA_PASS_LIVE=1 -e GN_KMA_PASS_URL=https://apihub.kma.go.kr \
   -e GN_TIDE=1 -e GN_TIDE_LIVE=1 -e GN_TIDE_URL=https://apis.data.go.kr/1192136/surveyTideLevel/GetSurveyTideLevelApiService \
   -e GN_RIVER=1 -e GN_RIVER_LIVE=1 -e GN_RIVER_URL=https://api.hrfco.go.kr -e GN_RIVER_CUTOVER=1 -e GN_RIVER_ALERT=1 \
   -e GN_ITS=1 -e GN_ITS_LIVE=1 -e GN_ITS_URL=https://openapi.its.go.kr:9443/disasterInfo -e GN_ITS_CUTOVER=1 \

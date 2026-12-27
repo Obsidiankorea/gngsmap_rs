@@ -5,7 +5,7 @@
 //!
 //! 켤 때 필요한 것(기본값 없음 — 키 파일은 읽지 않는다):
 //! - `GN_KMA_PASS_URL` — 기상청 주소. **loopback 만**(`http://127.0.0.1:포트`, 경로 · 쿼리 없이).
-//!   진짜 기상청은 `GN_KMA_PASS_LIVE=1` 이고 글자 그대로 `https://apihub-pub.kma.go.kr` 일 때만.
+//!   진짜 기상청은 `GN_KMA_PASS_LIVE=1` 이고 글자 그대로 [`LIVE_URLS`] 가운데 하나일 때만.
 //! - `GN_KMA_PASS_KEY` — 기상청 키(파이썬 판 ORG_API_KEY). 응답 · 로그 · 오류 글에 내지 않는다 — 날것 · URL 인코딩 꼴 모두 `***`.
 //!   URL(키가 든다)도 로그에 찍지 않는다 — 로그에는 경로와 까닭(기상청이 보낸 글 · 시간 초과)만.
 //!
@@ -47,8 +47,8 @@ use crate::{
     tide::{quote_plus, status_text},
 };
 
-/// 파이썬 판 config.KMA_HOST — 진짜 주소는 이 글 그대로일 때만.
-pub const LIVE_URL: &str = "https://apihub-pub.kma.go.kr";
+/// 진짜 주소는 이 글 그대로일 때만 — 기관 계정(파이썬 판 config.KMA_HOST) · 일반 계정. 수집기와 같은 둘.
+pub const LIVE_URLS: [&str; 2] = gn_collect::guard::KMA_HOSTS;
 /// 파이썬 판 kma.PASS_PREFIX
 const PREFIX: [&str; 3] = ["/api/typ01/", "/api/typ02/", "/api/typ03/"];
 /// 파이썬 판 kma.ERROR_MARKS — HTTP 200 인데 본문이 오류인 꼴
@@ -105,7 +105,12 @@ impl Pass {
         get: impl Fn(&str) -> Option<String>,
         has_state: bool,
     ) -> anyhow::Result<Option<Arc<Self>>> {
-        let Some(c) = live::conf(&get, "KMA_PASS", LIVE_URL, has_state)? else {
+        let want = get("GN_KMA_PASS_URL");
+        let live_url = LIVE_URLS
+            .into_iter()
+            .find(|h| want.as_deref() == Some(*h))
+            .unwrap_or(LIVE_URLS[0]);
+        let Some(c) = live::conf(&get, "KMA_PASS", live_url, has_state)? else {
             return Ok(None);
         };
         let u = Url::parse(&c.url).context("GN_KMA_PASS_URL 을 못 읽었다")?;
@@ -633,12 +638,28 @@ mod tests {
         );
         assert!(
             on(&[
-                ("GN_KMA_PASS_URL", "https://apihub.kma.go.kr"),
+                ("GN_KMA_PASS_URL", "https://www.kma.go.kr"),
                 ("GN_KMA_PASS_LIVE", "1"),
                 ("GN_KMA_PASS_KEY", "k")
             ])
             .is_err()
         );
+        assert!(
+            on(&[
+                ("GN_KMA_PASS_URL", "https://apihub.kma.go.kr"),
+                ("GN_KMA_PASS_KEY", "k")
+            ])
+            .is_err()
+        );
+        let general = on(&[
+            ("GN_KMA_PASS_URL", "https://apihub.kma.go.kr"),
+            ("GN_KMA_PASS_LIVE", "1"),
+            ("GN_KMA_PASS_KEY", "k"),
+        ])
+        .unwrap()
+        .unwrap();
+        assert!(general.live);
+        assert_eq!(general.base, "https://apihub.kma.go.kr");
         let live = on(&[
             ("GN_KMA_PASS_URL", "https://apihub-pub.kma.go.kr"),
             ("GN_KMA_PASS_LIVE", "1"),

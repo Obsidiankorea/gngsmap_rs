@@ -16,7 +16,7 @@
 //!
 //! 켜는 조건(하나라도 없으면 **뜨지 않는다**): `GN_WRITE=1`(쓸 수 있는 GN_STATE) · `GN_COLLECT_STATE` 없음(시험 state 변수) ·
 //! state 에 시험 표지 없음 · 기상청 주소 · 키(gn-collect `guard::kma_config` — loopback 만, 진짜 기상청은 `GN_COLLECT_LIVE=1` 과 글자 그대로의
-//! `https://apihub-pub.kma.go.kr`, 키는 `GN_COLLECT_KMA_KEY` 또는 한 덩이 파일 `GN_COLLECT_KMA_KEY_FILE`) ·
+//! 글자 그대로의 주소 둘 가운데 하나 — 기관 계정 `https://apihub-pub.kma.go.kr` · 일반 계정 `https://apihub.kma.go.kr`, 키는 `GN_COLLECT_KMA_KEY` 또는 한 덩이 파일 `GN_COLLECT_KMA_KEY_FILE`) ·
 //! **파이썬 판 스케줄러가 돌지 않음**(`state/runtime.json` 이 90초 안이고 `collecting` 이 거짓이 아니면 거절, 최근 3분 안에 남의 수집 기록이 있으면 거절) ·
 //! 다른 gn-server 가 같은 state 를 잡고 있지 않음(`state/.gn-collect-all.lock` 잠금). 도는 동안 파이썬 판이 다시 나타나면 그동안 수집을 쉰다.
 //! 상태 파일 `state/gn-collect-all.json`(30초마다 · 실행마다 — 키는 쓰지 않는다).
