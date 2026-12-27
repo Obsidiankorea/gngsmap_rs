@@ -56,6 +56,7 @@ function setSnowMove(v) {
 }
 /* 이름 옆 눈 그림(움직이는 구름)을 보일지 — 열여덟 시군에 다 눈이 오면 움직이는 것이 너무 많다(사용자 12-28). 그림을 오른쪽 클릭하면 모두 숨는다.
    되돌리기: 범례의 눈 줄(숨겨도 흐리게 남는다) 오른쪽 클릭 · 지도 오른쪽 클릭 메뉴 · 레이어 메뉴 · 설정. 이 브라우저에만 기억 */
+const SNOW_ICO = 1.2;                                   // 그림 크기 — 시군 이름 글자의 몇 배(1.8 은 너무 컸다, 사용자 12-28)
 let SNOW_ICON = true, SNICON = [];                      // SNICON = 그림 자리(05 drawMarks — 지도 좌표)
 try { SNOW_ICON = localStorage.getItem("gn-snow-icon") !== "off"; } catch {}
 const SNOW_ICONS = [["on", "보이기", "지금 눈이 오는 시군 이름 옆에 눈 내리는 구름"], ["off", "숨기기", "구름을 모두 숨긴다 — 눈 오는 땅의 점무늬와 적설 숫자는 그대로"]];
@@ -66,7 +67,7 @@ function setSnowIcon(on) {
   renderLayers(); if (drawMarks()) drawLabels();
   toast(on ? "눈 그림을 다시 보인다" : "눈 그림을 숨겼다 — 범례의 눈이나 지도를 오른쪽 클릭하면 다시 보인다", on ? 2200 : 4500);
 }
-const snowIconAt = (mx, my) => SNICON.some(b => mx >= b.x0 && mx <= b.x1 && my >= b.y0 && my <= b.y1);
+const snowIconAt = (mx, my) => SNICON.some(b => mx >= b.x0 - 5 && mx <= b.x1 + 5 && my >= b.y0 - 5 && my <= b.y1 + 5);   // 작은 그림이라 5씩 넉넉히
 const snowPaintRow = () => { const on = OV.has("snow"), row = (name, key, now, opts) => `<div class="ly-it sub ly-snp${on ? "" : " off"}"><span></span><b>${name}</b><span class="seg">${opts
   .map(([v, l, t]) => `<button type="button" data-${key}="${v}" aria-pressed="${now === v}" title="${t}"${on ? "" : " disabled"}>${l}</button>`).join("")}</span></div>`;
   return row("이름 옆 그림", "sni", SNOW_ICON ? "on" : "off", SNOW_ICONS) + row("점무늬", "snp", SNOW_PAINT, [["grid", "격자", "기상청 강수형태 5km 칸 그대로"], ["emd", "읍면동 전체", "읍면동마다 대표 칸 하나로 통째로"]]) + row("움직임", "snm", SNOW_MOVE, SNOW_MOVES); };
@@ -432,6 +433,7 @@ try { SNOW_ROT = localStorage.getItem("gn-snow-rot") === "1"; } catch {}
 function snowLab(s, i) {
   if (i === 0) return `${s.mt ? "▲" : "❄"} ${snowTxt(s.sd)}cm`;
   const [k, n] = SNOW_CYC[i], v = s[k];
+  if (v == null) return `${n} –`;                       // 못 받은 것 — 0 이 아니다
   return `${n} ${v > 0 ? (k === "d3" ? "+" : "") + snowTxt(v) + "cm" : "0"}`;
 }
 function snowRotTick() {
@@ -604,7 +606,7 @@ function snowTable(pick) {
   if (pick === false) { w.hidden = true; return; }
   const all = [...(SNOW.stations || [])].sort((a, b) => (b.sd || 0) - (a.sd || 0) || (b.d24 || 0) - (a.d24 || 0) || a.sigun.localeCompare(b.sigun, "ko") || a.name.localeCompare(b.name, "ko"));
   const tm = /^\d{12}$/.test(SNOW.tm || "") ? `${SNOW.tm.slice(4, 6)}.${SNOW.tm.slice(6, 8)} ${SNOW.tm.slice(8, 10)}:${SNOW.tm.slice(10)} 관측` : "";
-  const cell = (v, plus) => v > 0 ? (plus ? "+" : "") + snowTxt(v) : "—";
+  const cell = (v, plus) => v == null ? "결측" : v > 0 ? (plus ? "+" : "") + snowTxt(v) : "—";
   w.innerHTML = `<div class="pn" role="dialog" aria-label="적설 전체 표"><div class="hd"><b>적설 전체 표</b><span>${SNOW.sample ? "샘플 — 실제 관측이 아님" : escH(tm)} · 단위 cm</span>
       ${SNOW.alert?.length ? `<em>대설특보 ${escH(SNOW.alert.join(" · "))}</em>` : ""}<button type="button" class="x" aria-label="닫기">✕</button></div>
     <div class="tb"><table><thead><tr><th>시군</th><th>지점</th><th>해발</th><th>지금 쌓인</th><th>3시간</th><th>24시간</th><th>오늘</th><th>기온</th><th>대설 기준</th></tr></thead><tbody>

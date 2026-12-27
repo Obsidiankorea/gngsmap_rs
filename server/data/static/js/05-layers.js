@@ -859,7 +859,7 @@ function drawMarks() {
     for (const n of seen) {
       const k = SNOW_ICON && snowFall(n.s);
       if (!k) continue;
-      const s = f * 1.8, b = spot(n, s, s, ["l", "t", "b", "r"]);
+      const s = f * SNOW_ICO, b = spot(n, s, s, ["l", "t", "b", "r"]);
       SNICON.push(b);
       out.push(`<g class="wxm${dim(n)}">${WX.badge(k === "snow" ? "지금눈" : "지금눈비", "", wxAt(b.x0, b.y0, s))}</g>`);
     }
