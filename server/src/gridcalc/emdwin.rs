@@ -198,7 +198,7 @@ fn idw_at(pts: &[(f64, f64, f64)], x: f64, y: f64) -> Option<f64> {
         num += w * v;
         den += w;
     }
-    (den > 0.0).then(|| num / den)
+    (den > 0.0).then_some(num / den)
 }
 
 /// 관측소 줄(`rows`) 중 q 가 ok · part(또는 `only` 하나)이고 값이 있는 것 → (x, y, v)
