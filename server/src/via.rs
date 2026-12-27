@@ -43,9 +43,17 @@ pub fn from_env() -> Option<anyhow::Result<(String, String)>> {
 
 /// PC 앱의 '자체 API' 켜기인가(dashlocal.rs 가 넣는 환경변수). 비상 허락(`GN_SELF_OK=1`)이 붙었으면 아니다
 fn pc_self_api(env: impl Fn(&str) -> Option<String>) -> bool {
+    env("GN_SELF_OK").is_none_or(|v| v.trim() != "1") && pc_own(env)
+}
+
+/// 이 PC 가 기상청에서 스스로 모으는 대시보드인가 — PC 에는 위키 · 도로 · 산사태 · 지구 좌표 자리가 없다(nopy.rs `start` 가 그것 없이도 띄운다)
+pub fn own() -> bool {
+    pc_own(|k| std::env::var(k).ok())
+}
+
+fn pc_own(env: impl Fn(&str) -> Option<String>) -> bool {
     let set = |k: &str| env(k).filter(|v| !v.trim().is_empty());
-    set("GN_SELF_OK").as_deref() != Some("1")
-        && set("GN_COLLECT_LIVE").as_deref() == Some("1")
+    set("GN_COLLECT_LIVE").as_deref() == Some("1")
         && set("GN_KEYS_FILE").is_some()
         && set("GN_BIND")
             .and_then(|b| b.parse::<SocketAddr>().ok())
@@ -86,13 +94,14 @@ mod tests {
             ("GN_COLLECT_ALL", "1"),
             ("GN_COLLECT_LIVE", "1"),
         ];
-        assert!(pc_self_api(env(&pc)));
+        assert!(pc_self_api(env(&pc)) && pc_own(env(&pc)));
         // 언레이드 서버 — 바깥에 열고 키 파일이 없다
-        assert!(!pc_self_api(env(&[
+        let nas = [
             ("GN_BIND", "0.0.0.0:8002"),
             ("GN_COLLECT_ALL", "1"),
             ("GN_COLLECT_LIVE", "1"),
-        ])));
+        ];
+        assert!(!pc_self_api(env(&nas)) && !pc_own(env(&nas)));
         // 서버에 키 파일을 붙여도, 시험(가짜 기상청)이어도 걸리지 않는다
         assert!(!pc_self_api(env(&[
             ("GN_BIND", "0.0.0.0:8002"),
@@ -117,6 +126,7 @@ mod tests {
             ]))
         };
         assert!(!pc("1"), "앱이 허락하고 띄운 것 — 그대로 뜬다");
+        assert!(!pc(" 1 "));
         for no in ["", "0", "true"] {
             assert!(pc(no), "{no:?} — 지금처럼 서버 경유");
         }

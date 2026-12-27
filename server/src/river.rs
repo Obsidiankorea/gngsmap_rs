@@ -995,6 +995,8 @@ pub async fn handle(
     let st = r.status();
     let road = match crate::its::SWITCH.get() {
         Some(its) => its.status_async().await,
+        // PC 가 스스로 모을 때(nopy.rs `start`)는 ITS 키가 없다 — 도로 칸만 비운다
+        None if crate::nopy::on() => Some(Val::Obj(vec![("on".into(), Val::Bool(false))])),
         None => road_from_python(&app, peer, req.headers()).await,
     };
     let Some(road) = road else {

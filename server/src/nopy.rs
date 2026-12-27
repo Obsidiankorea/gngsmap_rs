@@ -40,7 +40,17 @@ pub fn on() -> bool {
     *ON.get_or_init(|| std::env::var("GN_NO_PYTHON").as_deref() == Ok("1"))
 }
 
-/// 켜기 — 꺼져 있으면 아무것도 하지 않는다. 켰는데 Rust 가 혼자 답하는 데 필요한 스위치가 꺼져 있으면 **뜨지 않는다**.
+/// 꺼진 스위치를 가른다 — (있어야 뜨는 것, 없어도 뜨되 적어 둘 것). PC 가 스스로 모을 때(`pc`)는 앞 둘(state · 쓰기)만 꼭 있으면 된다:
+/// 나머지는 PC 에 없는 폴더 · 키라 그 층만 비운다. 나스가 멈춘 날 지도가 아예 안 뜨는 것보다 낫다
+fn missing(need: &[(&'static str, bool)], pc: bool) -> (Vec<&'static str>, Vec<&'static str>) {
+    let off = |l: &[(&'static str, bool)]| -> Vec<&'static str> {
+        l.iter().filter(|(_, ok)| !ok).map(|(n, _)| *n).collect()
+    };
+    let (must, rest) = need.split_at(if pc { 2 } else { need.len() });
+    (off(must), off(rest))
+}
+
+/// 켜기 — 꺼져 있으면 아무것도 하지 않는다. 켰는데 Rust 가 혼자 답하는 데 필요한 스위치가 꺼져 있으면 **뜨지 않는다**([`missing`]).
 pub fn start(app: &AppState, writes: bool) -> anyhow::Result<()> {
     if !on() {
         return Ok(());
@@ -61,11 +71,17 @@ pub fn start(app: &AppState, writes: bool) -> anyhow::Result<()> {
         ("GN_SAFETY=1", crate::safety::SWITCH.get().is_some()),
         ("GN_GEOCODE=1", crate::geocode::SWITCH.get().is_some()),
     ];
-    let missing: Vec<&str> = need.iter().filter(|(_, ok)| !ok).map(|(n, _)| *n).collect();
-    if !missing.is_empty() {
+    let (stop, blank) = missing(&need, crate::via::own());
+    if !stop.is_empty() {
         anyhow::bail!(
             "GN_NO_PYTHON=1 인데 같이 켜야 할 스위치가 꺼져 있다: {}",
-            missing.join(" · ")
+            stop.join(" · ")
+        );
+    }
+    if !blank.is_empty() {
+        tracing::warn!(
+            "이 PC 가 스스로 모으는 대시보드 — 꺼진 스위치의 층은 비어 있다: {}",
+            blank.join(" · ")
         );
     }
     let opt: [(&str, bool); 7] = [
@@ -789,7 +805,22 @@ pub(crate) fn storage(db: &crate::db::Db) -> anyhow::Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ROUTES, fits, quote_all, same};
+    use super::{ROUTES, fits, missing, quote_all, same};
+
+    /// PC 앱(dashlocal.rs)이 주는 스위치만으로 뜬다 — 서버는 앞처럼 하나라도 꺼져 있으면 뜨지 않는다
+    #[test]
+    fn 스스로_모으는_피시는_없는_층만_비운다() {
+        let need = [
+            ("GN_STATE", true),
+            ("GN_WRITE=1", true),
+            ("GN_RIVER=1", true),
+            ("GN_ITS=1", false),
+        ];
+        assert_eq!(missing(&need, false), (vec!["GN_ITS=1"], vec![]));
+        assert_eq!(missing(&need, true), (vec![], vec!["GN_ITS=1"]));
+        let bare = [("GN_STATE", false), ("GN_WRITE=1", true)];
+        assert_eq!(missing(&bare, true), (vec!["GN_STATE"], vec![]));
+    }
 
     #[test]
     fn route_patterns() {
