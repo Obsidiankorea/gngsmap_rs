@@ -100,7 +100,7 @@ rhwpwatch · river · safety · sansatai · its)을 받는다 · `state/runtime.
 
 > [!important] 당분간 서버 경유(2026-12-26, 사용자) — 기상청 API 호출 한도를 넘겼다
 > PC 앱이 '자체 API'로 띄운 대시보드(`GN_COLLECT_LIVE=1` · `GN_KEYS_FILE` · 127.0.0.1)는 수집하지 않고 gisang.day 자료를 보여 준다 — `server/src/via.rs`, 모양은 `GN_ORIGIN` 과 같다(스방은 그대로 이 PC 가 모음).
-> 열쇠(`GN_SERVER_KEY`)가 없으면 까닭을 적고 뜨지 않는다. 언레이드 서버는 걸리지 않는다. 앱이 `GN_SELF_OK=1` 을 붙여 띄우면 막지 않는다(2026-12-27 — 서버가 죽었을 때 내 키로 직접 받기). **풀 때**: `via.rs` 의 `ON` 을 false, `data/static/js/11-misc.js` 의 `VIA_NOTE` 를 빈 글로. 보고서 앱 쪽 스위치는 jaenan_rs `core/src/source.rs` `VIA_SERVER`.
+> 열쇠(`GN_SERVER_KEY`)가 없으면 까닭을 적고 뜨지 않는다. 언레이드 서버는 걸리지 않는다. 앱이 `GN_SELF_OK=1` 을 붙여 띄우면 막지 않는다(2026-12-27 — 서버가 죽었을 때 내 키로 직접 받기). 그렇게 뜬 동안은 1분마다 서버를 살펴 5번 이어서 살아 있으면 기상청을 그만 부른다(`via.rs` `watch`). **풀 때**: `via.rs` 의 `ON` 을 false, `data/static/js/11-misc.js` 의 `VIA_NOTE` 를 빈 글로. 보고서 앱 쪽 스위치는 jaenan_rs `core/src/source.rs` `VIA_SERVER`.
 
 ## 남은 것 · 확인 못 한 것
 

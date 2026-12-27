@@ -265,6 +265,8 @@ async fn serve() -> anyhow::Result<()> {
     aiwatch::start(&state, writes.is_some())?;
     // 운영 수집 고리(GN_COLLECT_ALL=1, 최종 갈아타기 전용) — 꺼져 있으면(기본) 아무것도 하지 않는다(runner.rs)
     runner::start(&state, writes.is_some())?;
+    // PC 가 직접 모으는 중(GN_SELF_OK=1)이면 나스를 살피다 돌아오면 그만 부른다 — 서버에서는 아무것도 하지 않는다(via.rs)
+    via::watch()?;
     // 수집 지킴이(GN_COLLECT_ALERT=1) — 특보 수집이 끊기면 텔레그램 한 통. 꺼져 있으면(기본) 아무것도 하지 않는다(collectwatch.rs)
     collectwatch::start(state.db.as_ref(), writes.is_some())?;
     // 파이썬 판 없이(GN_NO_PYTHON=1, 갈아타기 전용) — 꺼져 있으면(기본) 아무것도 하지 않는다(nopy.rs)

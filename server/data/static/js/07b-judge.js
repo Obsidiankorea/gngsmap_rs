@@ -76,9 +76,10 @@ async function sjLoad(onlyData, keep) {
     if (my !== SJ.seq) return;
     end();
     SJ.bad = `${new Date().toTimeString().slice(0, 5)} 새 판정을 받지 못함(${e.message})`;
+    SJ.off = e.off;                                      // 다시 물어도 같다 — 1분이 아니라 평소 간격(5분)으로만 본다
     if (keep && SJ.d) return sjAgo();
     SJ.full ||= !onlyData;
-    $("sj-c").innerHTML = `<div class="sj-ld">못 모았다 — ${escH(e.message)}<small>1분 뒤 다시 받는다</small></div>`;
+    $("sj-c").innerHTML = `<div class="sj-ld">못 모았다 — ${escH(e.message)}<small>${e.off ? "나스가 돌아오면 다시 보인다" : "1분 뒤 다시 받는다"}</small></div>`;
     return;
   }
   if (!onlyData) SJ.full = false;
@@ -109,7 +110,7 @@ function sjAgo() {                                        // 머리의 'N분 전
 function sjClock() {
   if (!SJ.open || document.hidden) return;
   sjAgo();
-  if (SJ.run || Date.now() - SJ.tried < (SJ.bad ? 60000 : SJ_AUTO_MS) || sjHold()) return;
+  if (SJ.run || Date.now() - SJ.tried < (SJ.bad && !SJ.off ? 60000 : SJ_AUTO_MS) || sjHold()) return;
   return SJ.full ? sjLoad() : sjLoad(true, "auto");         // 처음 모으기를 못 했으면 연락처까지 처음부터
 }
 /* 같은 화면을 새 값으로 다시 그릴 때 — 스크롤 · 상세에 펼쳐 둔 칸 · 글쇠 초점은 그대로. 왼쪽 판(매뉴얼 · 기록)은 늦게 채워져 다 그린 뒤에 되돌린다 */

@@ -551,6 +551,9 @@ pub async fn refuse(peer: SocketAddr, req: Request) -> Response {
     for (m, _) in same_path {
         any = true;
         if *m == method.as_str() {
+            if crate::via::self_run() && wiki_only(&path) {
+                return ported::stamp(no_judge());
+            }
             tracing::info!(%method, %path, "파이썬 판 없이 — Rust 가 답하지 못한 요청(503)");
             return ported::stamp(detail(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -565,6 +568,21 @@ pub async fn refuse(peer: SocketAddr, req: Request) -> Response {
         return ported::stamp(detail(StatusCode::NOT_FOUND, "Not Found"));
     }
     ported::stamp((StatusCode::NOT_FOUND, "Not Found").into_response())
+}
+
+/// 나스 위키의 기준으로만 답하는 것 — 상황판단 · AI · 위키. 나스가 멈춰 스스로 모으는 PC 에는 위키가 없다
+fn wiki_only(path: &str) -> bool {
+    path == "/api/judge" || path.starts_with("/api/ai/") || path.starts_with("/api/wiki/")
+}
+
+/// 그 PC 가 상황판단 · AI 에 하는 답 — `off` 는 다시 물어도 같다는 뜻(화면이 곧바로 되풀이해 묻지 않는다)
+fn no_judge() -> Response {
+    let mut res = ported::json(&json!({
+        "detail": "나스가 멈춰 이 PC 가 모으는 동안에는 판정을 하지 못한다(기준이 나스 위키에 있다)",
+        "off": true,
+    }));
+    *res.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+    res
 }
 
 /// 넘기던 경로 중 Rust 가 새로 정한 답(PORTING.md '파이썬 판 없이'). 이 경로가 아니면 None.
@@ -805,7 +823,7 @@ pub(crate) fn storage(db: &crate::db::Db) -> anyhow::Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ROUTES, fits, missing, quote_all, same};
+    use super::{ROUTES, StatusCode, Value, fits, missing, no_judge, quote_all, same, wiki_only};
 
     /// PC 앱(dashlocal.rs)이 주는 스위치만으로 뜬다 — 서버는 앞처럼 하나라도 꺼져 있으면 뜨지 않는다
     #[test]
@@ -820,6 +838,33 @@ mod tests {
         assert_eq!(missing(&need, true), (vec![], vec!["GN_ITS=1"]));
         let bare = [("GN_STATE", false), ("GN_WRITE=1", true)];
         assert_eq!(missing(&bare, true), (vec!["GN_STATE"], vec![]));
+    }
+
+    /// 스스로 모으는 PC — 위키가 있어야 하는 것만 쉬운 글로, 다시 묻지 않아도 된다는 표지와 함께
+    #[tokio::test]
+    async fn 스스로_모으는_피시의_상황판단_답() {
+        for p in [
+            "/api/judge",
+            "/api/ai/report",
+            "/api/ai/watch",
+            "/api/wiki/page",
+        ] {
+            assert!(wiki_only(p), "{p}");
+        }
+        for p in ["/api/river", "/api/judgement", "/api/reports"] {
+            assert!(!wiki_only(p), "{p}");
+        }
+        let res = no_judge();
+        assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let b = axum::body::to_bytes(res.into_body(), 4096).await.unwrap();
+        let v: Value = serde_json::from_slice(&b).unwrap();
+        assert_eq!(v["off"], true);
+        assert!(
+            v["detail"]
+                .as_str()
+                .unwrap()
+                .starts_with("나스가 멈춰 이 PC 가")
+        );
     }
 
     #[test]

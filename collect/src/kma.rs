@@ -13,7 +13,7 @@
 use std::{
     collections::{BTreeMap, HashMap},
     sync::{
-        Arc, Mutex, MutexGuard,
+        Arc, Mutex, MutexGuard, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -171,7 +171,11 @@ const DOWN_REST: Duration = Duration::from_secs(50);
 /// 특보는 제 자리가 따로 있어 다른 자료에 밀리지 않고 1분마다 한 번은 묻는다.
 /// 2026-12-26 저녁 기상청이 연결을 받지 않는 동안 요청마다 27초씩 두 번 매달려, 특보가 1분마다 돌지 못하고 보고서 하나에 14분이 걸렸다.
 #[derive(Debug, Default)]
-pub struct Reach(Mutex<Down>);
+pub struct Reach {
+    down: Mutex<Down>,
+    /// 더 묻지 않기로 했다 — 그 까닭([`Reach::close`])
+    closed: OnceLock<String>,
+}
 
 #[derive(Debug, Default)]
 struct Down {
@@ -185,7 +189,17 @@ struct Down {
 
 impl Reach {
     fn down(&self) -> MutexGuard<'_, Down> {
-        self.0.lock().unwrap_or_else(|p| p.into_inner())
+        self.down.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// 이 주소에는 더 묻지 않는다 — 되돌릴 수 없다(답이 와도 풀리지 않는다, 다시 묻는 것은 프로그램을 새로 띄울 때만)
+    pub fn close(&self, why: &str) {
+        let _ = self.closed.set(why.to_owned());
+    }
+
+    /// 더 묻지 않기로 했으면 그 까닭
+    pub fn closed(&self) -> Option<&str> {
+        self.closed.get().map(String::as_str)
     }
 
     /// 물어도 되나 — 안 되면 그 까닭. 살필 차례면 그 자리를 잡는다(같이 온 나머지는 바로 실패)
@@ -194,6 +208,9 @@ impl Reach {
     }
 
     fn ask_at(&self, path: &str, now: Instant) -> Result<(), String> {
+        if let Some(why) = self.closed() {
+            return Err(why.to_owned());
+        }
         let mut d = self.down();
         if d.times < DOWN_AFTER {
             return Ok(());
@@ -453,6 +470,11 @@ impl Kma {
             fetch_fail: AtomicU64::new(0),
             fetch_refused: AtomicU64::new(0),
         })
+    }
+
+    /// 더 묻지 않기로 했으면 그 까닭([`Reach::close`])
+    pub fn closed(&self) -> Option<&str> {
+        self.reach.closed()
     }
 
     /// 지난번 부른 뒤 끝난 fetch 수를 꺼내고 0 으로
@@ -1122,6 +1144,14 @@ mod tests {
             r.reached();
         }
         assert!(r.ask_at(rain, t0).is_ok());
+        // 그만 묻기로 하면 특보도, 나가 있던 것의 답이 늦게 와도 풀리지 않는다 — 까닭은 처음 것
+        assert_eq!(r.closed(), None);
+        r.close("나스가 돌아왔다");
+        r.close("또");
+        r.reached();
+        for path in [rain, ALERT_NOW] {
+            assert_eq!(r.ask_at(path, s(9999)), Err("나스가 돌아왔다".into()));
+        }
     }
 
     #[tokio::test]

@@ -525,8 +525,13 @@ impl Core {
         out
     }
 
-    /// 지금 고리가 돌아도 되나 — 파이썬 판 스케줄러가 돌면 쉰다, 받는 곳이 server · mix 면(파이썬 판 sched.pause · _mix) 쉰다
+    /// 지금 고리가 돌아도 되나 — 파이썬 판 스케줄러가 돌면 쉰다, 받는 곳이 server · mix 면(파이썬 판 sched.pause · _mix) 쉰다.
+    /// 기상청에 더 묻지 않기로 했으면(PC 자체 수집 중 나스가 돌아옴 — via.rs `watch` 가 이미 로그에 적었다) 아주 쉰다
     fn may_run(&self, maint: bool) -> bool {
+        if let Some(why) = self.kma.closed() {
+            *self.paused.borrow_mut() = Some(why.to_owned());
+            return false;
+        }
         let why = python_scheduler(&self.db.state, now_secs()).or_else(|| {
             match self
                 .db

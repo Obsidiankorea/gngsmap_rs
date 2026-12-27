@@ -472,20 +472,25 @@ $("ly-fc-pop").addEventListener("change", async ev => {      // 사람이 시군
   }
 });
 /* 위험 목록을 두 번 이어 못 받으면 아이콘 자리에 회색 '?'와 작은 글 — '위험 없음'(아이콘 없음)과 갈리게. 앞서 받은 목록은 그대로 둔다 */
-const WATCH_BAD = { n: 0, at: 0, t: 0 };                  // 이어서 실패한 횟수 · 마지막으로 받은 때 · 다시 묻는 시계
+const WATCH_BAD = { n: 0, at: 0, t: 0, off: "" };         // 이어서 실패한 횟수 · 마지막으로 받은 때 · 다시 묻는 시계 · 곧 다시 물어도 같은 까닭(PC 가 모으는 동안)
 function watchFail() {
   const el = $("ly-risk-x"), on = WATCH_BAD.n >= 2;
   if (el.hidden === on) { el.hidden = !on; fitAlCol(); }  // 아이콘이 늘거나 줄면 밑의 특보 줄도 자리를 다시
   if (!on) return;
   const at = WATCH_BAD.at ? hm(tmStr(WATCH_BAD.at)) : "";
   el.querySelector(".tx").textContent = at ? `위험 목록 못 받음 — ${at} 것` : "위험 목록 못 받음";
-  el.title = `대피 · 통제 기준에 가까운 곳이 있는지 모른다 — 위험이 없다는 뜻이 아니다. ${at ? `지금 보이는 것은 ${at}에 받은 목록` : "켠 뒤 한 번도 못 받았다"}. 2분 30초마다 다시 묻는다`;
+  el.title = WATCH_BAD.off ? `${WATCH_BAD.off} — 위험이 없다는 뜻이 아니다` : `대피 · 통제 기준에 가까운 곳이 있는지 모른다 — 위험이 없다는 뜻이 아니다. ${at ? `지금 보이는 것은 ${at}에 받은 목록` : "켠 뒤 한 번도 못 받았다"}. 2분 30초마다 다시 묻는다`;
 }
 async function loadWatch() {
   clearTimeout(WATCH_BAD.t);
   try { WATCH = await getJson("/api/ai/watch"); }
-  catch { if (++WATCH_BAD.n === 1) WATCH_BAD.t = setTimeout(loadWatch, 30000); watchFail(); return; }
-  WATCH_BAD.n = 0; WATCH_BAD.at = Date.now(); watchFail();
+  catch (e) {
+    WATCH_BAD.off = e.off ? e.message : "";
+    WATCH_BAD.n += e.off ? 2 : 1;                         // 까닭이 분명하면 30초 뒤에 다시 묻지 않고 바로 적는다
+    if (WATCH_BAD.n === 1) WATCH_BAD.t = setTimeout(loadWatch, 30000);
+    return watchFail();
+  }
+  WATCH_BAD.n = 0; WATCH_BAD.off = ""; WATCH_BAD.at = Date.now(); watchFail();
   let fresh = null;
   for (const g of ["e", "c"]) {
     const has = new Set(wAll(g).map(i => i.sigun));

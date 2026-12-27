@@ -420,6 +420,12 @@ fn manual_refresh_runs_collector_on_the_state() {
     let e = rt.block_on(r.refresh("prefetch")).expect_err("쉼");
     assert!(e.contains("collecting=true"), "{e}");
     assert_eq!(hits.load(Ordering::SeqCst), 2);
+    // 기상청에 더 묻지 않기로 하면(via.rs — PC 자체 수집 중 나스가 돌아옴) 수동 조회도 나가지 않는다
+    std::fs::remove_file(d.join("runtime.json")).unwrap();
+    gn_collect::kma::reach(&base).close("나스가 돌아왔다");
+    let e = rt.block_on(r.refresh("alerts")).expect_err("그만");
+    assert!(e.contains("나스가 돌아왔다"), "{e}");
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
     // 상태 파일 — 키가 없다
     let status = std::fs::read_to_string(d.join(STATUS)).expect("상태 파일");
     assert!(!status.contains("FAKE-KEY"));

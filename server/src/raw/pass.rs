@@ -171,6 +171,9 @@ impl Pass {
     async fn warm(self: Arc<Self>) {
         loop {
             tokio::time::sleep(Duration::from_secs(60)).await;
+            if self.reach.closed().is_some() {
+                return; // 더 묻지 않기로 했다(via.rs `watch`)
+            }
             let due = self.keep.due();
             if due.is_empty() {
                 continue;
@@ -746,6 +749,29 @@ mod tests {
             )
             .await;
         assert_eq!(n.load(Ordering::SeqCst), 3);
+    }
+
+    /// 나스가 돌아와 더 묻지 않기로 하면(via.rs) 대신 받기도 나가지 않는다 — 까닭을 그대로 답한다
+    #[tokio::test]
+    async fn 그만_묻기로_하면_나가지_않는다() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.set_nonblocking(true).unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        let p = Pass::new(
+            env(&[
+                ("GN_KMA_PASS", "1"),
+                ("GN_KMA_PASS_URL", &base),
+                ("GN_KMA_PASS_KEY", "k"),
+            ]),
+            true,
+        )
+        .unwrap()
+        .unwrap();
+        gn_collect::kma::reach(&base).close("나스가 돌아왔다");
+        let path = "/api/typ01/url/awsh.php";
+        let e = p.fetch(path, &format!("{base}{path}")).await.unwrap_err();
+        assert_eq!(why(path, &e), "나스가 돌아왔다");
+        assert!(l.accept().is_err(), "연결조차 하지 않는다");
     }
 
     /// 기상청이 거부하면 보낸 글이 보고서 앱에 가는 글 · 로그에 남는다 — 키는 어디에도 없다

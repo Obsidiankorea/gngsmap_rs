@@ -254,9 +254,9 @@ const tOf = key => new Date(+key.slice(0, 4), +key.slice(4, 6) - 1, +key.slice(6
 async function getJson(u) {
   const r = await fetch(u, { cache: "no-cache" }).catch(() => { throw new Error("서버에 닿지 않는다"); });
   if (!r.ok) {
-    const d = (await r.json().catch(() => ({}))).detail;
+    const j = await r.json().catch(() => ({})), d = j.detail;
     if (r.status === 401 && !isPin401(d)) loginLost(true);
-    throw new Error(d || r.status);
+    throw Object.assign(new Error(d || r.status), { off: !!j.off });   // off — 곧 다시 물어도 같다(나스가 멈춰 PC 가 모으는 동안의 상황판단 · AI, nopy.rs)
   }
   if (LOGIN_LOST && !/^\/api\/(status|auth\/)/.test(u)) loginLost(false);   // 로그인해야 답하는 것이 통했다(다른 탭에서 다시 로그인) — 띠를 지운다
   return r.json();
