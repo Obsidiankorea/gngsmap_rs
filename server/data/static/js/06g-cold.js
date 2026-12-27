@@ -75,8 +75,8 @@ function renderCold() {
     rowEvents(body);
   }
   const al = cdAlerts();
-  $("cd-ab").innerHTML = (al.length ? al.map(g => `<div class="ht-al ${g.lv}"><b>${escH(g.name)}</b><span>${g.where.map(escH).join(" · ")}</span></div>`).join("")
-      : `<div class="ht-none s"><b>발효 중인 한파 · 강풍 · 건조 · 대설특보 없음</b></div>`)
+  $("cd-ab").innerHTML = (al.length ? al.map(g => `<div class="ht-al ${g.lv}"><b>${escH(g.name)}</b><span>${g.where.map(escH).join(" · ")}</span></div>`).join("") + htAlTail()
+      : htAlNone("한파 · 강풍 · 건조 · 대설특보"))
     + `<div class="ht-crit">한파주의보 아침 최저 −12℃ 이하 또는 전날보다 10℃ 넘게 내려 3℃ 이하 · 강풍주의보 풍속 14m/s 또는 순간 20m/s · 건조주의보 실효습도 35% 이하 2일 지속 예상</div>`;
   $("ht-lg").innerHTML = `<b>${L.t} ${L.u}</b>` + [...L.st].reverse().map(s => `<div><i style="background:${cdCol(L, s)}"></i>${s}${L.mark?.[s] ? `<em>${L.mark[s]}</em>` : ""}</div>`).join("")
     + `<div><i style="background:${L.c[0]}"></i>${L.st[0]} 미만</div>`;

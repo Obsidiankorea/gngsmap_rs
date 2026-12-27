@@ -246,6 +246,13 @@ const fcMaps = fc => [Object.fromEntries((fc.sigun || []).map(s => [s.sigun, s])
                       Object.fromEntries((fc.emd_sigun || []).map(e => [`${e.sigun}|${e.emd}`, e]))];
 const sitePos = stn => { const s = SITEBY.get(stn); return s ? { x: s.x, y: s.y } : null; };
 
+/* 빠진 시각 수(miss) · 최근 1시간 값이 없나(h1no) — 줄마다의 빈 칸으로 센다(서버의 missing 은 한 곳만 와도 0 이다).
+   정시 자료는 몇 분 늦게 오므로 정시 뒤 30분까지 마지막 칸이 빈 것은 '아직'이고, 매분 칸이 이어 주면 그 정시도 빠진 것이 아니다 */
+function obsGap(d, H, m60) {
+  const num = v => typeof v === "number", on = num(d.at(-1)), soon = NOWD().getMinutes() < 30 && num(d[H - 2]);
+  const last = !num(d[H - 1]) && !(d.length > H && on) && !soon ? 1 : 0;
+  return { miss: d.slice(0, H - 1).filter(v => !num(v)).length + last, h1no: !num(m60) && !on && !(soon && num(d.at(-2))) };
+}
 /* AWS 기준 — 스방 265(내부망) → 비면 기상청 56. 시군 줄은 다우지점, 시군을 고르면 그 시군 지점 전부.
    지점 줄의 예상(빗금)은 그 지점이 든 읍면동 예측 — 위치를 아는 지점(기상청 지점)만 붙인다. */
 async function accAws(H, fc) {
@@ -262,7 +269,13 @@ async function accAws(H, fc) {
   const dt = labelTimes(rain.labels, lastHM), ft = nextHours(fc.labels || [], dt.at(-1));
   const [FC, FE] = fcMaps(fc);
   const live = r => r.bad < r.d.length;              // 자료를 아예 안 주는 지점이 0으로 1등이 되지 않게
-  const base = { H, ft, basis: "aws", fell, bt: `${lastHM} 실측`,
+  const gap = r => (test ? {} : obsGap(r.d, rain.hours || H, r.m60));
+  // 마지막 칸이 한 곳도 안 왔으면(정시 뒤 30분까지의 '아직'은 빼고) 실제로 값이 있는 마지막 시각을 적는다
+  const got = i => rain.rows.some(r => typeof r.d[i] === "number");
+  let li = dt.length - 1;
+  if (!test && !got(li) && !(NOWD().getMinutes() < 30 && got(li - 1))) while (li >= 0 && !got(li)) li--;
+  const day0 = li >= 0 && new Date(dt[li]).toDateString() !== NOWD().toDateString() ? `${md(tmStr(dt[li]))} ` : "";
+  const base = { H, ft, basis: "aws", fell, bt: li < 0 ? "실측 없음" : li < dt.length - 1 ? `${day0}${hm(tmStr(dt[li]))} 실측` : `${lastHM} 실측`,
                  src: test ? "테스트" : fell ? "경남 AWS 안 됨 → 기상청 AWS 56곳" : rain.src === "bangjae" && !gnHide() ? `경남+기상청 AWS ${rain.count}곳` : "기상청 AWS 56곳",
                  // 경남AWS / 기상청AWS 토글 — 이 화면만(GN_KMA). 내부망 밖(SET.gn_off)이거나 경남 AWS 가 안 오면(fell) 기상청으로 고정
                  gnSel: test ? null : (fell || gnHide() ? "kma" : "gn"), gnLock: !test && (fell || !!SET.gn_off) };
@@ -276,13 +289,13 @@ async function accAws(H, fc) {
     const fcd = e ? e.d.slice(0, 6) : [];
     const tag = !sel ? r.sigun : site ? (site.emd || "기상청") : own ? (r.pos?.emd || "경남") : "";
     return { sig: r.sigun, tag: sel && multi() ? `${r.sigun} ${tag}` : tag, stn: r.name, d: r.d, dt, fcd,
-             ft: fcd.length ? ft : [], sum: r.sum, fc: fcSum(fcd), bad: r.bad, dead: !live(r), kma: !!site, h1: r.m60, org: orgOf(r),
+             ft: fcd.length ? ft : [], sum: r.sum, fc: fcSum(fcd), bad: r.bad, dead: !live(r), ...gap(r), kma: !!site, h1: r.m60, org: orgOf(r),
              pos: sitePos(r.stn) || (r.pos ? { x: r.pos.x, y: r.pos.y, est: r.pos.est } : null), det: sel };
   };
   if (!selOn() && accPer() !== 1) {
     // 시군당 2·3곳 · 시군 무관 — 지점마다 한 줄(예상은 그 지점 읍면동 것). 자료를 안 주는 지점은 맨 뒤
     const rows = perSigun(rain.rows.map(r => stRow(r, false)), r => (r.dead ? -1 : r.sum));
-    return { ...base, rows, per: accPer(), sub: `다우지점 ${perLabel()} · ${accSpan().label} + 예상 6시간` };
+    return { ...base, rows, per: accPer(), note: gapNote(rows), sub: `다우지점 ${perLabel()} · ${accSpan().label} + 예상 6시간` };
   }
   if (!selOn()) {
     const by = {};
@@ -290,10 +303,10 @@ async function accAws(H, fc) {
     const rows = ORDER_GN().filter(s => by[s]).map(s => {
       const st = by[s].slice().sort((a, b) => (live(b) - live(a)) || (b.sum - a.sum))[0];
       const fcd = (FC[s]?.d || []).slice(0, 6);
-      return { sig: s, stn: st.name, d: st.d, dt, fcd, ft, sum: st.sum, fc: fcSum(fcd), bad: st.bad, h1: st.m60, org: orgOf(st),
+      return { sig: s, stn: st.name, d: st.d, dt, fcd, ft, sum: st.sum, fc: fcSum(fcd), bad: st.bad, dead: !live(st), ...gap(st), h1: st.m60, org: orgOf(st),
                pos: sitePos(st.stn) || (st.pos ? { x: st.pos.x, y: st.pos.y, est: st.pos.est } : null) };
     });
-    return { ...base, rows, sub: `다우지점 · ${accSpan().label} + 예상 6시간` };
+    return { ...base, rows, note: gapNote(rows), sub: `다우지점 · ${accSpan().label} + 예상 6시간` };
   }
   // 그 시군(들) 지점 전부 — 내부망이면 스방 지점이 다 나온다(기상청 지점 포함). 기상청 지점은 읍면동·위치·예상이
   // 붙는다. 스방 자체 지점은 위치를 몰라 **이름이 가리키는 읍면동 가운데에 임시로** 둔다(서버 sites.position, est)
@@ -303,7 +316,13 @@ async function accAws(H, fc) {
   return { ...base, rows, sel: selName(),
     sub: `${selName()} AWS ${rows.length}곳${own ? ` (기상청 ${nk} · 경남 ${rows.length - nk})` : ""} · ${accSpan().label}`,
     note: [est ? `경남 AWS ${est}곳(${rows.filter(r => r.pos?.est).slice(0, 8).map(r => r.stn).join(" · ")}${est > 8 ? " …" : ""})은 목록에 없어 이름이 가리키는 읍면동 가운데에 임시로 둔다 — <a href="/api/aws/match" target="_blank">짝짓기 점검</a>` : "",
-           nopos ? `${nopos}곳은 이름으로 읍면동을 못 찾아 지도에 짚지 않는다` : ""].filter(Boolean).join(" · ") };
+           nopos ? `${nopos}곳은 이름으로 읍면동을 못 찾아 지도에 짚지 않는다` : "", gapNote(rows)].filter(Boolean).join(" · ") };
+}
+/* 빠진 시각이 있는 줄이 있으면 격자 카드와 같은 한 줄 — 아예 안 주는 지점(결측)은 세지 않는다 */
+function gapNote(rows) {
+  const n = rows.filter(r => !r.dead && r.miss > 0).map(r => r.miss);
+  if (rows.length && rows.every(r => r.dead)) return "정시 강수를 하나도 받지 못했다 — 비가 없다는 뜻이 아니다";
+  return n.length ? `정시 강수 ${Math.min(...n) < Math.max(...n) || n.length < rows.length ? "최대 " : ""}${Math.max(...n)}시간 빠짐 — 합은 하한이다` : "";
 }
 
 /* 격자 기준 — 매시 정각 60분 격자를 칸마다 더한 누적. 시군 줄은 시군 누적 최대 칸(+읍면동),
@@ -630,6 +649,7 @@ function renderAcc() {
   body.style.setProperty("--sw", `-${Math.round(performance.now() % 3600)}ms`);
   const h1Chip = (r, v) => {
     if (r.dead) return `<span class="h1v z" title="결측">—</span>`;
+    if (r.h1no) return `<span class="h1v z" title="최근 1시간 자료를 받지 못했다">—</span>`;
     const c = v >= 0.1 ? rampColor(v, SIU, true) : null;
     if (!c) return `<span class="h1v z" title="최근 1시간 0㎜"><small>1h</small>0</span>`;
     const lv = v >= 20 ? 3 : v >= 10 ? 2 : v >= 5 ? 1 : 0;
@@ -646,15 +666,21 @@ function renderAcc() {
   body.innerHTML = ruler + rows.slice(0, n).map((r, i) => {
     const tot = r.sum + r.fc, o = r.sum / bmax * 100, f = r.fc / bmax * 100;
     // 실측 중 최근 1시간 — 실측 막대 안의 끝 몫(합을 넘지 않게)
-    const h1raw = Math.max(0, typeof r.h1 === "number" ? r.h1 : lastNum(r.d));
+    const h1raw = r.h1no ? 0 : Math.max(0, typeof r.h1 === "number" ? r.h1 : lastNum(r.d));
     const h1 = !h1On ? 0 : Math.min(r.sum, h1raw), hw = h1 / bmax * 100;
     const inside = o + f > 62;
+    // N시간 빠짐 — 값 뒤에 자리가 있으면 거기, 없으면 막대 앞머리. 둘 다 좁으면 글 대신 툴팁과 맨 아래 한 줄로만
+    let ms = !r.dead && r.miss > 0 ? `<small class="ms">${r.miss}시간 빠짐</small>` : "", msL = "";
+    if (ms) {
+      const bw = body.clientWidth - (h1On ? 372 : 300) * k, end = (o + f) / 100 * bw, vw = (r.sum.toFixed(1).length + (r.fc ? fcTxt(r.fc).length + 2 : 0)) * 8 * k, mw = 58 * k;
+      if (inside || end + vw + mw > bw) { msL = end - (inside ? vw : 0) > mw ? ms : ""; ms = ""; }
+    }
     const lastObs = r.d.reduce((a, v, j) => (typeof v === "number" ? [r.dt[j], v] : a), null);
     const po = sline(r.dt, r.d), pf = sline(r.ft, r.fcd, lastObs);
     // 눈(사용자 12-19 시안 C3): 이름 뒤 작은 구름 · 막대 앞쪽 [쌓인 cm 칩][내리는 눈송이]. 막대가 짧아도 같은 칩 — 값은 칩 · 눈송이 뒤로 민다(cm → ㎜ 차례, 사용자 12-19 '칩으로 통일'). 순위 동그라미는 뺐다
     const sw = rowSnow(r, A), sf = sw.k, cmIn = sw.cm > 0;
     const lead = (cmIn ? 40 : 0) + (sf ? 36 : 0);
-    const ge = r.part ? ` title="일부 시각이 빠진 합 — 실제는 이보다 클 수 있다"` : "";
+    const ge = r.part || r.miss ? ` title="일부 시각이 빠진 합 — 실제는 이보다 클 수 있다"` : "";
     const at = r.pos ? ` data-x="${r.pos.x}" data-y="${r.pos.y}"` : "";
     const g0 = A.per > 1 && !A.sel && i > 0 && rows[i - 1].sig !== r.sig;
     const vpos = inside ? `right:calc(${(100 - o - f).toFixed(1)}% + 6px)`
@@ -666,7 +692,7 @@ function renderAcc() {
       <div class="abar" title="${stt}막대를 누르면 색 — ${tone ? "한 색으로" : "지도 범례 색조로(값마다 그 범주 색)"}"${tone && tcol(r.sum) ? ` style="--tc:${tcol(r.sum)}"` : ""}><div class="o${fore ? (o > 0 ? " fb" : "") : hw >= o - 0.05 && !r.fc ? " all" : ""}" style="width:${o.toFixed(1)}%"></div>
         ${h1 >= 0.1 ? `<div class="h${r.fc ? "" : " end"}${hw >= o - 0.05 ? " all" : ""}" style="left:${(o - hw).toFixed(1)}%;width:${hw.toFixed(1)}%" title="그중 최근 1시간 ${h1.toFixed(1)}㎜"></div>` : ""}
         ${r.fc ? `<div class="f" style="left:${o.toFixed(1)}%;width:${f.toFixed(1)}%"></div>` : ""}${sk}
-        <span class="v${r.dead ? " dead" : ""}" style="${vpos}"${ge}>${r.dead ? "결측" : fore ? `~${+r.sum.toFixed(r.sum >= 10 ? 0 : 1)}` : r.sum.toFixed(1)}${r.fc ? `<i>+${fcTxt(r.fc)}</i>` : ""}</span></div>
+        <span class="v${r.dead ? " dead" : ""}" style="${vpos}"${ge}>${r.dead ? "결측" : fore ? `~${+r.sum.toFixed(r.sum >= 10 ? 0 : 1)}` : r.sum.toFixed(1)}${r.fc ? `<i>+${fcTxt(r.fc)}</i>` : ""}${ms}</span>${msL}</div>
       <svg viewBox="0 0 ${SW.toFixed(0)} ${SH.toFixed(0)}" preserveAspectRatio="none">${spBack}
         <path class="sp-a" d="${po.a}"/><path class="sp-l" d="${po.d}"/>
         <path class="sp-fa" d="${pf.a}"/><path class="sp-fl" d="${pf.d}"/>

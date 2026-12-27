@@ -378,6 +378,7 @@ function watchPaintList(g) {
   const row = i => `<div class="it"><span class="tg s${WS[i.stage]}${i.st === "met" ? "" : " near"}" title="${i.stage}">${STG_EMO[i.stage] || i.stage} ${i.st === "met" ? "충족" : "근접"}</span><b>${escH(i.emd)} — ${escH(i.fam)}</b><em>${escH(i.rule)}</em>${i.gap ? `<span class="gp">${escH(i.gap)}</span>` : ""}</div>`;
   pop.innerHTML = `<div class="rh"><b>${WG[g].ic} ${WG[g].title} ${names.length}개 시군</b><span>${WATCH.at} 기준 · ${items.length}건</span><i data-x title="닫기">✕</i></div>`
     + `<label class="rm"><input type="checkbox" data-map ${WATCH_MAP ? "checked" : ""}> 지도에 표시 <small>시군 이름에 ${WG.e.ic} · ${WG.c.ic} 와 색</small></label>`
+    + (WATCH.warn?.length ? `<div class="rwn">${WATCH.warn.map(escH).join(" · ")} — 목록에 없는 곳이 있을 수 있다</div>` : "")
     + (WATCH.do ? `<div class="rm rdo">도 ${stgChip(WATCH.do)}</div>` : "")
     + names.map(n => `<div class="rg"><div class="s" data-s="${escH(n)}" title="이 시군을 고른다">${escH(n)}${stgChip(wStg(n))}<small>충족 ${by[n].filter(i => i.st === "met").length} · 근접 ${by[n].filter(i => i.st !== "met").length}</small></div>`
       + (wStg(n)?.do ? `<div class="act">${escH(wStg(n).do)}</div>` : "")
@@ -421,7 +422,7 @@ async function fcLoad() {
   }
   let st = "";                                              // 비상단계 — 도(특보 난 시군 수) · 시군 매뉴얼이 위키에 있는 시군(그 시에 발효된 특보 종류)
   if (ss.status === "fulfilled") {
-    const dOrd = ss.value.do_order, d = ss.value.do || { stage: dOrd[0], auto: dOrd[0], why: "호우특보 없음", set: false, order: dOrd };
+    const dOrd = ss.value.do_order, d = ss.value.do || { stage: dOrd[0], auto: dOrd[0], why: ss.value.alert_late ? `특보 ${sjAlTxt(ss.value, "호우특보 없음")}` : "호우특보 없음", set: false, order: dOrd };
     const own = Object.entries(ss.value.sigun || {}).filter(([n, v]) => v && selHas(n));
     const sel = (n, v) => `<select data-stg="${escH(n)}" aria-label="${escH(n)} 비상단계 바꾸기" title="실제 발령은 상황판단회의가 정한다 — 바꾸면 24시간 뒤 저절로 특보 기준으로 돌아간다"><option value="">특보 기준대로 — ${escH(v.auto)}</option>`
       + v.order.map(o => `<option value="${escH(o)}"${v.set && v.stage === o ? " selected" : ""}>${escH(o)}</option>`).join("") + `</select>`;

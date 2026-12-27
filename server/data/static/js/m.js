@@ -618,6 +618,12 @@ function bindMap() {
 
 /* ── 칸: 시군 기간 누적 차트 ── */
 const live = r => r.bad < r.d.length;
+/* 그 지점에 빠진 시각 수 — 빈 칸으로 센다. 정시 자료는 몇 분 늦게 오므로 정시 뒤 30분까지 빈 마지막 칸은 '아직'이고, 매분 칸이 이어 주면 그 정시도 빠진 것이 아니다(PC 03-cards.js obsGap 과 같다) */
+function missOf(r) {
+  const H = D.rain?.hours || r.d.length, on = r.d.length > H && r.d.at(-1) != null;
+  return r.d.slice(0, H - 1).filter(v => v == null).length + (r.d[H - 1] == null && !on && (P.past || new Date().getMinutes() >= 30 || r.d[H - 2] == null) ? 1 : 0);
+}
+const missTag = x => x.dead ? `<small class="ms">결측</small>` : x.miss ? `<small class="ms">${x.miss}시간 빠짐</small>` : "";   // 막대 오른쪽 끝에 작게
 function sigRows() {
   const r = D.rain; if (!r) return [];
   const by = {};
@@ -628,7 +634,7 @@ function sigRows() {
     const st = by[s].slice().sort((a, b) => (live(b) - live(a)) || (b.sum - a.sum))[0];
     const lastv = st.d.length ? +st.d[st.d.length - 1] || 0 : 0;
     const h1 = Math.min(st.sum || 0, !P.past && st.m60 != null ? +st.m60 : lastv);
-    return { n: s, i, st, sum: +st.sum || 0, h1, fc: P.past ? 0 : fcSum(FC[s]?.d), fcd: (FC[s]?.d || []).slice(0, 6) };
+    return { n: s, i, st, sum: +st.sum || 0, h1, dead: !live(st), miss: live(st) ? missOf(st) : 0, fc: P.past ? 0 : fcSum(FC[s]?.d), fcd: (FC[s]?.d || []).slice(0, 6) };
   });
   if (S.sort === "많은 순") rows = rows.sort((a, b) => b.sum - a.sum || a.i - b.i);
   return rows;
@@ -709,7 +715,7 @@ function chartHtml() {
     const a = S.h1 ? x.sum - x.h1 : x.sum;
     return `<div class="hb${D.open === x.n ? " op" : ""}" data-sg="${esc(x.n)}"><span>${esc(x.n)}</span><div class="bar">
       <i style="width:${a / mx * 100}%;background:var(--acc)"></i>${S.h1 && x.h1 > 0 ? `<i class="hatch" style="width:${x.h1 / mx * 100}%;background-color:#5EC3EE"></i>` : ""}${fcOn && x.fc > 0 ? `<i class="fb" style="width:${x.fc / mx * 100}%;--sw:${(ri % 6) * 420}ms"></i>` : ""}</div>
-      <span class="v">${f1(x.sum)}${fcOn && x.fc >= 0.1 ? ` <small>+${f1(x.fc)}</small>` : ""}</span></div>${D.open === x.n ? detailHtml(x) : ""}`;
+      <span class="v">${x.dead ? "—" : f1(x.sum)}${fcOn && x.fc >= 0.1 ? ` <small>+${f1(x.fc)}</small>` : ""}</span></div>${D.open === x.n ? detailHtml(x) : ""}`;
   }).join("")}
   <div class="lgd"><span><i style="background:var(--acc)"></i>실측</span>${S.h1 ? `<span><i class="hatch" style="background-color:#5EC3EE"></i>최근 1시간</span>` : ""}${fcOn ? `<span><i class="fb"></i>예측 6시간</span>` : ""}<span>㎜ · 시군을 누르면 양상 · 다우지점</span></div>
   ${r.missing ? `<p class="hint">빈 시각 ${r.missing}개</p>` : ""}</div>`;
@@ -924,7 +930,7 @@ function deckRows() {
     return { rows: ef.map(e => ({ n: e.name, v: ev.get(e.id) ?? null })), fb: t !== "now", emd: true };
   }
   if (l === "al") { const AL = alertSig(); return { rows: ORDER().map(s => ({ n: s, al: AL.get(s) || [] })), al: true }; }
-  if (t === "now" && l === "acc") return { rows: sigRows().map(x => ({ n: x.n, v: x.sum, fc: S.fc && !P.past ? x.fc : 0 })), wait: !D.rain };
+  if (t === "now" && l === "acc") return { rows: sigRows().map(x => ({ n: x.n, v: x.dead ? null : x.sum, fc: S.fc && !P.past ? x.fc : 0, ms: missTag(x) })), wait: !D.rain };
   if (t !== "now") {
     const j = D.day[t], best = {};
     for (const r of (j && !j.err && j.rows) || []) if (!best[r.sig] || (r.sum ?? 0) > (best[r.sig].sum ?? 0)) best[r.sig] = r;
@@ -969,12 +975,12 @@ function renderDeck(dir) {
   const nm = x => `<span class="nm"><b>${esc(x.n)}${x.sub ? ` <small>${esc(x.sub)}</small>` : ""}</b>${canOp ? `<button class="op${D.open === x.n ? " on" : ""}" data-op="${esc(x.n)}" aria-label="${esc(x.n)} 다우지점 펼치기">▾</button>` : ""}</span>`;
   const row = (x, i) => {
     if (r.al) return `<div class="rr" data-rs="${esc(x.n)}"><span>${esc(x.n)}</span><span class="alc">${x.al.map(it => `<em style="--c:${LVC[it.lv]}">${esc(it.t + LVN[it.lv])}</em>`).join("") || '<small class="hint">—</small>'}</span></div>`;
-    if (x.v == null) return `<div class="rr" data-rs="${esc(x.n)}">${nm(x)}<div class="bar"></div><span class="v hint">—</span></div>`;
+    if (x.v == null) return `<div class="rr" data-rs="${esc(x.n)}">${nm(x)}<div class="bar">${x.ms || ""}</div><span class="v hint">—</span></div>`;
     const w = x.v / mx * 100, c = st ? colOf(x.v, st) || "#2a3b4f" : "var(--acc)";
     const fbc = v => st && S.pal === "multi" ? `;--fb:${colOf(v, st) || "#2a3b4f"}` : "";   // 예측 · 하루 합 점선도 그 값의 칸 색
     const bar = r.fb ? `<i class="fb" style="width:${Math.max(1.5, w)}%;--sw:${(i % 6) * 420}ms${fbc(x.v)}"></i>`
       : `<i style="width:${w}%;background:${c}"></i>${x.fc > 0 ? `<i class="fb" style="width:${x.fc / mx * 100}%;--sw:${(i % 6) * 420}ms${fbc(x.v + x.fc)}"></i>` : ""}`;
-    return `<div class="rr" data-rs="${esc(x.n)}">${nm(x)}<div class="bar">${bar}</div><span class="v">${r.fb ? "~" : ""}${f1(x.v)}${x.fc >= 0.1 ? `<small>+${f1(x.fc)}</small>` : ""}</span></div>`;
+    return `<div class="rr" data-rs="${esc(x.n)}">${nm(x)}<div class="bar">${bar}${x.ms || ""}</div><span class="v">${r.fb ? "~" : ""}${f1(x.v)}${x.fc >= 0.1 ? `<small>+${f1(x.fc)}</small>` : ""}</span></div>`;
   };
   // 순위 칸은 줄만(설명 없이 — 18줄이 한 화면에). 지금 보는 것은 오른쪽 위 머리줄(m-ttl): 제목 · 때 · 점(때), 층 이름(누르면 그 층)
   const rcv = t === "now" && D.tm && !P.past ? ` · ${hm(D.tm)}` : "";
