@@ -663,6 +663,22 @@ pub fn slide_why_auto(con: &Connection) -> anyhow::Result<Option<String>> {
     Ok((!hit.is_empty()).then(|| format!("{} 중", hit.join(" · "))))
 }
 
+/// 특보를 오래 확인하지 못했으면 그 글('특보를 12.26. 17:18 뒤로 받지 못함') — 마지막 스냅숏이 '없음' 이어도 지금은 모른다.
+/// 이때 산사태 · 지하차도는 마지막 특보가 무엇이든 한 시간에 한 번 받는다. 확인한 때를 못 읽으면 앞처럼 스냅숏을 믿는다
+pub fn alert_late(con: &Connection, now: NaiveDateTime) -> Option<String> {
+    let age = match crate::alertage::age(con, now) {
+        Ok(a) => a,
+        Err(e) => {
+            tracing::warn!(error = %e, "특보를 마지막으로 확인한 때를 읽지 못했다");
+            return None;
+        }
+    };
+    age.late.then(|| match age.at() {
+        Some(at) => format!("특보를 {at} 뒤로 받지 못함"),
+        None => "특보를 받은 적 없음".to_owned(),
+    })
+}
+
 /// 특보가 풀린 뒤에도 산사태를 받는 동안(시간) — 산사태는 비가 그친 뒤 하루 이틀 사이에도 난다. 이때는 한 시간에 한 번
 pub const SLIDE_AFTER_H: i64 = 48;
 pub const SLIDE_AFTER_EVERY: i64 = 60;

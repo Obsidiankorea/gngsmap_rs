@@ -1151,6 +1151,27 @@ mod tests {
         );
     }
 
+    /// 묵은 적설은 잰 때를 적고 '지금 눈' 이라 하지 않는다 — 두 시간 안이면 글이 그대로
+    #[test]
+    fn old_snow_is_not_now() {
+        let d = cpyjson::loads(
+            r#"{"active": true, "tm": "202612261710", "falling": ["거창"], "siguns": {"거창": {"sd": 5, "d24": 3}}, "stations": []}"#,
+        )
+        .unwrap();
+        let line = |now: &str| {
+            let now = NaiveDateTime::parse_from_str(now, "%Y%m%d%H%M").unwrap();
+            body::snow_line(&d, None, now).unwrap().unwrap()
+        };
+        assert_eq!(
+            line("202612261910"),
+            "적설: 거창 5cm(24시간 +3) · 지금 눈(실황): 거창"
+        );
+        assert_eq!(
+            line("202612272005"),
+            "적설(12.26. 17:10 관측, 그 뒤 받지 못함): 거창 5cm(24시간 +3)"
+        );
+    }
+
     #[test]
     fn when_and_next_like_python() {
         assert_eq!(when("202612051050").as_deref(), Some("12.5. 10:50"));

@@ -536,6 +536,19 @@ pub fn tide_lines(st: &Val, sgs: &[String], names: &[String]) -> Option<Option<L
     let named = names
         .iter()
         .any(|n| ["태풍", "풍랑", "호우"].iter().any(|k| n.contains(k)));
+    // 받기가 멈춰 다음 만조가 모두 지났다 — 칸을 없애면 '해당 없음' 으로 읽힌다
+    if rows.is_empty() && all.iter().any(|r| r.get("stale").is_some_and(Val::truthy)) {
+        let mut near = named;
+        for r in &all {
+            near |= strs_or_empty(r.get("sigun"))?
+                .iter()
+                .any(|x| sgs.contains(x));
+        }
+        return Some(near.then(|| {
+            let t = line("조위를 받지 못함 — 직접 확인".to_owned());
+            (Val::List(vec![t]), Vec::new())
+        }));
+    }
     if rows.is_empty() || !(!coast.is_empty() || named) {
         return Some(None);
     }
@@ -887,6 +900,25 @@ mod tests {
             .is_none()
         );
         assert!(river_rows(&v(r#"{"rows": "ab"}"#), &names).is_none());
+    }
+
+    /// 받기가 오래 멈춰 다음 만조를 모르면 칸을 없애지 않고 못 받았다고 적는다
+    #[test]
+    fn tide_missing_is_said() {
+        let st = |stale: bool| {
+            v(&format!(
+                r#"{{"rows": [{{"name": "마산", "sigun": ["창원"], "t": "202612261420", "next": null, "stale": {stale}}}]}}"#
+            ))
+        };
+        let sg = |s: &str| vec![s.to_owned()];
+        let (t, b) = tide_lines(&st(true), &sg("창원"), &[]).unwrap().unwrap();
+        assert_eq!(
+            t.dumps(),
+            r#"[{"text": "조위를 받지 못함 — 직접 확인", "subs": []}]"#
+        );
+        assert!(b.is_empty());
+        assert!(tide_lines(&st(true), &sg("거창"), &[]).unwrap().is_none());
+        assert!(tide_lines(&st(false), &sg("창원"), &[]).unwrap().is_none());
     }
 
     #[test]

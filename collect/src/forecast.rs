@@ -98,6 +98,11 @@ pub async fn collect(cx: &Ctx<'_>) -> Result<(), Fail> {
                 continue;
             }
         };
+        // 두 발표 모두 비었다(전부 -99) — '비 0.0' 으로 굳히지 않는다. 다음 발표에서 다시 받는다
+        if gridstore::empty(&vals) {
+            failed.push(format!("{tmef}: 격자가 비어 있다"));
+            continue;
+        }
         let rows = pick(&vals, width);
         if rows.is_empty() {
             failed.push(format!("{tmef}: 격자 매칭 없음"));
@@ -140,5 +145,25 @@ mod tests {
         let t = |s: &str| NaiveDateTime::parse_from_str(s, "%Y%m%d%H%M").expect("시각");
         assert_eq!(slot(t("202612031447")), t("202612031430"));
         assert_eq!(slot(t("202612040003")), t("202612032350"));
+    }
+
+    /// 두 발표가 모두 빈 격자면 읍면동 '비 0.0' 으로 남기지 않는다. 0 이 든 격자(비 없음)는 그대로 남는다
+    #[tokio::test]
+    async fn 빈_격자는_비_없음이_아니다() {
+        let run = async |v: &'static str| {
+            let b = crate::testkit::Bench::new(move |_| Some(format!("{v} ").repeat(149 * 253)));
+            let b = b.await;
+            collect(&b.at("202612261720")).await.expect("수집");
+            let n = |sql: &str| -> i64 { b.st.con.query_row(sql, [], |r| r.get(0)).expect("수") };
+            (
+                n("SELECT COUNT(*) FROM fcst_rn1"),
+                n("SELECT ok FROM collect_log WHERE kind='forecast'"),
+                b.asked("vsrt").len(),
+            )
+        };
+        assert_eq!(run("-99.0").await, (0, 0, 12), "시각 여섯 × 두 발표");
+        let (rows, ok, asked) = run("0.0").await;
+        assert!(rows > 0 && rows % 6 == 0, "{rows}");
+        assert_eq!((ok, asked), (1, 6));
     }
 }

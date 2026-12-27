@@ -49,6 +49,8 @@ const HI: [&str; 5] = ["안전", "관심", "주의", "경계", "위험"];
 /// 대조기는 통영 예측으로 센다
 const SPRING_REF: &str = "DT_0014";
 const STALE_MIN: i64 = 90;
+/// 지난 만조를 '다음 만조' 로 두는 동안(분) — 평소에는 10분마다 다시 받아 그 전에 새 만조로 바뀐다
+const GONE_MIN: i64 = 30;
 const PLOT_BACK: i64 = 6;
 const PLOT_FWD: i64 = 18;
 /// 파이썬 판 config.INTERVALS["tide"]
@@ -463,6 +465,31 @@ fn build(
     ])))
 }
 
+/// 내줄 때 '오래된 값' 과 지난 만조를 다시 정한다(river.rs `aged` 와 같은 까닭) — 받을 때 정한 것만 두면
+/// 받기가 멈춘 뒤에도 '지금 120cm' · 이미 지난 '다음 만조' 로 나갔다
+fn aged(r: &Val, now: NaiveDateTime) -> Val {
+    let mut r = r.clone();
+    let over = |v: Option<&Val>, min: i64| match v {
+        Some(Val::Str(t)) => strptime(t).is_ok_and(|t| now - t > TimeDelta::minutes(min)),
+        _ => false,
+    };
+    let late = over(r.get("t"), STALE_MIN);
+    let gone = |k: &str| over(r.get(k).and_then(|h| h.get("t")), GONE_MIN);
+    let (next, top) = (gone("next"), gone("top"));
+    if let Val::Obj(o) = &mut r {
+        for (k, v) in o.iter_mut() {
+            match k.as_str() {
+                "stale" if late => *v = Val::Bool(true),
+                "next" if next => *v = Val::Null,
+                "top" if top => *v = Val::Null,
+                "wet" if top => *v = Val::List(Vec::new()),
+                _ => {}
+            }
+        }
+    }
+    r
+}
+
 /// 글자 한 칸 — (아래, 위) 범위
 type Cls = (char, char);
 const DIG: Cls = ('0', '9');
@@ -750,6 +777,7 @@ impl Tide {
     pub fn status(&self) -> Val {
         let live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
         let opt_s = |s: &Option<String>| s.clone().map_or(Val::Null, Val::Str);
+        let now = Local::now().naive_local();
         obj([
             // bool(_key()) or bool(rows) — 켰으면 키가 늘 있다
             ("on", Val::Bool(true)),
@@ -758,7 +786,7 @@ impl Tide {
             ("err", opt_s(&live.err)),
             (
                 "rows",
-                Val::List(live.rows.iter().map(|(_, r)| r.clone()).collect()),
+                Val::List(live.rows.iter().map(|(_, r)| aged(r, now)).collect()),
             ),
             ("spring", live.spring.clone()),
         ])

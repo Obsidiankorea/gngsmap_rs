@@ -221,7 +221,7 @@ function renderRiverLegend() {
       : `<div class="nt">발령 없음(최근 24시간${RIV.nfld ? ` · 전국 ${RIV.nfld}건 중 경남 영향 없음` : ""})</div>`;
     const r9 = RIV.road, road = (r9?.rows || []).filter(r => !selOn() || SELS.some(n => r.name.includes(n))), rd = !r9?.on ? "" : `<div class="sec">지하차도 침수 위험</div>` + (r9.err ? `<div class="nt w">${escH(r9.err)}</div>`
       : road.length ? road.slice(0, 6).map(r => `<div class="rr">${dot("var(--rv-3)")}<b>${escH(r.name)}</b><span>${r.links ? `링크 ${r.links}곳${r.lines?.length ? ` · 지도에 ${r.lines.length}` : ""}` : ""}</span><em>${rvDt(r.at)}</em></div>`).join("")
-      : `<div class="nt">${r9.active ? "경남 경보 없음" : "호우특보 때만 확인"}</div>`);
+      : `<div class="nt">${r9.late ? `${escH(r9.late)} — 지하차도 경보는 한 시간마다 확인` : r9.active ? "경남 경보 없음" : "호우특보 때만 확인"}</div>`);
     body = `<div class="keys2">${chips}</div><div class="nt">막대 색 = 지금 수위 · <i class="rvk"></i>네모 = 홍수예보 발령</div>${nthr ? `<div class="nt">기준 수위 없는 지점 ${nthr}곳은 값만(흐린 막대)</div>` : ""}`
       + `<div class="sec">수위 높은 곳</div>${wlHtml}<div class="sec">댐 · 보 방류</div>${relHtml || `<div class="nt">값 없음</div>`}<div class="sec">홍수예보 발령</div>${fl}${rd}`;
   }

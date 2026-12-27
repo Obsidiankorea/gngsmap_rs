@@ -34,6 +34,8 @@ const SIGUN: [&str; 20] = [
 ];
 /// 파이썬 판 스케줄러 — 15분마다(첫 수집도 15분 뒤)
 const EVERY: u64 = 900;
+/// 특보를 오래 확인하지 못한 동안 부르는 간격(분)
+const LATE_EVERY: i64 = 60;
 
 /// 표준노드링크 경남 링크(파이썬 판 data/geo/gn_links.json.gz 사본 — 시험이 원본과 견준다)
 const LINKS_GZ: &[u8] = include_bytes!("../data/geo/gn_links.json.gz");
@@ -100,6 +102,8 @@ struct Live {
     at: Option<String>,
     err: Option<String>,
     rows: Vec<Val>,
+    /// 마지막으로 부른 때(실패도) — 특보를 모를 때 한 시간에 한 번으로 줄인다
+    tried: Option<NaiveDateTime>,
 }
 
 pub struct Its {
@@ -143,6 +147,7 @@ impl Its {
                 at: None,
                 err: None,
                 rows: Vec::new(),
+                tried: None,
             }),
         }))
     }
@@ -165,17 +170,23 @@ impl Its {
     }
 
     /// 파이썬 판 its.run — 호우특보가 없으면 부르지 않는다. 호출 수는 부르기 **전에** 올린다(실패도 한도에 든다).
+    /// 특보를 오래 확인하지 못했으면 마지막 특보가 무엇이든 한 시간에 한 번([`turn`]) — '없음' 을 믿고 멈추지도, 옛 호우로 달 한도를 다 쓰지도 않는다.
     pub async fn run(&self) {
         let _one = self.run.lock().await;
         let now = live::now();
         let db = self.db.clone();
         let ym = now.format("%Y%m").to_string();
         let ym2 = ym.clone();
+        let tried = self
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tried;
         // 특보 · 호출 수 읽고, 부를 차례면 수+1 을 적는다 — 파이썬 판이 예외를 낼 꼴이면 아무것도 바꾸지 않는다(그 판 run 도 예외로 끝난다)
         let plan = tokio::task::spawn_blocking(move || -> anyhow::Result<Plan> {
             let con = db.open()?;
-            if !live::hoou(&con)? {
-                return Ok(Plan::Quiet);
+            if let Some(p) = turn(&con, tried, now)? {
+                return Ok(p);
             }
             let n = live::calls_int(&live::calls_raw(&con, "its_calls", "ym", &ym2)?)?;
             if n >= STOP_AT {
@@ -190,21 +201,25 @@ impl Its {
                 l.rows.clear();
                 l.err = None;
             }),
+            Ok(Ok(Plan::Wait)) => {}
             Ok(Ok(Plan::Stop(n))) => {
                 self.set(|l| l.err = Some(format!("이번 달 {n}건 — 다음 달까지 멈춤")))
             }
-            Ok(Ok(Plan::Call)) => match self.fetch(now).await {
-                Ok(rows) => self.set(|l| {
-                    l.at = Some(live::iso(now));
-                    l.err = None;
-                    l.rows = rows;
-                }),
-                Err(e) => {
-                    let err = live::err_text(&e, &self.key, 160);
-                    tracing::warn!(err = %err, "재난상황정보 수집 실패");
-                    self.set(|l| l.err = Some(err));
+            Ok(Ok(Plan::Call)) => {
+                self.set(|l| l.tried = Some(now));
+                match self.fetch(now).await {
+                    Ok(rows) => self.set(|l| {
+                        l.at = Some(live::iso(now));
+                        l.err = None;
+                        l.rows = rows;
+                    }),
+                    Err(e) => {
+                        let err = live::err_text(&e, &self.key, 160);
+                        tracing::warn!(err = %err, "재난상황정보 수집 실패");
+                        self.set(|l| l.err = Some(err));
+                    }
                 }
-            },
+            }
             Ok(Err(e)) => {
                 tracing::warn!(error = %e, "ITS — 파이썬 판이 예외를 낼 꼴이라 이번 수집을 건너뛴다")
             }
@@ -252,6 +267,7 @@ impl Its {
     /// 파이썬 판 its.status() — `{on, active, calls, at, err, rows(+lines)}`. 파이썬 판이 예외를 낼 꼴이면 Err(넘긴다).
     pub fn status(&self, con: &rusqlite::Connection) -> anyhow::Result<Val> {
         let active = live::hoou(con)?;
+        let late = live::alert_late(con, live::now());
         let calls = live::calls_raw(
             con,
             "its_calls",
@@ -276,14 +292,19 @@ impl Its {
             })
             .collect();
         let opt = |s: &Option<String>| s.clone().map_or(Val::Null, Val::Str);
-        Ok(obj([
-            ("on", Val::Bool(true)),
-            ("active", Val::Bool(active)),
-            ("calls", calls),
-            ("at", opt(&st.at)),
-            ("err", opt(&st.err)),
-            ("rows", Val::List(rows)),
-        ]))
+        let mut out = vec![
+            ("on".to_owned(), Val::Bool(true)),
+            ("active".to_owned(), Val::Bool(active)),
+            ("calls".to_owned(), calls),
+            ("at".to_owned(), opt(&st.at)),
+            ("err".to_owned(), opt(&st.err)),
+            ("rows".to_owned(), Val::List(rows)),
+        ];
+        // 특보를 못 받고 있을 때만 붙는다 — '호우특보 때만 확인' · '경보 없음' 이라고 말할 수 없다
+        if let Some(t) = late {
+            out.push(("late".to_owned(), Val::Str(t)));
+        }
+        Ok(Val::Obj(out))
     }
 
     /// `/api/river` 의 road — 못 만들면 None(넘긴다).
@@ -301,10 +322,26 @@ impl Its {
     }
 }
 
+#[derive(Debug, PartialEq)]
 enum Plan {
     Quiet,
+    /// 특보를 모르는 동안 — 아직 한 시간이 지나지 않았다(받아 둔 것은 그대로)
+    Wait,
     Stop(i64),
     Call,
+}
+
+/// 지금 부를 차례가 아니면 그 까닭(Quiet · Wait), 부를 차례면 None
+fn turn(
+    con: &rusqlite::Connection,
+    tried: Option<NaiveDateTime>,
+    now: NaiveDateTime,
+) -> anyhow::Result<Option<Plan>> {
+    if live::alert_late(con, now).is_some() {
+        let soon = tried.is_some_and(|t| now - t < TimeDelta::minutes(LATE_EVERY - 1));
+        return Ok(soon.then_some(Plan::Wait));
+    }
+    Ok((!live::hoou(con)?).then_some(Plan::Quiet))
 }
 
 /// `re.sub(r"^.*\]|호우경보", "", s)` — 첫 줄의 마지막 `]` 까지(맨 앞에서만), 그리고 '호우경보' 모두.

@@ -1,5 +1,6 @@
 //! 파이썬 판 aireport._report(경남 전체) · _report_sigun 과 그 조각(속보 · 할 일 · 별도 확인 · 살펴볼 곳 · 전망 · 조위 · 적설).
 
+use chrono::{NaiveDateTime, TimeDelta};
 use serde_json::{Map, Value, json};
 
 use super::{
@@ -168,10 +169,27 @@ fn vnum_or0(v: Option<&Val>) -> Option<Num> {
 
 /// snow.text(sigun) — Some(None) 은 눈 없음
 pub(super) fn snow_text(r: &R, sigun: Option<&str>) -> Option<Option<String>> {
-    let d = &r.snow;
     if !r.snow_active() {
         return Some(None);
     }
+    snow_line(&r.snow, sigun, crate::clock::now())
+}
+
+/// 적설 관측이 이만큼(시간) 넘게 묵었으면 '지금' 이라고 말하지 않는다
+const SNOW_OLD_H: i64 = 2;
+
+pub(super) fn snow_line(
+    d: &Val,
+    sigun: Option<&str>,
+    now: NaiveDateTime,
+) -> Option<Option<String>> {
+    // 묵었으면 잰 때('202612261710')
+    let old = match d.get("tm") {
+        Some(Val::Str(tm)) => NaiveDateTime::parse_from_str(tm, "%Y%m%d%H%M")
+            .is_ok_and(|t| now - t > TimeDelta::hours(SNOW_OLD_H))
+            .then_some(tm),
+        _ => None,
+    };
     let Val::Obj(sg_all) = d.get("siguns")? else {
         return None;
     };
@@ -241,7 +259,11 @@ pub(super) fn snow_text(r: &R, sigun: Option<&str>) -> Option<Option<String>> {
         mts.push(format!("{name} {}cm", vnum(x.get("sd")?)?.g()));
     }
     let mut out = format!(
-        "적설: {}",
+        "적설{}: {}",
+        match old {
+            Some(tm) => format!("({} 관측, 그 뒤 받지 못함)", when(tm)?),
+            None => String::new(),
+        },
         if parts.is_empty() {
             "평지 지점 적설 없음".to_owned()
         } else {
@@ -251,7 +273,7 @@ pub(super) fn snow_text(r: &R, sigun: Option<&str>) -> Option<Option<String>> {
     if !mt.is_empty() {
         out += &format!(" · 산지 {}", mts.join(" · "));
     }
-    if !fall.is_empty() {
+    if !fall.is_empty() && old.is_none() {
         out += &format!(" · 지금 눈(실황): {}", fall.join(", "));
     }
     if !over.is_empty() {

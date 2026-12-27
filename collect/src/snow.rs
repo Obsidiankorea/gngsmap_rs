@@ -353,7 +353,8 @@ async fn pty(cx: &Ctx<'_>) -> Result<Result<PtyNow, KmaError>, Fail> {
             Err(e) => return Ok(Err(e)),
         };
         let vals = gridstore::parse_grid(&text);
-        if !vals.is_empty() {
+        // 전부 -99 인 격자도 못 받은 것이다('눈 · 비 없음' 이 아니다) — 앞 칸을 묻는다
+        if !gridstore::empty(&vals) {
             return Ok(Ok((Some(tm), pty_by_emd(&vals)?, pty_cells(&vals))));
         }
     }
@@ -886,6 +887,27 @@ mod tests {
         rows.iter()
             .map(|(s, a, b, c)| (s.to_string(), [v(a), v(b), v(c)]))
             .collect()
+    }
+
+    /// 실황 강수형태가 빈 격자(전부 -99)면 앞 칸을 묻고, 둘 다 비면 시각을 붙이지 않는다
+    #[tokio::test]
+    async fn 빈_강수형태는_눈_없음이_아니다() {
+        let run = async |new: &'static str, old: &'static str| {
+            let b = crate::testkit::Bench::new(move |u| {
+                let v = if u.contains("202612261710") { new } else { old };
+                Some(format!("{v} ").repeat(149 * 253))
+            })
+            .await;
+            let got = pty(&b.at("202612261720")).await.expect("읽기").expect("답");
+            (got, b.asked("odam").len())
+        };
+        let ((tm, _, _), asked) = run("0", "0").await;
+        assert_eq!((tm.as_deref(), asked), (Some("202612261710"), 1), "정상");
+        let ((tm, v, _), asked) = run("-99", "3").await;
+        assert_eq!((tm.as_deref(), asked), (Some("202612261700"), 2));
+        assert!(!v.is_empty(), "앞 칸의 눈");
+        let ((tm, v, cells), asked) = run("-99", "-99").await;
+        assert_eq!((tm, v.len(), cells.as_str(), asked), (None, 0, "", 2));
     }
 
     #[test]

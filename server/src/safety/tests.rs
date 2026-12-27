@@ -2,7 +2,7 @@
 
 use chrono::NaiveDateTime;
 
-use super::{FCST_KEEP_H, parse_fcst, parse_pred, parse_res, py_int, still};
+use super::{FCST_KEEP_H, parse_fcst, parse_pred, parse_res, py_int, slide_now, still};
 use crate::{
     cpyjson::{self, Val},
     live::tests::{cases, s},
@@ -71,6 +71,36 @@ fn total_count_like_python_int() {
         assert_eq!(py_int(Some(&v(t))), want.map_err(str::to_owned), "{t}");
     }
     assert_eq!(py_int(None), Ok(0));
+}
+
+/// 특보를 오래 확인하지 못했으면 '특보가 없다' 로 멈추지 않고 한 시간마다 받는다 — 제때 받는 날은 앞과 같다
+#[test]
+fn 특보를_못_받으면_산사태는_한_시간마다() {
+    let t = |s: &str| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();
+    let (ok, old) = (t("2026-12-26 17:30"), t("2026-12-27 20:05"));
+    let why = |groups: &str, now| {
+        let p = format!(r#"{{"groups": [{groups}]}}"#);
+        let con = crate::alertage::tests::db(Some("2026-12-26 17:18"), Some(&p));
+        slide_now(&con, now).unwrap()
+    };
+    let sea = r#"{"name": "풍랑경보", "sea": true}"#;
+    assert_eq!(why(sea, ok), None, "특보 없음 — 받지 않는다");
+    assert_eq!(
+        why(sea, old),
+        Some((
+            "특보를 12.26. 17:18 뒤로 받지 못함 · 받을 때인지 몰라 한 시간마다".into(),
+            60
+        ))
+    );
+    let rain = r#"{"name": "호우주의보", "sea": false}"#;
+    assert_eq!(why(rain, ok), Some(("호우주의보 중".into(), 0)));
+    assert_eq!(
+        why(rain, old),
+        Some((
+            "호우주의보 중(특보를 12.26. 17:18 뒤로 받지 못함)".into(),
+            0
+        ))
+    );
 }
 
 #[test]

@@ -67,7 +67,7 @@ impl Age {
 }
 
 /// 특보를 마지막으로 확인한 때 — 기준은 30분(설정으로 특보를 더 뜸하게 받으면 그 주기만큼 늘린다)
-fn age(con: &Connection, now: NaiveDateTime) -> rusqlite::Result<Age> {
+pub(crate) fn age(con: &Connection, now: NaiveDateTime) -> rusqlite::Result<Age> {
     let at: Option<Option<String>> = con
         .query_row(
             "SELECT ok_at FROM collect_log WHERE kind='alerts'",

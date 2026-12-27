@@ -190,13 +190,8 @@ impl Safety {
     async fn run_locked(&self) {
         let now = live::now();
         let db = self.db.clone();
-        // 산사태 둘을 몇 분마다 — 특보 · '늘 받기' 때는 제 주기(0), 특보가 풀린 뒤 48시간은 한 시간마다, 그 밖에는 받지 않는다
         let slide = tokio::task::spawn_blocking(move || -> anyhow::Result<Option<i64>> {
-            let con = db.open()?;
-            if live::slide_why(&con)?.is_some() {
-                return Ok(Some(0));
-            }
-            Ok(slide_after(&con, now).map(|_| live::SLIDE_AFTER_EVERY))
+            Ok(slide_now(&db.open()?, now)?.map(|(_, every)| every))
         })
         .await;
         let slide = match slide {
@@ -357,7 +352,7 @@ impl Safety {
         let on = keys.iter().any(|(_, v)| v.truthy());
         let mode = live::slide_mode(con)?;
         let now = live::now();
-        let why = live::slide_why(con)?.or_else(|| slide_after(con, now));
+        let why = slide_now(con, now)?.map(|(why, _)| why);
         let ymd = now.format("%Y%m%d").to_string();
         let mut calls = Vec::new();
         for n in ALL {
@@ -554,6 +549,30 @@ fn sigun_of_code(code: Option<&Val>) -> Option<&'static str> {
 
 fn age_h(now: NaiveDateTime, t: NaiveDateTime) -> f64 {
     live::secs(now, t) / 3600.0
+}
+
+/// 산사태 둘을 지금 받는 까닭과 몇 분마다 — 특보 · '늘 받기' 때는 제 주기(0), 특보가 풀린 뒤 48시간과
+/// 특보를 오래 확인하지 못한 동안([`live::alert_late`])은 한 시간마다, 그 밖에는 받지 않는다(None)
+fn slide_now(
+    con: &rusqlite::Connection,
+    now: NaiveDateTime,
+) -> anyhow::Result<Option<(String, i64)>> {
+    if live::slide_mode(con)? == "on" {
+        return Ok(live::slide_why(con)?.map(|w| (w, 0)));
+    }
+    let late = live::alert_late(con, now);
+    let got = match live::slide_why(con)? {
+        Some(w) => Some((w, 0)),
+        None => slide_after(con, now).map(|w| (w, live::SLIDE_AFTER_EVERY)),
+    };
+    Ok(match (got, late) {
+        (Some((w, n)), Some(l)) => Some((format!("{w}({l})"), n)),
+        (None, Some(l)) => Some((
+            format!("{l} · 받을 때인지 몰라 한 시간마다"),
+            live::SLIDE_AFTER_EVERY,
+        )),
+        (got, None) => got,
+    })
 }
 
 /// 특보가 풀린 지 48시간 안인가([`live::slide_after`]) — 못 읽으면 아닌 것으로(받는 까닭 하나 더일 뿐이다)

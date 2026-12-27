@@ -11,7 +11,9 @@ use axum::{Router, extract::Request, routing::any};
 use chrono::{NaiveDate, NaiveDateTime};
 use rusqlite::Connection;
 
-use super::{LIVE_URL, Num, STATIONS, Tide, build, nums, parse, quote_plus, spring, status_text};
+use super::{
+    LIVE_URL, Num, STATIONS, Tide, aged, build, nums, parse, quote_plus, spring, status_text,
+};
 use crate::{
     AppState,
     cpyjson::{self, Val},
@@ -288,6 +290,30 @@ fn build_like_python() {
             now
         ),
         Err("time data '2026-12' does not match format '%Y%m%d%H%M'".into())
+    );
+}
+
+/// 받기가 멈추면 — 90분 뒤 '오래된 값', 지난 만조는 '다음 만조' 가 아니다. 제때 받는 동안은 그대로
+#[test]
+fn 내줄_때_다시_오래됨을_정한다() {
+    let t = |s: &str| NaiveDateTime::parse_from_str(s, "%Y%m%d%H%M").unwrap();
+    let r = cpyjson::loads(
+        r#"{"name": "마산", "t": "202612041230", "v": 120, "next": {"t": "202612041240", "h": 190}, "top": {"t": "202612090600", "h": 300}, "wet": ["가"], "stale": false}"#,
+    )
+    .unwrap();
+    assert_eq!(aged(&r, t("202612041300")), r, "만조가 막 지난 때");
+    let a = aged(&r, t("202612041401"));
+    assert_eq!(a.get("stale"), Some(&Val::Bool(true)));
+    assert_eq!((a.get("v"), a.get("next")), (r.get("v"), Some(&Val::Null)));
+    assert_eq!(
+        (a.get("top"), a.get("wet")),
+        (r.get("top"), r.get("wet")),
+        "예측은 아직 앞날이다"
+    );
+    let a = aged(&r, t("202612100000"));
+    assert_eq!(
+        (a.get("top"), a.get("wet")),
+        (Some(&Val::Null), Some(&Val::List(Vec::new())))
     );
 }
 

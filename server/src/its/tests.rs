@@ -2,12 +2,28 @@
 
 use chrono::NaiveDateTime;
 
-use super::{LINKS, LINKS_GZ, clean_name, link_lines, parse};
+use super::{LINKS, LINKS_GZ, Plan, clean_name, link_lines, parse, turn};
 use crate::{
     cpyjson::Val,
     live::tests::{cases, s},
     py,
 };
+
+/// 특보를 오래 확인하지 못했으면 마지막 특보가 무엇이든 한 시간에 한 번 — 제때 받는 날은 호우 때만
+#[test]
+fn 특보를_못_받으면_한_시간에_한_번() {
+    let t = |s: &str| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();
+    let (ok, old) = (t("2026-12-26 17:30"), t("2026-12-27 20:05"));
+    for (name, usual) in [("풍랑경보", Some(Plan::Quiet)), ("호우주의보", None)] {
+        let p = format!(r#"{{"groups": [{{"name": "{name}"}}]}}"#);
+        let con = crate::alertage::tests::db(Some("2026-12-26 17:18"), Some(&p));
+        let go = |tried: Option<&str>, now| turn(&con, tried.map(t), now).unwrap();
+        assert_eq!(go(Some("2026-12-26 17:15"), ok), usual, "{name}");
+        assert_eq!(go(None, old), None);
+        assert_eq!(go(Some("2026-12-27 19:20"), old), Some(Plan::Wait));
+        assert_eq!(go(Some("2026-12-27 19:05"), old), None);
+    }
+}
 
 #[test]
 fn links_file_loads() {

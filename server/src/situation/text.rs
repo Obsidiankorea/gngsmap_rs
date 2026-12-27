@@ -551,9 +551,16 @@ pub fn tide_line(
             )),
         }
     };
+    // 받기가 멈춘 값은 '지금' 이 아니다 — 잰 때를 적고 끝에 그 뒤를 모른다고 붙인다
+    let old = r.get("stale").is_some_and(truthy);
     let mut out = format!(
-        "조위({}): 지금 {}cm",
+        "조위({}): {} {}cm",
         py_str(r.get("name")?)?,
+        if old {
+            format!("{} 에", tide_hm(r.get("t")?)?)
+        } else {
+            "지금".into()
+        },
         Num::of(r.get("v")?)?.g()
     );
     if let Some(d) = Num::opt(Some(r.get("diff")?))? {
@@ -566,6 +573,9 @@ pub fn tide_line(
             py_str(r.get("scale")?)?,
             name_at(r.get("names")?, stage)?
         );
+    }
+    if old {
+        out += "(그 뒤 받지 못함)";
     }
     let next = r.get("next")?;
     if truthy(next) {
@@ -625,6 +635,24 @@ pub fn night(t: NaiveDateTime) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 묵은 조위는 '지금' 이라 하지 않는다 — 제때 받은 날은 글이 그대로
+    #[test]
+    fn old_tide_is_not_now() {
+        let r = |stale: bool| {
+            json!({"name": "마산", "t": "202612261420", "v": 120, "diff": 3, "stage": 1, "names": ["안전", "관심"], "scale": "고조정보",
+                   "next": null, "top": null, "wet": [], "stale": stale})
+        };
+        let line = |stale| tide_line(&r(stale), None, None).unwrap().unwrap();
+        assert_eq!(
+            line(false),
+            "조위(마산): 지금 120cm(예측보다 +3) · 고조정보 관심"
+        );
+        assert_eq!(
+            line(true),
+            "조위(마산): 12.26. 14:20 에 120cm(예측보다 +3) · 고조정보 관심(그 뒤 받지 못함)"
+        );
+    }
 
     /// 못 받은 자료까지 '모두 큰 비 없음' 이라고 하지 않는다 — 다 받은 날은 글이 그대로
     #[test]

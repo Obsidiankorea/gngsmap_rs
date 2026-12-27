@@ -47,6 +47,10 @@ pub(crate) fn diff(rows: &[Val], state: &[(String, Val)]) -> Result<Diff, String
             _ => return Err("관측소 코드가 글이 아니다".into()),
         };
         let n = get(s, "name")?;
+        // 이미 묵어서 온 값 — 알리지도 기억을 지우지도 않는다(값이 돌아왔을 때 같은 알림이 한 번 더 가지 않게)
+        if s.get("stale").is_some_and(Val::truthy) {
+            continue;
+        }
         let slot = |st: &[(String, Val)]| st.iter().find(|(x, _)| *x == k).map(|(_, v)| v.clone());
         if matches!(get(s, "kind")?, Val::Str(ref t) if t == "wl") {
             let up = get(s, "up")?.truthy();
@@ -219,6 +223,27 @@ mod tests {
         assert_eq!(
             Val::Obj(st).dumps(),
             r#"{"2": 2, "9": 1, "1": 3, "5": 1, "7": 2}"#
+        );
+    }
+
+    /// 묵어서 온 값은 새로 알리지도, 보낸 기억을 지우지도 않는다
+    #[test]
+    fn 묵은_값은_건너뛴다() {
+        let row = |stale: bool, rise: bool| {
+            rows(&format!(
+                r#"[{{"id": "5", "name": "마댐", "kind": "dam", "up": false, "rise": {rise}, "stale": {stale}, "out": 1234.5, "d1h": 300.0}}]"#
+            ))
+        };
+        let (new, sent) = diff(&row(false, true), &[]).unwrap();
+        assert_eq!(new.len(), 1);
+        assert!(diff(&row(true, true), &[]).unwrap().0.is_empty());
+        let (new, kept) = diff(&row(true, false), &sent).unwrap();
+        assert!(new.is_empty());
+        assert_eq!(kept, sent, "기억 그대로");
+        let (new, _) = diff(&row(false, true), &kept).unwrap();
+        assert!(
+            new.is_empty(),
+            "값이 돌아와도 같은 알림이 한 번 더 가지 않는다"
         );
     }
 }

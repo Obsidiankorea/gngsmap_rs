@@ -670,18 +670,22 @@ fn row(
     Ok(Val::Obj(o))
 }
 
-/// 내줄 때 '오래된 값'을 다시 정한다 — 받을 때 정한 것만 두면 수집이 멈춘 뒤에는 몇 시간이 지나도 붙지 않았다(2026-12-27)
+/// 내줄 때 '오래된 값'을 다시 정한다 — 받을 때 정한 것만 두면 수집이 멈춘 뒤에는 몇 시간이 지나도 붙지 않았다(2026-12-27).
+/// 오래된 값으로는 '방류 늘어나는 중' 이라 하지 않는다
 fn aged(r: &Val, now: NaiveDateTime) -> Val {
     let mut r = r.clone();
     let late = match r.get("t") {
         Some(Val::Str(t)) => strptime(t).is_ok_and(|t| live::secs(now, t) > STALE_MIN * 60.0),
         _ => false,
     };
-    if late
-        && let Val::Obj(o) = &mut r
-        && let Some((_, v)) = o.iter_mut().find(|(k, _)| k == "stale")
-    {
-        *v = Val::Bool(true);
+    if late && let Val::Obj(o) = &mut r {
+        for (k, v) in o.iter_mut() {
+            match k.as_str() {
+                "stale" => *v = Val::Bool(true),
+                "rise" => *v = Val::Bool(false),
+                _ => {}
+            }
+        }
     }
     r
 }

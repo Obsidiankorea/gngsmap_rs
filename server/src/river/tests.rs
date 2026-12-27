@@ -138,6 +138,15 @@ fn 내줄_때_다시_오래됨을_정한다() {
     let old = aged(&r, t("202612061131"));
     assert_eq!(old.get("stale"), Some(&Val::Bool(true)));
     assert_eq!(old.get("v"), r.get("v"), "값은 그대로");
+    // 묵은 방류로 '늘어나는 중' 이라 하지 않는다
+    let dam = crate::cpyjson::loads(
+        r#"{"t": "202612061000", "out": 120.0, "rise": true, "stale": false}"#,
+    )
+    .unwrap();
+    assert_eq!(aged(&dam, t("202612061130")), dam);
+    let old = aged(&dam, t("202612061131"));
+    assert_eq!(old.get("rise"), Some(&Val::Bool(false)));
+    assert_eq!(old.get("out"), dam.get("out"));
     // 받은 값이 없는 곳에는 붙이지 않는다
     let none = row(st, None, &HashMap::new(), t("202612061005")).unwrap();
     assert_eq!(aged(&none, t("202612071005")), none);
