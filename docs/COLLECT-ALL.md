@@ -24,7 +24,7 @@ tags: [gn-monitor-rs, rust, 수집기, 갈아타기, 기상청]
 | 스위치 | `GN_COLLECT_ALL=1`(글자 `1` 만 — 다른 값은 거절, 없거나 빈 글이면 꺼짐) |
 | 쓰기 | `GN_WRITE=1` 과 쓸 수 있는 `GN_STATE`([[PORTING]] '4단계 쓰기' 문 그대로 — `:ro` 면 거절) |
 | state | `GN_COLLECT_STATE`(시험 state 변수)가 있으면 거절(헷갈린 배치), state 에 시험 표지 `.gn-collect-trial` 이 있으면 거절 |
-| 기상청 주소 | `GN_COLLECT_KMA_BASE` — gn-collect `guard::kma_config` 그대로. 기본은 loopback 만. **진짜 기상청은 `GN_COLLECT_LIVE=1` 과 글자 그대로 `https://apihub-pub.kma.go.kr`** 일 때만(http · 포트 · 경로 · 대문자 · 다른 호스트 거절) |
+| 기상청 주소 | `GN_COLLECT_KMA_BASE` — gn-collect `guard::kma_config` 그대로. 기본은 loopback 만. **진짜 기상청은 `GN_COLLECT_LIVE=1` 과 글자 그대로 `https://apihub-pub.kma.go.kr`(기관 계정) · `https://apihub.kma.go.kr`(일반 계정)** 가운데 하나일 때만(http · 포트 · 경로 · 대문자 · 다른 호스트 거절) |
 | 키 | `GN_COLLECT_KMA_KEY` 또는 `GN_COLLECT_KMA_KEY_FILE`(키 **한 덩이**만 든 파일 — `이름=값` 꼴 `api_keys.txt` 는 거절). 키 파일을 스스로 찾지 않는다. 로그 · 상태 파일 · collect_log 에 키를 쓰지 않는다(오류 글은 날것 · URL 인코딩 둘 다 `***`) |
 | TLS | `DISABLE_SSL_VERIFICATION` — 파이썬 판 규칙(없으면 검증 끔). 파이썬 판 컨테이너와 같은 값을 준다 |
 | 파이썬 판 | `state/runtime.json` 이 90초 안에 쓰였고 `collecting` 이 `false` 가 아니면 거절(깨진 · 칸 없는 새 파일도 거절). 그리고 `collect_log.tried_at` 최댓값이 3분 안인데 이 고리의 상태 파일(`gn-collect-all.json` 의 `at_local`)이 그보다 오래면 거절 — runtime.json 을 안 쓰는 옛 파이썬 판 · 다른 수집기 |

@@ -72,7 +72,7 @@ fn switch_off_by_default_and_strict_when_on() {
         ),
         (
             with(&[
-                ("GN_COLLECT_KMA_BASE", "https://apihub.kma.go.kr"),
+                ("GN_COLLECT_KMA_BASE", "https://www.kma.go.kr"),
                 ("GN_COLLECT_LIVE", "1"),
             ]),
             true,

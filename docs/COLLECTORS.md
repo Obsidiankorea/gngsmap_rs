@@ -83,7 +83,7 @@ tags: [gn-monitor-rs, rust, 수집기, 기상청]
   - `GN_COLLECT_STATE` — 쓸 폴더. `GN_STATE` 와 같으면(정규화한 경로로 비교) · `/state` 이면 · 경로에 `gn-monitor` · `gn-monitor-rs` 폴더가 있으면 ·
     `gnweather.db` 가 있는데 표지 파일 `.gn-collect-trial` 이 없으면 거절. 비었거나 없는 폴더면 표지 파일을 만들고 쓴다. live 여도 똑같다.
   - `GN_COLLECT_KMA_BASE` — 기본값 없음. **기본은 loopback(127.0.0.1 · ::1 · localhost)만**.
-    진짜 기상청은 `GN_COLLECT_LIVE=1`(글자 `1` 만 — `true` · `yes` 는 거절)일 때, 주소가 **글자 그대로 `https://apihub-pub.kma.go.kr`**(끝 `/` 하나만 봐 줌)일 때만.
+    진짜 기상청은 `GN_COLLECT_LIVE=1`(글자 `1` 만 — `true` · `yes` 는 거절)일 때, 주소가 **글자 그대로 `https://apihub-pub.kma.go.kr`(기관 계정) · `https://apihub.kma.go.kr`(일반 계정) 가운데 하나**(끝 `/` 하나만 봐 줌)일 때만.
     http · 다른 포트(`:443` 을 적어도) · 대문자 · 경로 · 쿼리 · 사용자 정보 · 다른 기상청 호스트는 거절(시험 `guard::tests::live_opens_only_the_real_kma_with_opt_in`).
   - 키 — `GN_COLLECT_KMA_KEY` 또는 `GN_COLLECT_KMA_KEY_FILE`(키 **한 덩이**만 든 파일) 가운데 하나. `이름=값` 줄 · 여러 줄 · 주석이 든 파일(= `config/api_keys.txt` 를
     잘못 넘긴 것)은 거절한다. 키 파일을 스스로 찾아 읽지 않는다(`~/.gisang` · `config/` 안 봄).
