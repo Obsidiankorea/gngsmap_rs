@@ -22,13 +22,26 @@ function htExample() {
 const htData = () => (HT_EX ? htExample() : HT);
 const htAlerts = () => (HT_EX ? [{ name: "폭염경보", lv: "warn", where: ["밀양", "창녕", "합천", "함안"] }, { name: "폭염주의보", lv: "watch", where: ["진주", "의령", "김해", "양산"] }]
   : (HT_AL?.land || []).filter(g => /폭염/.test(g.name)));
+/* 특보 칸이 비었을 때의 말 — '없음'은 제때 받은 때만. 아직 안 옴(null) · 못 받음({ err }) · 30분 넘게 묵음을 가른다(폭염 · 겨울 화면이 같이 쓴다) */
+const htAlOld = () => {
+  const k = String(HT_AL?.base || "").replace(/\D/g, "");
+  if (HT_EX || test || CASE || k.length < 12) return "";
+  const at = new Date(`${k.slice(0, 4)}-${k.slice(4, 6)}-${k.slice(6, 8)}T${k.slice(8, 10)}:${k.slice(10, 12)}:00+09:00`);
+  return NOWD() - at > 30 * 60e3 ? `${md(k)} ${hm(k)}` : "";
+};
+function htAlNone(what) {
+  const old = htAlOld();
+  const t = HT_EX ? "" : !HT_AL ? "특보 확인 중" : HT_AL.err ? `특보를 못 받았다 — ${escH(HT_AL.err)}` : old ? `${old}까지는 발효 중인 ${what} 없음 — 그 뒤는 못 받았다` : "";
+  return `<div class="ht-none s"><b>${t || `발효 중인 ${what} 없음`}</b></div>`;
+}
+const htAlTail = () => { const old = htAlOld(); return old ? `<div class="ht-crit">특보는 ${old}에 확인한 것 — 그 뒤는 못 받았다</div>` : ""; };
 async function loadHeat() {
   clearTimeout(HT_T);
   if (!HEAT && !OV.has("temp")) { HT = null; drawHeat(); marksLate(); return; }
   if (COLD) { try { CD = await getJson("/api/cold"); } catch (e) { CD = { err: e.message, rows: [] }; } }
   else { try { HT = await getJson("/api/heat"); } catch (e) { HT = { err: e.message, rows: [] }; } }
   if (HEAT) {
-    try { const j = test ? testAlerts() : await getJson("/api/alerts"); HT_AL = parseAlerts(j); } catch { HT_AL = null; }
+    try { const j = test ? testAlerts() : await getJson("/api/alerts"); HT_AL = parseAlerts(j); } catch (e) { HT_AL = { err: e.message }; }
   }
   drawHeat(); marksLate(); renderHeat();
   HT_T = setTimeout(loadHeat, 5 * 60 * 1000);
@@ -111,8 +124,8 @@ function renderHeat() {
         return `<div><b>${s}</b>${d.map(v => `<i style="background:${htCol(v)}">${v}</i>`).join("")}<em class="${lab[1]}">${lab[0]}</em></div>`;
       }).join("") + `</div>`;
   const al = htAlerts();
-  $("ht-ab").innerHTML = (al.length ? al.map(g => `<div class="ht-al ${g.lv}"><b>${escH(g.name)}</b><span>${g.where.map(escH).join(" · ")}</span></div>`).join("")
-      : `<div class="ht-none s"><b>발효 중인 폭염특보 없음</b></div>`)
+  $("ht-ab").innerHTML = (al.length ? al.map(g => `<div class="ht-al ${g.lv}"><b>${escH(g.name)}</b><span>${g.where.map(escH).join(" · ")}</span></div>`).join("") + htAlTail()
+      : htAlNone("폭염특보"))
     + `<div class="ht-crit">주의보 일 최고 체감 33° · 경보 35° — 2일 이상 지속 예상</div>`;
   const body = $("ht-b");
   if (!rows.length) body.innerHTML = `<div class="ht-none"><b>기온 자료가 아직 없다</b><span>${D?.err ? escH(D.err) : "AWS 정시 수집이 돌면 시군별 기온이 여기 나온다."}</span></div>`;

@@ -64,8 +64,17 @@ pub(super) fn gt(c: &Value) -> Option<String> {
     Some(if t.is_empty() { t } else { format!(" [{t}]") })
 }
 
-/// ai.outlook_text(o) — o 는 outlook dict(JSON)
-pub(super) fn outlook_text(o: &Value) -> Option<String> {
+/// outlook dict 의 글 목록 칸(`miss` · `had`) — 정상이면 그 칸이 없다
+fn strs<'v>(o: &'v Value, k: &str) -> Vec<&'v str> {
+    o[k].as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect()
+}
+
+/// ai.outlook_text(o) — o 는 outlook dict(JSON). `miss` 가 거짓이면 받지 못한 자료는 적지 않는다(시군마다 되풀이하지 않게)
+pub(super) fn outlook_text(o: &Value, miss: bool) -> Option<String> {
     let parts = o["parts"].as_array()?;
     let one = |x: &Value| -> Option<String> {
         let name = x["name"].as_str()?;
@@ -85,13 +94,13 @@ pub(super) fn outlook_text(o: &Value) -> Option<String> {
         };
         Some(format!("{name} {at} 발표({how})"))
     };
-    let tail = if parts.is_empty() {
-        " — 특보 · 단기예보 · 초단기 모두 큰 비 없음".to_owned()
-    } else {
-        let xs: Option<Vec<String>> = parts.iter().take(3).map(one).collect();
-        format!(" — {}", xs?.join(" · "))
-    };
-    Some(format!("전망 {}{tail}", o["level"].as_str()?))
+    let xs: Option<Vec<String>> = parts.iter().take(3).map(one).collect();
+    let lost = if miss { strs(o, "miss") } else { Vec::new() };
+    Some(format!(
+        "전망 {} — {}",
+        o["level"].as_str()?,
+        text::outlook_tail(&xs?, &lost, &strs(o, "had"))
+    ))
 }
 
 /// aireport._outlook(rows, n) — 우려가 큰 시군부터
@@ -104,10 +113,12 @@ pub(super) fn outlook_lines(rows: &[&Row], n: usize) -> Option<Vec<String>> {
     });
     let mut out = Vec::new();
     for r in wet.into_iter().take(n) {
-        out.push(format!("{}: {}", r.sigun, outlook_text(&r.outlook)?));
+        out.push(format!("{}: {}", r.sigun, outlook_text(&r.outlook, false)?));
     }
     if out.is_empty() {
-        out.push("특보 · 단기예보 · 초단기 모두 큰 비 없음".into());
+        // 받지 못한 자료는 시군마다 같다 — 첫 줄 것으로
+        let o = rows.first().map_or(&Value::Null, |r| &r.outlook);
+        out.push(text::outlook_tail(&[], &strs(o, "miss"), &strs(o, "had")));
     }
     Some(out)
 }
@@ -350,7 +361,7 @@ pub(super) fn emd_line(s: &Sit, e: &Emd, sb: &[(String, Vec<Site>)]) -> Option<S
         .collect();
     let mut ln = format!("{} {} — {}", s.sigun, e.name, bits.join(" · "));
     if let Some(f) = e.fc6h.filter(|v| v.truthy()) {
-        ln += &format!(" · 앞으로 6시간 {}㎜", f.g());
+        ln += &format!(" · 앞으로 {}시간 {}㎜", s.hours(), f.g());
     }
     if let Some(a) = e.ante
         && a.ge(Num::I(60))
@@ -553,7 +564,11 @@ pub(super) fn tasks(
         t.push("야간(취약시간대) — 현장 확인은 2인 1조, 단독 출입 · 붕괴 위험지역 접근 금지 ([[시군 상황관리반 행동매뉴얼]])".into());
     }
     if t.is_empty() {
-        t.push("특이사항 없음 — 정시마다 실황 · 예측 확인 유지".into());
+        t.push(if r.warn().is_empty() {
+            "특이사항 없음 — 정시마다 실황 · 예측 확인 유지".into()
+        } else {
+            "받지 못한 자료부터 직접 확인 — 받은 자료로는 특이사항 없음".into()
+        });
     }
     Some(t)
 }
@@ -659,6 +674,9 @@ fn own(r: &R, o: &Ov) -> Option<Vec<(&'static str, Value)>> {
 /// aireport._flash_all
 fn flash_all(r: &R, o: &Ov, sits: &[std::rc::Rc<Sit>], own: &[(&str, Value)]) -> Option<Value> {
     let mut parts = vec![format!("{} 실황", when(&o.tm)?)];
+    // 특보를 확인하지 못했으면 다른 말이 있어도 속보에 적는다
+    parts.extend(r.age.miss());
+    let plain = parts.len();
     if text::truthy(&o.stage) {
         parts.push(format!(
             "도 비상단계 {}({})",
@@ -723,8 +741,13 @@ fn flash_all(r: &R, o: &Ov, sits: &[std::rc::Rc<Sit>], own: &[(&str, Value)]) ->
         parts.push(format!("홍수예보 {}", few(xs?, 2)));
         tone = tone.max(Num::of(&fl[0]["fc"]["lv"])?);
     }
-    if parts.len() == 1 {
-        parts.push("경남 전체 평시 — 호우특보 · 우려지역 기준 근접 없음".into());
+    if parts.len() == plain {
+        if o.warn.is_empty() {
+            parts.push("경남 전체 평시 — 호우특보 · 우려지역 기준 근접 없음".into());
+        } else {
+            parts.extend(o.have.vsrt_miss());
+            parts.push(r.none("우려지역 기준 근접 없음"));
+        }
     }
     Some(json!({"tone": tone.json(), "text": parts.join(" · ")}))
 }
@@ -753,21 +776,28 @@ fn flash_sigun(r: &R, s: &Sit, full_name: &str) -> Option<Value> {
             String::new()
         }
     );
+    if let Some(m) = r.age.miss() {
+        txt += &format!(" · {m}");
+    }
     txt += &format!(
         " · 우려지역 기준: {}",
         if rain.is_empty() {
-            "넘은 곳 없음"
+            r.none("넘은 곳 없음")
         } else {
-            &rain
+            rain
         }
     );
     let rv = &s.v["river"];
     if text::truthy(rv) {
         let st = rv["stage"].as_i64()?;
         if st >= 1 {
+            // 묵은 값이면 잰 시각을 앞에('14:10 경보 수위')
             txt += &format!(
-                " · 하천 {} {} 수위",
+                " · 하천 {} {}{} 수위",
                 text::py_str(&rv["name"])?,
+                rv["late"]
+                    .as_str()
+                    .map_or(String::new(), |t| format!("{t} ")),
                 rv_name(&rv["stage"])?
             );
             tone = tone.max(Num::I(if st >= 3 { 3 } else { st }));
@@ -850,8 +880,8 @@ pub(super) fn report_all(r: &R) -> Option<Map<String, Value>> {
             ""
         }
     )];
-    sit.push(format!(
-        "특보: {}{}",
+    let names = format!(
+        "{}{}",
         if hoou.is_empty() {
             "호우 · 대설특보 없음".to_owned()
         } else {
@@ -862,7 +892,8 @@ pub(super) fn report_all(r: &R) -> Option<Map<String, Value>> {
         } else {
             format!(" · 그 밖에 {}", others.join(", "))
         }
-    ));
+    );
+    sit.push(format!("특보: {}", r.age.text(&names)));
     if text::truthy(&o.stage) {
         sit.push(text::do_text(&o.stage)?);
     }
@@ -885,11 +916,11 @@ pub(super) fn report_all(r: &R) -> Option<Map<String, Value>> {
     }
     sit.push(format!(
         "시군 비상단계(거제 · 통영은 자기 매뉴얼, 나머지는 거제 기준 준용 — 평시가 아닌 시군만): {} — 도 단계와 별개",
-        if up.is_empty() {
+        r.no_stage(&if up.is_empty() {
             "모든 시군 평시".to_owned()
         } else {
             up.join(" · ")
-        }
+        })
     ));
     // max(wet, key=fc_sum) — 같으면 앞의 것
     let mut top_fc: Option<&Row> = None;
@@ -908,7 +939,8 @@ pub(super) fn report_all(r: &R) -> Option<Map<String, Value>> {
         sit.push(sn);
     }
     sit.push(format!(
-        "앞으로 6시간: {}",
+        "앞으로 {}시간: {}",
+        o.have.hours(),
         match top_fc {
             Some(t) => format!(
                 "가장 많은 곳 {} {} {}㎜(최대 시간당 {}㎜)",
@@ -917,7 +949,7 @@ pub(super) fn report_all(r: &R) -> Option<Map<String, Value>> {
                 t.fc_sum?.g(),
                 t.fc_peak?.g()
             ),
-            None => "비 예보 거의 없음".into(),
+            None => o.no_rain_fc(),
         }
     ));
     let relay: Vec<&Row> = rows.iter().copied().filter(|x| x.relay).collect();
@@ -962,7 +994,7 @@ pub(super) fn report_all(r: &R) -> Option<Map<String, Value>> {
         imp.push(format!("홍수예보 발령: {}", few(xs?, 6)));
     }
     if imp.is_empty() {
-        imp.push("기준을 넘은 곳 없음".into());
+        imp.push(r.none("기준을 넘은 곳 없음"));
     }
     let t = tasks(
         r,
@@ -1011,7 +1043,7 @@ pub(super) fn report_all(r: &R) -> Option<Map<String, Value>> {
         secs.push(sec("별도 확인 필요", gp));
     }
     if look.is_empty() {
-        look.push("특별히 살펴볼 읍면동 없음".into());
+        look.push(r.none("특별히 살펴볼 읍면동 없음"));
     }
     secs.push(sec("살펴볼 곳", look));
     secs.push(sec("다음 확인", nxt));
@@ -1050,8 +1082,8 @@ pub(super) fn report_sigun(r: &R, sigun: &str) -> Option<Map<String, Value>> {
         .iter()
         .map(|p| p.get("name")?.as_str())
         .collect::<Option<_>>()?;
-    sit.push(format!(
-        "특보: {}{}",
+    let names = format!(
+        "{}{}",
         if al.is_empty() {
             "없음".to_owned()
         } else {
@@ -1062,13 +1094,14 @@ pub(super) fn report_sigun(r: &R, sigun: &str) -> Option<Map<String, Value>> {
         } else {
             format!(" · 예비 {}", pd.join(", "))
         }
-    ));
+    );
+    sit.push(format!("특보: {}", r.age.text(&names)));
     if text::truthy(&s.v["stage"]) {
         sit.push(text::do_text(&s.v["stage"])?);
     }
     let sd = r.sigun_stage(sigun, &al, &pd);
     sit.push(format!("시군 비상단계: {}", stage_text(sigun, &sd)?));
-    sit.push(outlook_text(&s.v["outlook"])?);
+    sit.push(outlook_text(&s.v["outlook"], true)?);
     if let Some(t) = s.v["tide"].as_str().filter(|t| !t.is_empty()) {
         sit.push(t.to_owned());
     }
@@ -1129,10 +1162,18 @@ pub(super) fn report_sigun(r: &R, sigun: &str) -> Option<Map<String, Value>> {
     let rv = &s.v["river"];
     if text::truthy(rv) && rv["stage"].as_i64()? >= 2 {
         imp.push(format!(
-            "하천 수위: {} {} 수위 이상({}m) — 하천변 통제 · 대피 판단 확인(홍수통제소 홍수정보)",
+            "하천 수위: {} {}{} 수위 이상({}m){} — 하천변 통제 · 대피 판단 확인(홍수통제소 홍수정보)",
             text::py_str(&rv["name"])?,
+            rv["late"]
+                .as_str()
+                .map_or(String::new(), |t| format!("{t} ")),
             rv_name(&rv["stage"])?,
-            Num::of(&rv["wl"])?.f2()
+            Num::of(&rv["wl"])?.f2(),
+            if rv["late"].is_string() {
+                ", 그 뒤 수위를 받지 못함"
+            } else {
+                ""
+            }
         ));
     }
     if !s.flood().is_empty() {
@@ -1140,7 +1181,7 @@ pub(super) fn report_sigun(r: &R, sigun: &str) -> Option<Map<String, Value>> {
         imp.push(format!("홍수예보 발령: {}", few(xs?, 6)));
     }
     if imp.is_empty() {
-        imp.push("기준을 넘은 곳 없음".into());
+        imp.push(r.none("기준을 넘은 곳 없음"));
     }
     let full_name = full(sigun);
     let sl = vec![s.clone()];

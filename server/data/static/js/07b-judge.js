@@ -44,7 +44,9 @@ function sjToggle(on = !SJ.open) {
   SJ.sg = SELS[0] || SJ.sg || "all";
   sjLoad();
 }
-async function sjLoad(onlyData) {
+/* keep — "auto"(5분마다 저절로) · "re"([다시 계산]): 받지 못해도 앞 판정을 남기고 머리에 까닭을 적는다 */
+async function sjLoad(onlyData, keep) {
+  SJ.tried = Date.now();
   const my = ++SJ.seq, sg = SJ.sg, qs = new URLSearchParams({ sigun: sg, k: SJ.k, add_h: SJ.addH, add_24: SJ.add24, series: 1, sb: SJ.basis, min: SJ.min, ...(SJ.sel ? { r: SJ.sel } : {}), ...(SJ.fresh ? { fresh: 1 } : {}) });
   SJ.fresh = false;                                      // 서버는 2분 남짓 같은 계산을 준다 — [다시 계산] 만 건너뛴다   // r — 걸러져도 고른 지구는 받는다
   if (!onlyData) {   // 처음 모을 때는 수십 초 걸린다 — 멈춘 것처럼 보이지 않게 움직이는 줄 · 지난 초 · 자리 잡은 뼈대
@@ -57,19 +59,64 @@ async function sjLoad(onlyData) {
     const one = sg === "all" ? "" : `?sigun=${encodeURIComponent(sg)}`;
     const [d, lg, ct, rp] = await Promise.all([getJson(`/api/judge?${qs}`), getJson(`/api/ai/decisions${one}`),
       onlyData ? null : fetch(`/api/contacts?sigun=${encodeURIComponent(sg)}`, { headers: { "x-pin": sjPin() }, cache: "no-store" }),
-      onlyData ? null : getJson(`/api/ai/report${one}`).catch(() => null)]);
+      onlyData && keep !== "auto" ? null : getJson(`/api/ai/report${one}`).catch(() => null)]);
     if (my !== SJ.seq) return;
-    Object.assign(SJ, { d, log: lg.rows });
+    if (keep === "auto" && sjHold()) { $("sj").classList.remove("busy"); SJ.tried = 0; return; }   // 받는 사이 글을 적기 시작했다 — 다음 시계(30초)에 다시
+    Object.assign(SJ, { d, log: lg.rows, bad: "" });
     if (!onlyData || !SJ.lg) SJ.lg = await getJson("/api/ai/landslide-guide").catch(() => SJ.lg || null);   // 산사태 단계별 할 일(위키)
     SJ.geo = await getJson("/api/geocode").catch(() => null);
     if (ct) SJ.ct = ct.status === 401 ? { pin: true } : ct.status === 429 ? { err: "잠금 번호를 여러 번 틀렸다 — 5분 뒤" } : await ct.json();
     if (!SJ.ct?.pin && !SJ.ct?.err) await sjRpList();
     if (rp) Object.assign(SJ, { q: rp.questions || [], llm: rp.llm ?? null, rep: rp });
-  } catch (e) { if (my === SJ.seq) $("sj-c").innerHTML = `<div class="sj-ld">못 모았다 — ${escH(e.message)}</div>`; $("sj").classList.remove("busy"); return; }
+  } catch (e) {
+    if (my !== SJ.seq) return;
+    $("sj").classList.remove("busy");
+    SJ.bad = `${new Date().toTimeString().slice(0, 5)} 새 판정을 받지 못함(${e.message})`;
+    if (keep && SJ.d) return sjAgo();
+    SJ.full ||= !onlyData;
+    $("sj-c").innerHTML = `<div class="sj-ld">못 모았다 — ${escH(e.message)}<small>1분 뒤 다시 받는다</small></div>`;
+    return;
+  }
+  if (!onlyData) SJ.full = false;
   $("sj").classList.remove("busy");
   if (!SJ.d.rows.some(r => r.id === SJ.sel)) SJ.sel = null;
-  sjRender();
+  if (keep === "auto") sjSame(); else sjRender();
 }
+/* 자동 갱신 — 창이 보이는 동안 5분마다 다시 받고(07e 와 같은 꼴, 만약에 값 그대로) 'N분 전' 은 30초마다 다시 적는다. 못 받았으면 1분마다.
+   글 칸에 커서가 있거나 적던 글이 남았을 때 · 위키 고치는 중 · 회신 문자 창 · 재생 중에는 미룬다 — 그동안에도 'N분 전' 은 흐른다 */
+const SJ_AUTO_MS = 5 * 60000, SJ_OLD_MIN = 10;
+const sjHold = () => !!(SJ_RP.rid || SJP.play || $("sj").querySelector(".wed")
+  || document.activeElement?.closest?.("#sj textarea, #sj select, #sj input:not([type=range]):not([type=checkbox])")
+  || [...$("sj").querySelectorAll("#sj-note input, #sj-ask input, .sj-pin input")].some(i => i.value));
+const sjAgoTxt = () => `${Math.max(0, Math.round((Date.now() - new Date(SJ.d.computed_at)) / 60000))}분 전 계산${SJ.bad ? ` · ${SJ.bad} — 앞 판정` : ""}`;
+const sjOld = () => !!SJ.bad || Date.now() - new Date(SJ.d.computed_at) > SJ_OLD_MIN * 60000;
+function sjAgo() {                                        // 머리의 'N분 전 계산' 만 다시 적는다
+  const e = $("sj-top").querySelector(".ago");
+  if (!e || !SJ.d?.computed_at) return;
+  e.textContent = sjAgoTxt();
+  e.classList.toggle("old", sjOld());
+}
+function sjClock() {
+  if (!SJ.open || document.hidden) return;
+  sjAgo();
+  if ($("sj").classList.contains("busy") || Date.now() - SJ.tried < (SJ.bad ? 60000 : SJ_AUTO_MS) || sjHold()) return;
+  return SJ.full ? sjLoad() : sjLoad(true, "auto");         // 처음 모으기를 못 했으면 연락처까지 처음부터
+}
+/* 같은 화면을 새 값으로 다시 그릴 때 — 스크롤 · 상세에 펼쳐 둔 칸은 그대로. 왼쪽 판(매뉴얼 · 기록)은 늦게 채워져 다 그린 뒤에 되돌린다 */
+function sjSame() {
+  const q = () => [...$("sj-d").querySelectorAll("details")], op = q().map(d => d.open), ys = ["sj-c", "sj-d", "sj-msgs"].map(i => [i, $(i)?.scrollTop || 0]);
+  const bd = () => $("sj-l").querySelector(".mbd"), by = bd()?.scrollTop || 0, tab = SJ.tab;
+  sjRender();
+  SJ.tabP?.then(() => { if (by && SJ.tab === tab && bd()) bd().scrollTop = by; });
+  const now = q();
+  if (now.length === op.length) now.forEach((d, i) => { d.open = op[i]; });
+  for (const [i, y] of ys) if ($(i)) $(i).scrollTop = y;
+}
+setInterval(sjClock, 30000);
+document.addEventListener("visibilitychange", sjClock);
+/* 받지 못한 자료 — 특보 글(늦었으면 '확인 못 함(마지막 12.26. 17:18 — 없음)', 서버 alertage 와 같은 글) · 머리 아래 작은 줄(d.warn, AWS 기준이면 강수 빠짐은 관측소 것) */
+const sjAlTxt = (o, names) => (!o?.alert_late ? names : o.alert_at ? `확인 못 함(마지막 ${o.alert_at} — ${names})` : "확인 못 함(받은 적 없음)");
+const sjWarn = d => (SJ.basis === "aws" ? [...(d.warn || []).filter(x => !(d.warn_rain || []).includes(x)), ...(d.warn_aws || [])] : d.warn || []);
 /* 현장 회신 현황 — 지구 → 마지막 요청의 단계 표(reply.rounds). 이름 · 번호가 들어 있어 잠금 번호 뒤(/api/reply/list), 판정 자료와 섞지 않는다 */
 async function sjRpList() {
   try {
@@ -233,7 +280,8 @@ function sjLsChip(r) {
 }
 const sjLsSrc = p => `<p class="lsrc">출처: 위키 <span class="wk">${escH(p)}</span></p>`;
 const sjLsList = xs => (xs?.length ? `<ul class="lsl">${xs.map(x => `<li>${escH(x)}</li>`).join("")}</ul>` : `<p class="mute">위키에 해당 단계 조치가 없다</p>`);
-const sjLsAt = x => (x?.at ? ` <span class="mute">${escH(String(x.at).replace("T", " ").slice(0, 16))}</span>` : "");
+const sjLsAt = x => (!x?.at ? "" : x.late ? ` <span class="mute">(마지막 ${escH(String(x.at).replace("T", " ").slice(5, 16))} — ${escH(x.last || "모름")})</span>`
+  : ` <span class="mute">${escH(String(x.at).replace("T", " ").slice(0, 16))}</span>`);
 const sjLsBox = (title, stage, sub, body) => `<details class="lsx v${SJ_LSV[stage] || 0}"><summary><span>${title}</span> <b class="lsb v${SJ_LSV[stage] || 0}">${escH(stage)}</b>${sub}`
   + ` <em>${escH(stage)} 단계에서 해야 할 일</em></summary><div class="lsd">${body}</div></details>`;
 const sjLsLine = (title, txt) => `<div class="lsx"><div class="lsn"><span>${title}</span> ${txt}</div></div>`;
@@ -246,7 +294,8 @@ function sjLandslide(r) {
   let out = "";
   // (a) 산림청 — 시군 단위 예측정보 · 발령
   const fsub = ` <span class="mute">${escH(r.sigun)} · 예측정보 ${escH(fs.pred?.stage ?? "모름")}${sjLsAt(fs.pred)} · 발령 ${escH(fs.issued?.stage ?? "모름")}${sjLsAt(fs.issued)}</span>`;
-  if (fs.stage == null) out += sjLsLine("산림청", `<span class="mute">예측정보 · 발령을 받지 못했다(호우 · 태풍 특보 때 받는다)</span>`);
+  if (fs.stage == null && (fs.pred?.late || fs.issued?.late)) out += sjLsLine("산림청", `<b class="lsb v0">모름</b>${fsub} <span class="mute">— 호우 · 태풍 특보 때만 받는다</span>`);
+  else if (fs.stage == null) out += sjLsLine("산림청", `<span class="mute">예측정보 · 발령을 받지 못했다(호우 · 태풍 특보 때 받는다)</span>`);
   else if (fs.stage === "없음") out += sjLsLine("산림청", `<b class="lsb v0">없음</b>${fsub}`);
   else {
     const mean = find("forest", fs.stage), res = find("resident", fs.stage), ph = G?.phrases?.sections || [];
@@ -280,7 +329,7 @@ function sjGroup(g) {
   const subs = g.rows.slice(0, sel ? 99 : 4).map(r => {
     const b = sjB(r), p0 = SJ.ct?.people?.[r.id]?.[0];
     return `<button class="sb${r.id === SJ.sel ? " on" : ""}" data-r="${escH(r.id)}"><b>${escH(sjName(r))}</b><span>${escH(sjAddr(r).replace(`${r.emd} `, ""))}</span>`
-      + `<em><i class="t${sjLv(b.top)}" title="${r.where === "지구" ? "이 지구 자리 비로 판정" : "읍면동 기준"}">${b.top}%${r.where === "지구" ? "" : "*"}</i> ${b.site != null ? `지구 기준 <i class="t${sjLv(b.site)}">${b.site_slide ? (b.site >= 100 ? "발령 중" : "발령 없음") : `${b.site}%`}</i>` : ""}</em>`
+      + `<em><i class="t${sjLv(b.top)}" title="${r.where === "지구" ? "이 지구 자리 비로 판정" : "읍면동 기준"}">${b.top}%${r.where === "지구" ? "" : "*"}</i> ${b.site != null || b.site_unk ? `지구 기준 <i class="t${sjLv(b.site ?? 0)}">${b.site_unk ? (b.site >= 100 ? "앞서 받은 발령" : "발령 모름") : b.site_slide ? (b.site >= 100 ? "발령 중" : "발령 없음") : `${b.site}%`}</i>` : ""}</em>`
       + (r.soil ? `<em class="soil s-${r.soil.st}" title="지구 기준의 토양함수 ${r.soil.need}% — 산림청 예측정보(시군)로">토양 ${SJ_SOIL[r.soil.st]}</em>` : "")
       + sjLsChip(r) + sjTfChips(r.terrain, 2)
       + (SJ.rp?.[r.id] ? `<em class="rpst${SJ.rp[r.id].round.warn ? " w" : ""}" title="현장 회신 — ${escH(SJ.rp[r.id].round.now)}">${escH(sjRpTag(SJ.rp[r.id].round))}</em>` : "")
@@ -302,7 +351,7 @@ function sjDetail() {
   const stg = SJ_STG.map(s => {
     const c = b.st[s];
     if (!c) return "";
-    return `<div class="sx"><div class="sxh"><b>${s}</b>${sjPct(c)}<span>${sjEtaTxt(c) === "넘음" ? "기준 넘음" : c.eta ? `${c.eta}시 도달 예상` : c.unk ? "자료 없음" : "내일 24시까지 넘지 않음"}</span></div>
+    return `<div class="sx"><div class="sxh"><b>${s}</b>${sjPct(c)}<span>${sjEtaTxt(c) === "넘음" ? "기준 넘음" : c.eta ? `${c.eta}시 도달 예상` : c.unk ? "자료 없음" : r.fc6h == null ? "예보를 받지 못해 언제 넘을지 모름" : r.later ? "내일 24시까지 넘지 않음" : `앞으로 ${SJ.d.fc_n || 6}시간 안에는 넘지 않음`}</span></div>
       <div class="rl">${escH(c.rule)}${c.partial ? " · 모르는 조건은 빼고 계산" : ""}</div>${sjParts(c.parts || [])}</div>`;
   }).join("");
   const ppl = SJ.ct?.people?.[r.id] || [];
@@ -319,7 +368,7 @@ function sjDetail() {
   const sl = r.slide && (r.slide.fcst || r.slide.pred);
   return `<div class="dbar"><button class="bk" data-unsel>← 단계 시간표</button><button class="dpm" data-dpop aria-pressed="${SJ.dpop}" title="${SJ.dpop ? "오른쪽에 고정해 보기" : "가운데 큰 창(팝업)으로 보기"} — 고른 것을 기억한다" aria-label="상세 보기 바꾸기 — 오른쪽 고정 · 팝업">${SJ.dpop ? "◨" : "⧉"}</button>`
     + `<button class="dx" data-unsel title="닫기 (Esc)" aria-label="상세 닫기">✕</button></div><div class="dt"><div class="dh"><b>${escH(sjName(r))}</b><span>${escH(r.sigun)} ${escH(sjAddr(r))}</span><span>${escH(r.kind || r.fam)}${r.shelter && r.shelter !== "–" ? ` · 대피 ${escH(r.shelter)}` : ""}</span>
-      ${sl ? `<span class="slb">산사태${escH((r.slide.fcst || r.slide.pred).kind)} ${r.slide.fcst ? "예보" : "예측"} 발령 중</span>` : ""}</div>
+      ${sl ? `<span class="slb">산사태${escH((r.slide.fcst || r.slide.pred).kind)} ${r.slide.fcst ? "예보" : "예측"} ${r.slide.late ? "앞서 받은 발령 — 지금은 확인 못 함" : "발령 중"}</span>` : ""}</div>
     <div class="dsec"><h5>위치</h5>${sjMapHtml(r)}${r.pos ? `<p>${r.pos[0].toFixed(5)}, ${r.pos[1].toFixed(5)} <span class="mute">— 지번 필지 중심</span></p>` : ""}
       <p class="mute">${r.where === "지구" ? "판정 비 = 이 지구 자리(둘레 1.5km 가장 많이 온 칸) · 예보는 읍면동"
         : `${r.pos ? "지구 자리 비를 아직 못 받아" : SJ.geo?.state === "받는 중" ? `지구 위치 받는 중(${SJ.geo.done}/${SJ.geo.total}) —` : "지구 위치가 없어"} 읍면동에서 가장 많이 온 칸으로 판정`}</p></div>
@@ -329,14 +378,15 @@ function sjDetail() {
     <div class="dsec"><h5>담당</h5>${who}${rpl}${sjRpBox(r)}</div>
     <div class="dsec"><h5>판정 · ${SJ_BN[SJ.basis]} 기준 <span class="mute">(조건이 '그리고'면 가장 덜 찬 것이 그 기준의 %)</span></h5>${stg}
       ${o ? `<p class="mute">${SJ_BN[SJ.basis === "grid" ? "aws" : "grid"]} 기준이면 ${SJ_STG.map(s => o.st[s] ? `${s} ${o.st[s].pct}%` : "").filter(Boolean).join(" · ")}</p>` : ""}</div>
-    ${r.rule ? `<div class="dsec"><h5>지구 기준 (원문) ${b.site != null ? sjPct({ pct: b.site }) : ""}</h5><div class="rl">${escH(r.rule)}</div>
+    ${r.rule ? `<div class="dsec"><h5>지구 기준 (원문) ${b.site != null ? sjPct({ pct: b.site }) : b.site_unk ? sjPct({ unk: true, pct: 0 }) : ""}</h5><div class="rl">${escH(r.rule)}</div>
       ${b.series?.site?.length ? `<p><b>${escH(siteText(b.series.site, SJ.d?.regions?.[r.fam]).replace("이 지구 자체 기준: ", "숫자로: "))}</b></p>` : ""}
-      ${b.site_slide ? `<p class="mute">산사태 예보 발령이 기준 — ${b.site >= 100 ? "발령 중" : "발령 없음"}</p>` : sjParts(b.site_parts || [])}
+      ${b.site_slide ? `<p class="mute">산사태 예보 발령이 기준 — ${b.site_unk ? (b.site >= 100 ? "앞서 받은 발령, 지금은 확인 못 함" : "발령 여부를 받지 못함(호우 · 태풍 특보 때만 받는다)") : b.site >= 100 ? "발령 중" : "발령 없음"}</p>` : sjParts(b.site_parts || [])}
       ${r.soil ? `<div class="soilx s-${r.soil.st}"><b>토양함수 ${r.soil.need}% — ${SJ_SOIL[r.soil.st]}</b><span>${r.soil.now ? `산림청 예측정보(${escH(r.sigun)} 시군 단위): 지수 ${escH(r.soil.now)}` : "산림청 예측정보를 받지 못함(호우 · 태풍 특보 때만 받는다)"}</span>
         ${r.soil.st === "check" ? `<span>80~100% 사이라 이 숫자로는 못 가린다 — 산사태정보시스템에서 이 읍면동 지수 확인</span>` : ""}</div>` : ""}
       <p class="mute">원문 조건 중 가장 많이 찬 것을 % 로 — 토양함수는 산림청 예측정보(주의보 80% · 경보 100%)로 명백한 것만</p></div>` : ""}
     <div class="dsec"><h5>강수 (누적 · 시간당)</h5>${["grid", "aws"].map(k => r.b[k] ? `<div class="rn${k === SJ.basis ? " on" : ""}"><span>${SJ_BN[k]}</span><b>${r.b[k].rain["24h"] ?? "—"}㎜ · ${r.b[k].rain["1h"] ?? "—"}㎜/h</b><em>3시간 ${r.b[k].rain["3h"] ?? "—"}㎜</em></div>` : "").join("")}
-      ${r.fc6h != null ? `<div class="rn"><span>앞으로</span><b>6시간 ${r.fc6h}㎜</b><em>${r.later ? `그 뒤 오늘 ${r.later.today} · 내일 ${r.later.tomorrow}㎜` : ""}</em></div>` : ""}</div>
+      ${r.fc6h != null ? `<div class="rn"><span>앞으로</span><b>${SJ.d.fc_n || 6}시간 ${r.fc6h}㎜</b><em>${r.later ? `그 뒤 오늘 ${r.later.today} · 내일 ${r.later.tomorrow}㎜` : ""}</em></div>`
+        : SJ.d.fc_n === 0 ? `<div class="rn"><span>앞으로</span><em>초단기예보를 받지 못함</em></div>` : ""}</div>
     ${recs.length ? `<div class="dsec"><h5>이 묶음 기록</h5>${recs.slice(0, 6).map(x => `<div class="lg"><time>${x.at.slice(11, 16)}</time><b>${escH(x.act)}</b> ${escH(x.stage || "")} ${escH(x.note || "")}<i data-del="${x.id}">✕</i></div>`).join("")}</div>` : ""}</div>`;
 }
 /* 왼쪽 탭 — 지금 할 일(규칙 보고) · 위키 문서(문서 서식) · 물어보기 · 판단 기록 */
@@ -469,13 +519,16 @@ function sjRender() {
   if (!d) return;
   const all = SJ.sg === "all", h = d.head, gs = sjGroups(), n100 = gs.filter(g => g.met).length;
   const RVN = ["정상", "관심", "주의보", "경보", "심각"];
-  const hud = [["특보", all ? "" : (h?.alerts || []).join(" · ") || "없음"], ["넘은 묶음", `${n100}`],
-    ...(h?.river ? [[h.river.name.replace(/^[가-힣]+[시군]\(|\)$/g, ""), `${(+h.river.v).toFixed(2)}m ${RVN[h.river.stage] || ""}`]] : []),
-    ...(h ? [["앞으로 6시간", `${h.fc6h}㎜`], ["오늘 · 내일 더", `${h.later.today} · ${h.later.tomorrow}㎜`]] : []),
+  const wn = sjWarn(d), rl = h?.river?.late;               // 하천 — 묵은 값이면 잰 시각을 붙이고, 기준 아래였으면 '모름'
+  const hud = [["특보", all ? "" : sjAlTxt(d, (h?.alerts || []).join(" · ") || "없음")], ["넘은 묶음", `${n100}`],
+    ...(h?.river ? [[h.river.name.replace(/^[가-힣]+[시군]\(|\)$/g, ""), rl && !(h.river.stage > 0) ? `모름(${rl} 값 ${(+h.river.v).toFixed(2)}m)`
+      : `${(+h.river.v).toFixed(2)}m ${rl ? `${rl} ` : ""}${RVN[h.river.stage] || ""}`]] : []),
+    ...(h ? [[`앞으로 ${d.fc_n || 6}시간`, h.fc6h == null ? "예보 받지 못함" : `${h.fc6h}㎜`],
+      ["오늘 · 내일 더", h.later ? `${h.later.today} · ${h.later.tomorrow}㎜` : "예보 받지 못함"]] : []),
     ...(d.landslide?.level ? [["산사태 위기경보(참고 추정)", d.landslide.level]] : [])].filter(x => x[1])
     .map(([k, v]) => `<div><em>${escH(k)}</em><b>${escH(String(v))}</b></div>`).join("");
   $("sj-top").innerHTML = `<h2><select id="sj-sg" aria-label="시군">${["all", ...ORDER_GN()].map(s => `<option value="${s}"${s === SJ.sg ? " selected" : ""}>${s === "all" ? "경남 전체" : s}</option>`).join("")}</select></h2>
-    <div class="ttl">상황판단<br><span>${d.tm ? `${+d.tm.slice(4, 6)}.${+d.tm.slice(6, 8)}. ${d.tm.slice(8, 10)}:${d.tm.slice(10, 12)} 실황` : ""}${d.computed_at ? ` · <span title="서버가 판정을 센 시각 — 2분 남짓 같은 계산을 다시 준다">${Math.max(0, Math.round((Date.now() - new Date(d.computed_at)) / 60000))}분 전 계산</span> <button class="g" id="sj-re" title="캐시를 건너뛰고 지금 다시 센다(경남 전체는 수 초~수십 초)">다시 계산</button>` : ""}</span></div>
+    <div class="ttl">상황판단<br><span>${d.tm ? `${+d.tm.slice(4, 6)}.${+d.tm.slice(6, 8)}. ${d.tm.slice(8, 10)}:${d.tm.slice(10, 12)} 실황` : ""}${d.computed_at ? ` · <span class="ago${sjOld() ? " old" : ""}" title="서버가 판정을 센 시각 — 5분마다 저절로 다시 받는다(글을 적는 동안은 미룬다). 서버는 2분 남짓 같은 계산을 준다">${escH(sjAgoTxt())}</span> <button class="g" id="sj-re" title="캐시를 건너뛰고 지금 다시 센다(경남 전체는 수 초~수십 초)">다시 계산</button>` : ""}</span></div>
     <div class="hud">${hud}</div>
     <span class="seg">${["grid", "aws"].map(k => `<button data-bs="${k}" class="${SJ.basis === k ? "on" : ""}">${SJ_BN[k]}</button>`).join("")}</span>
     <label class="cut" title="불러올 범위 — 지금 또는 예보(초단기 포함)로 이 % 까지 오를 수 있는 지구만 서버에서 모은다(빠르다)">불러오기<select id="sj-min" aria-label="불러올 범위">${[0, 30, 50, 70, 90].map(v => `<option value="${v}"${v === SJ.min ? " selected" : ""}>${v ? `${v}% 이상만` : "전부"}</option>`).join("")}</select></label>
@@ -488,7 +541,8 @@ function sjRender() {
         <div class="kn"><span></span><button id="sj-k0" class="g">처음대로</button><button id="sj-wok" class="g">닫기</button></div></div></div>
     <button class="aib${SJ.ai ? " on" : ""}" id="sj-aib" title="AI 묻기 — 떠 있는 창">AI 묻기</button>
     <span class="pn"><button data-pane="l" class="${SJ.pane.l ? "on" : ""}" title="왼쪽 패널(단계판 · 매뉴얼) 열기 · 닫기 — [" aria-label="왼쪽 패널 열기 · 닫기">◧</button><button data-pane="r" class="${SJ.pane.r ? "on" : ""}" title="오른쪽 패널(시간표 · 지구 상세) 열기 · 닫기 — ]" aria-label="오른쪽 패널 열기 · 닫기">◨</button></span>
-    ${SJ_SOLO ? "" : `<button class="x" id="sj-x" aria-label="닫기 (Esc)">✕</button>`}`;
+    ${SJ_SOLO ? "" : `<button class="x" id="sj-x" aria-label="닫기 (Esc)">✕</button>`}
+    ${wn.length || h?.river_miss ? `<p class="sj-wn" role="status">${escH([...wn, h?.river_miss && `수위를 받지 못함: ${h.river_miss}`].filter(Boolean).join(" · "))}</p>` : ""}`;
   sjPane("l", SJ.pane.l); sjPane("r", SJ.pane.r);
   let cur = -1, body = "";
   const shown = SJ.more ? gs : gs.filter((g, i) => g.sec < 3 || i < 60);
@@ -499,13 +553,13 @@ function sjRender() {
   $("sj-c").innerHTML = `<div class="sjp" id="sj-plot">${sjPlotInner()}</div>${d.min && d.n_all > d.rows.length ? `<div class="sj-flt" role="status">전체 ${d.n_all}곳 중 ${d.rows.length}곳만 — 지금 · 예보(초단기 포함)로 ${d.min}% 까지 오를 수 있는 곳 <button id="sj-all">전부 보기</button></div>` : ""}<div class="lh"><span>읍면동 · 유형</span><span>통제</span><span>사전대피</span><span>긴급대피</span><span>도달</span><span>지구</span></div>`
     + (body || `<div class="sj-ld">${SJ.cut.on ? `${SJ.cut.pct}% 이상인 곳이 없다` : "지구가 없다"}</div>`)
     + (gs.length > shown.length ? `<button class="more" id="sj-more">나머지 ${gs.length - shown.length}묶음 더 보기</button>` : "")
-    + `<p class="mute foot">좌표가 있는 지구는 그 자리 비, 없으면(*) 읍면동 최대 칸 · 예보는 읍면동 · 색: 50 · 70 · 80 · 90 · 100% 이상</p>`;
+    + `<p class="mute foot">좌표가 있는 지구는 그 자리 비, 없으면(*) 읍면동 최대 칸 · 예보는 읍면동 · 색: 50 · 70 · 80 · 90 · 100% 이상${SJ.basis === "aws" && d.aws_drop ? ` · 빠진 시간이 많은 관측소 ${d.aws_drop}곳은 뺌` : ""}</p>`;
   $("sj-d").innerHTML = sjDetail();
   sjDpop(); sjMapDraw();
   if (!$("sj-l").querySelector(".mtab")) $("sj-l").innerHTML = `<div class="mtab"></div><div class="mbd"></div>`;
   $("sj-l").querySelector(".mtab").innerHTML = sjTabs().map(n => `<button data-tab="${escH(n)}" data-tip="${escH(n)}" aria-label="${escH(n)}">`
     + `<svg viewBox="0 0 16 16" aria-hidden="true">${SJ_TI[n] || SJ_TI.book}</svg><span>${escH(SJ_TN[n] || n)}</span></button>`).join("");
-  sjTab(sjTabs().includes(SJ.tab) ? SJ.tab : "단계판");
+  SJ.tabP = sjTab(sjTabs().includes(SJ.tab) ? SJ.tab : "단계판");
   if (SJ.ai) sjAiDraw();
 }
 function sjMin(v) { SJ.min = v; try { localStorage.setItem("gn-sj-min", v); } catch {} sjLoad(); }
@@ -747,7 +801,7 @@ $("sj").addEventListener("click", async ev => {
   if (ct) { const r = SJ.d.rows.find(x => x.id === SJ.sel), [who, how] = ct.dataset.ct.split("|"); sjDecide({ sigun: r.sigun, emd: r.emd, fam: r.fam, act: "메모", note: `연락(${how}) — 지구 ${sjName(r)} 담당${who}` }); return; }
   if (t.closest("#sj-more")) { SJ.more = true; return sjRender(); }
   if (t.closest("#sj-all")) return sjMin(0);
-  if (t.closest("#sj-re")) { SJ.fresh = true; return sjLoad(true); }
+  if (t.closest("#sj-re")) { SJ.fresh = true; return sjLoad(true, "re"); }
   if (t.closest("#sj-cog") || t.closest("#sj-wok")) { SJ.wopen = t.closest("#sj-cog") ? !SJ.wopen : false; $("sj-wpop").hidden = !SJ.wopen; return; }
   if (t.closest("#sj-k0")) { Object.assign(SJ, { k: 1, addH: 0, add24: 0 }); return sjLoad(true); }
   const del = t.closest("[data-del]");

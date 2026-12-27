@@ -75,9 +75,10 @@ fn zf(x: Option<Num>) -> Num {
     x.filter(|v| v.truthy()).unwrap_or(Num::I(0))
 }
 
-/// aireport._calm — 비가 없고 올 우려도 없다
+/// aireport._calm — 비가 없고 올 우려도 없다(특보 · 예보 · 강수를 받지 못했으면 그렇게 말할 수 없다)
 fn calm(r: &R, o: &Ov, rows: &[&Row], hit: bool) -> bool {
     !(hit
+        || o.blind
         || o.groups
             .iter()
             .any(|g| g["name"].as_str().is_some_and(main_al))
@@ -110,15 +111,20 @@ fn quiet(
     let now = format!(
         "호우특보 없음 · 기준을 넘은 곳 없음 · {}",
         match top.and_then(|t| t.fc_sum.filter(|v| v.truthy()).map(|f| (t, f))) {
-            Some((t, f)) => format!("앞으로 6시간 가장 많은 곳 {} {}㎜", t.sigun, f.g()),
-            None => "앞으로 6시간 비 예보 거의 없음".into(),
+            Some((t, f)) => format!(
+                "앞으로 {}시간 가장 많은 곳 {} {}㎜",
+                o.have.hours(),
+                t.sigun,
+                f.g()
+            ),
+            None => format!("앞으로 {}시간 {}", o.have.hours(), o.no_rain_fc()),
         }
     );
     let mut items = vec![now];
     items.extend(
         outlook_lines(rows, 2)?
             .into_iter()
-            .filter(|x| !x.contains("큰 비 없음")),
+            .filter(|x| !x.contains("모두 큰 비 없음")),
     );
     items.extend(tide_summary(r)?);
     let mut m = hdr(o, sigun, &format!("{title} — 지금은 해당 없음"));
@@ -242,14 +248,14 @@ pub(super) fn meeting(r: &R, sigun: Option<&str>) -> Option<Map<String, Value>> 
     let mg = main_groups(&o)?;
     let mut wx = vec![format!(
         "특보: {}{}",
-        if mg.is_empty() {
+        r.age.text(&if mg.is_empty() {
             "호우 · 대설특보 없음".to_owned()
         } else {
             mg.iter()
                 .map(|(n, s)| format!("{n} {}개 시군", s.len()))
                 .collect::<Vec<_>>()
                 .join(" · ")
-        },
+        }),
         if o.computed {
             " (산출 · 가상)"
         } else {
@@ -277,7 +283,7 @@ pub(super) fn meeting(r: &R, sigun: Option<&str>) -> Option<Map<String, Value>> 
             x.r24.g()
         );
         if let Some(f) = x.fc_sum.filter(|v| v.truthy()) {
-            s += &format!(" · 앞으로 6시간 {}㎜", f.g());
+            s += &format!(" · 앞으로 {}시간 {}㎜", o.have.hours(), f.g());
         }
         wx.push(s);
     }
@@ -288,7 +294,7 @@ pub(super) fn meeting(r: &R, sigun: Option<&str>) -> Option<Map<String, Value>> 
     }
     let hit = hits(&sits, &["긴급대피", "사전대피"], &["met"])?;
     let mut dis = if hit.is_empty() {
-        vec!["대피 기준 해당 없음".to_owned()]
+        vec![r.none("대피 기준 해당 없음")]
     } else {
         let mut pairs: Vec<(&str, &str)> = Vec::new();
         for (a, b, _, _) in &hit {
@@ -333,7 +339,7 @@ pub(super) fn meeting(r: &R, sigun: Option<&str>) -> Option<Map<String, Value>> 
     }
     let mut decide = vec![format!(
         "비상근무 단계 — 지금 기준 {} → {name}(주재 {chair}) ([[상황판단회의]] · [[위기경보와 비상단계]])",
-        st.unwrap_or("상시대비")
+        st.map_or_else(|| r.no_stage("상시대비"), str::to_owned)
     )];
     if !risk_sg.is_empty() {
         decide.push(format!(
@@ -540,7 +546,7 @@ pub(super) fn dept(r: &R, sigun: Option<&str>) -> Option<Map<String, Value>> {
         "지금 단계",
         vec![format!(
             "{} — {}",
-            st.unwrap_or("초기대응 이전(주의보 없음)"),
+            st.map_or_else(|| r.no_stage("초기대응 이전(주의보 없음)"), str::to_owned),
             cut(
                 if st == Some("초기대응") {
                     cget("초기대응")
@@ -660,7 +666,7 @@ pub(super) fn evac(r: &R, sigun: Option<&str>) -> Option<Map<String, Value>> {
         e_items.push(format!("{a} {} {f}: {}", b.name, rule(c)?));
     }
     if e_items.is_empty() {
-        e_items.push("없음".into());
+        e_items.push(r.none("없음"));
     }
     let mut p_items = Vec::new();
     for (a, b, f, c) in pre.iter().take(12) {
@@ -672,7 +678,12 @@ pub(super) fn evac(r: &R, sigun: Option<&str>) -> Option<Map<String, Value>> {
         ));
     }
     if p_items.is_empty() {
-        p_items.push("없음".into());
+        // 사전대피는 예보로 본다 — 예보를 못 받았으면 '없음' 이 아니다
+        p_items.push(if o.have.n == 0 {
+            o.no_rain_fc()
+        } else {
+            r.none("없음")
+        });
     }
     let mut tgt = Vec::new();
     for (a, b, f, _) in emerg.iter().chain(&pre) {
@@ -707,7 +718,7 @@ pub(super) fn evac(r: &R, sigun: Option<&str>) -> Option<Map<String, Value>> {
     }
     let mut tgt: Vec<String> = super::dedup(tgt).into_iter().take(20).collect();
     if tgt.is_empty() {
-        tgt.push("해당 지구 없음".into());
+        tgt.push(r.none("해당 지구 없음"));
     }
     let mut secs = vec![
         sec("긴급대피 기준 — 실황으로 해당", e_items),
@@ -780,6 +791,8 @@ pub(super) fn control(r: &R, sigun: Option<&str>) -> Option<Map<String, Value>> 
         let sb = r.sites_by(x.sigun)?;
         let on = if x.alerts.iter().any(|a| a.starts_with("호우")) {
             "호우특보 발령 — 통제 기준 해당"
+        } else if r.age.late {
+            "특보 조회 실패"
         } else {
             "특보 없음"
         };
@@ -847,11 +860,17 @@ pub(super) fn control(r: &R, sigun: Option<&str>) -> Option<Map<String, Value>> 
     let mut secs = vec![
         sec(
             "지하차도 · 지하공간",
-            or(under, 20, "특보 시군에 지하공간 우려지역 없음"),
+            or(
+                under,
+                20,
+                &r.age
+                    .miss()
+                    .unwrap_or_else(|| "특보 시군에 지하공간 우려지역 없음".into()),
+            ),
         ),
         sec(
             "지하공간 15분 강우 높은 곳",
-            or(hot15, 10, "15분 14㎜ 넘은 지하공간 읍면동 없음"),
+            or(hot15, 10, &r.none("15분 14㎜ 넘은 지하공간 읍면동 없음")),
         ),
     ];
     if !fld.is_empty() {
@@ -867,7 +886,9 @@ pub(super) fn control(r: &R, sigun: Option<&str>) -> Option<Map<String, Value>> 
         or(
             rv,
             10,
-            "하천 통제 · 대피 기준을 넘은 곳 없음(30㎜/h 3시간 지속 예보 · 누적 200㎜ + 30㎜/h)",
+            &r.none(
+                "하천 통제 · 대피 기준을 넘은 곳 없음(30㎜/h 3시간 지속 예보 · 누적 200㎜ + 30㎜/h)",
+            ),
         ),
     ));
     secs.push(sec(
@@ -981,7 +1002,7 @@ pub(super) fn msg(r: &R, sigun: Option<&str>) -> Option<Map<String, Value>> {
     let mut secs = vec![sec(
         &format!("긴급재난문자 기준({}) — 기상청 송출", r.cbs_rule()),
         if cbs.is_empty() {
-            vec!["해당 없음".into()]
+            vec![r.none("해당 없음")]
         } else {
             cbs
         },
@@ -1022,14 +1043,14 @@ pub(super) fn brief(r: &R, sigun: Option<&str>) -> Option<Map<String, Value>> {
     let head = vec![
         format!(
             "{t} 현재 · 특보 {}{}",
-            if mg.is_empty() {
+            r.age.text(&if mg.is_empty() {
                 "없음".to_owned()
             } else {
                 mg.iter()
                     .map(|(n, s)| format!("{n} {}개 시군({})", s.len(), s.join("·")))
                     .collect::<Vec<_>>()
                     .join(" · ")
-            },
+            }),
             if o.computed {
                 " (산출 · 가상)"
             } else {
@@ -1040,7 +1061,7 @@ pub(super) fn brief(r: &R, sigun: Option<&str>) -> Option<Map<String, Value>> {
             "도 비상단계: {}",
             o.stage_name()
                 .filter(|s| !s.is_empty())
-                .unwrap_or("상시대비")
+                .map_or_else(|| r.no_stage("상시대비"), str::to_owned)
         ),
     ];
     let mut by24: Vec<&&Row> = rows.iter().collect();
@@ -1070,11 +1091,11 @@ pub(super) fn brief(r: &R, sigun: Option<&str>) -> Option<Map<String, Value>> {
         ));
     }
     if rain.is_empty() {
-        rain.push("비 없음".into());
+        rain.push(r.none("비 없음"));
     }
     let hit = hits(&sits, &["긴급대피", "사전대피", "통제"], &["met"])?;
     let mut act = if hit.is_empty() {
-        vec!["기준 해당 없음".to_owned()]
+        vec![r.none("기준 해당 없음")]
     } else {
         let xs: Option<Vec<String>> = hit
             .iter()
@@ -1108,13 +1129,16 @@ pub(super) fn brief(r: &R, sigun: Option<&str>) -> Option<Map<String, Value>> {
         ));
     }
     if fcl.is_empty() {
-        fcl.push("비 예보 거의 없음".into());
+        fcl.push(o.no_rain_fc());
     }
     let secs = vec![
         sec("1. 개요", head),
         sec("2. 시군별 강우(읍면동 최대 칸 · 격자 500m)", rain),
         sec("3. 기준 해당 · 조치", act),
-        sec("4. 전망(초단기 앞으로 6시간)", fcl),
+        sec(
+            &format!("4. 전망(초단기 앞으로 {}시간)", o.have.hours()),
+            fcl,
+        ),
         sec(
             "서식",
             vec![

@@ -7,9 +7,10 @@
 use chrono::NaiveDateTime;
 use serde_json::{Map, Value, json};
 
-use super::{Ctx, Emd, Group, alert_data, build, found, groups, ladder, num::Num, text};
+use super::{Ctx, Emd, Group, alert_data, build, data_warn, found, groups, ladder, num::Num, text};
 use crate::{
-    clock, forecast,
+    clock,
+    forecast::{self, Have},
     gridcalc::{self, Asked},
     layers,
     meeting::SIGUN_FULL,
@@ -61,9 +62,11 @@ fn best(rows: &[Value], key: &str) -> Option<Vec<(String, Num)>> {
     Some(out)
 }
 
-/// 파이썬 판 aireport.overview 가운데 근접 목록이 쓰는 것 — (줄 세운 시군들, 격자 시각, 사건 묶음이 보는 특보 이름)
+/// 파이썬 판 aireport.overview 가운데 근접 목록이 쓰는 것 — (줄 세운 시군들, 격자 시각, 사건 묶음이 보는 특보 이름, 늦거나 빠진 자료의 글)
 #[allow(clippy::type_complexity)]
-fn overview(cx: &Ctx) -> anyhow::Result<Option<(Vec<Row>, NaiveDateTime, Vec<String>)>> {
+fn overview(
+    cx: &Ctx,
+) -> anyhow::Result<Option<(Vec<Row>, NaiveDateTime, Vec<String>, Vec<String>)>> {
     let Some(w) = Asked::emdwin(cx.cache, cx.con)? else {
         return Ok(None);
     };
@@ -86,6 +89,7 @@ fn overview(cx: &Ctx) -> anyhow::Result<Option<(Vec<Row>, NaiveDateTime, Vec<Str
         return Ok(None);
     };
     let fc = forecast::forecast(cx.con, 6, clock::now(), None)?;
+    let have = Have::read(cx.con, &fc, clock::now())?;
     let mut fcs: Vec<(String, &Value)> = Vec::new();
     for r in fc
         .get("sigun")
@@ -98,7 +102,7 @@ fn overview(cx: &Ctx) -> anyhow::Result<Option<(Vec<Row>, NaiveDateTime, Vec<Str
         };
         super::put(&mut fcs, s.to_owned(), r);
     }
-    let Some(al) = alert_data(cx.con)? else {
+    let Some((al, age)) = alert_data(cx.con)? else {
         return Ok(None);
     };
     let Some(gs) = groups(&al) else {
@@ -187,7 +191,19 @@ fn overview(cx: &Ctx) -> anyhow::Result<Option<(Vec<Row>, NaiveDateTime, Vec<Str
             .find(|(k, _)| k == sg)
             .map_or(&empty, |(_, v)| v);
         let zf = |x: Option<Num>| x.filter(|v| v.truthy()).unwrap_or(Num::I(0));
-        if text::outlook(&al_t, &pd_t, [&sh[0], &sh[1]], v3, zf(fsum), zf(fpeak), now).is_none() {
+        if text::outlook(
+            &al_t,
+            &pd_t,
+            [&sh[0], &sh[1]],
+            v3,
+            zf(fsum),
+            zf(fpeak),
+            now,
+            &age,
+            &have,
+        )
+        .is_none()
+        {
             return Ok(None);
         }
         let lv = if alerts.contains(&"호우경보") {
@@ -225,7 +241,8 @@ fn overview(cx: &Ctx) -> anyhow::Result<Option<(Vec<Row>, NaiveDateTime, Vec<Str
                     .unwrap_or(std::cmp::Ordering::Equal),
             )
     });
-    Ok(Some((out, now, names)))
+    let warn = data_warn(&w, &age, &have, &cx.mem.river, clock::now());
+    Ok(Some((out, now, names, warn)))
 }
 
 /// ai.alert_times(groups, sg) · 그 시군 예비특보(호우 · 태풍) — outlook 입력
@@ -282,11 +299,16 @@ struct Scan {
     out: Vec<(String, Found)>,
     stages: Value,
     names: Vec<String>,
+    /// 판정에 쓴 강수 격자의 시각
+    tm: NaiveDateTime,
+    /// 늦거나 빠진 자료의 글(정상이면 비어 있다)
+    warn: Vec<String>,
 }
 
-/// 파이썬 판 aiwatch._scan — None 이면 장담 못 함
+/// 파이썬 판 aiwatch._scan — None 이면 장담 못 함.
+/// 특보를 오래 확인하지 못한 동안에는 마지막 특보로 센 단계 · 충족이 그대로 남는다(`alertage`) — 5분 알림이 단계 내림을 쏟지 않는다
 fn scan(cx: &Ctx) -> anyhow::Result<Option<Scan>> {
-    let Some((rows, _, names)) = overview(cx)? else {
+    let Some((rows, tm, names, warn)) = overview(cx)? else {
         return Ok(None);
     };
     let local = chrono::Local::now().naive_local();
@@ -382,7 +404,13 @@ fn scan(cx: &Ctx) -> anyhow::Result<Option<Scan>> {
             scan_emd(&mut out, sg, e)?;
         }
     }
-    Ok(Some(Scan { out, stages, names }))
+    Ok(Some(Scan {
+        out,
+        stages,
+        names,
+        tm,
+        warn,
+    }))
 }
 
 /// 알릴 만한 것 하나 — 파이썬 판 `_scan` 의 `열쇠: (상태, (시군, 읍면동, 유형, 단계, 기준))` 와 `_GAP[열쇠]["pct"]`
@@ -420,7 +448,14 @@ pub(crate) fn job(cx: &Ctx) -> anyhow::Result<Option<Scanned>> {
 
 /// 파이썬 판 aiwatch.snapshot(근접 목록) — None 이면 넘긴다
 pub fn snapshot(cx: &Ctx) -> anyhow::Result<Option<Value>> {
-    let Some(Scan { out, stages, .. }) = scan(cx)? else {
+    let Some(Scan {
+        out,
+        stages,
+        tm,
+        warn,
+        ..
+    }) = scan(cx)?
+    else {
         return Ok(None);
     };
     let mut items: Vec<(String, Found)> = out;
@@ -456,8 +491,11 @@ pub fn snapshot(cx: &Ctx) -> anyhow::Result<Option<Value>> {
         })
         .collect();
     Ok(Some(json!({
-        "at": clock::now().format("%m.%d %H:%M").to_string(), "n": list.len(), "stage": stage_item,
+        // at 은 강수 자료의 시각(답을 만든 때는 calc) — 세 시간 전 자료를 방금 것처럼 보이지 않게
+        "at": tm.format("%m.%d %H:%M").to_string(), "calc": clock::now().format("%m.%d %H:%M").to_string(),
+        "n": list.len(), "stage": stage_item,
         "sigun": sgs, "items": list, "stages": stages["sigun"], "do": stages["do"],
+        "alert_at": stages["alert_at"], "alert_late": stages["alert_late"], "warn": warn,
     })))
 }
 

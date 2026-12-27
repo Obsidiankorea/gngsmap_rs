@@ -153,6 +153,7 @@ fn state(tag: &str) -> PathBuf {
     con.execute_batch(
         "CREATE TABLE setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
          CREATE TABLE snapshot (kind TEXT, base_time TEXT, fetched_at TEXT, payload TEXT);
+         CREATE TABLE collect_log (kind TEXT PRIMARY KEY, ok_at TEXT, tried_at TEXT, ok INTEGER, detail TEXT);
          CREATE TABLE app_user (id INTEGER PRIMARY KEY, login TEXT UNIQUE NOT NULL, name TEXT NOT NULL DEFAULT '',
            role TEXT NOT NULL, sigun TEXT, pw TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, created TEXT,
            last_login TEXT, pending INTEGER NOT NULL DEFAULT 0, must_change INTEGER NOT NULL DEFAULT 0);
@@ -285,6 +286,9 @@ async fn switch_on_answers_only_when_sure() {
     assert!(by);
     assert_eq!(v["do"], Value::Null);
     assert_eq!(v["sigun"]["거제"]["stage"], "평시");
+    // 특보를 받은 적이 없는 DB — '해당 특보 없음' 이라 하지 않는다
+    assert_eq!(v["alert_late"], json!(true));
+    assert_eq!(v["sigun"]["거제"]["why"], "특보 확인 못 함(받은 적 없음)");
     let (_, by, v) = get("/api/settings/ai-wiki").await;
     assert!(by);
     assert_eq!(

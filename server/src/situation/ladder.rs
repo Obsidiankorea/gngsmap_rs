@@ -183,6 +183,10 @@ pub struct River {
     pub name: String,
     pub wl: Option<Num>,
     pub thr: Vec<Option<Num>>,
+    /// 묵은 값(90분 넘음) — 이미 넘은 단계만 믿고 나머지는 모름
+    pub late: bool,
+    /// 홍수통제소 자료 자체를 오래 못 받음 — 홍수예보도 모름
+    pub old: bool,
 }
 
 /// 파이썬 `_riv`
@@ -191,6 +195,9 @@ fn riv(rv: Option<&River>, need: usize) -> Option<(&'static str, Option<Value>)>
         return Some(("unknown", None));
     };
     let n = need as i64;
+    if rv.late && rv.stage < n {
+        return Some(("unknown", None));
+    }
     let s = if rv.stage >= n {
         "met"
     } else if rv.stage == n - 1 {
@@ -223,7 +230,7 @@ fn riv(rv: Option<&River>, need: usize) -> Option<(&'static str, Option<Value>)>
 fn fld(rv: Option<&River>, lvs: &[Num], need: i64) -> &'static str {
     if lvs.iter().any(|l| l.ge(Num::I(need))) {
         "met"
-    } else if rv.is_some() {
+    } else if rv.is_some_and(|r| !r.old) {
         "no"
     } else {
         "unknown"
@@ -264,6 +271,7 @@ pub fn ladders(
     rules: &Rules,
     night: bool,
     alerts: &[String],
+    alert_late: bool,
     rv: Option<&River>,
     fld_lv: &[Num],
     plv: Option<Num>,
@@ -290,6 +298,12 @@ pub fn ladders(
         st(fpk, u("사전대피_예보시우량"))
     };
     let hoou = alerts.iter().any(|a| a.starts_with("호우"));
+    // 특보를 오래 확인하지 못했으면 '아님' 이 아니라 '모름'(앞에서 걸린 것은 그대로 충족)
+    let al = |met: bool| match (met, alert_late) {
+        (true, _) => "met",
+        (false, true) => "unknown",
+        (false, false) => "no",
+    };
     let fpk_ok = if fcap { None } else { fpk };
     let cum = |label: &str, v: Option<Num>, need: Num| {
         part(label, v, need, "㎜", eta(v, need, r.hours, r.labels))
@@ -393,11 +407,7 @@ pub fn ladders(
         line(
             "긴급대피",
             "호우경보 · 태풍경보 발령".into(),
-            if alerts.iter().any(|a| a == "호우경보" || a == "태풍경보") {
-                "met"
-            } else {
-                "no"
-            },
+            al(alerts.iter().any(|a| a == "호우경보" || a == "태풍경보")),
             None,
         ),
         line(
@@ -429,12 +439,7 @@ pub fn ladders(
     let (u15, uf) = (u("사전대피_15분"), u("사전대피_예보시우량"));
     let (e15, eh) = (u("긴급대피_15분"), u("긴급대피_시우량"));
     let under = vec![
-        line(
-            "통제",
-            "(지하차도) 호우특보 발령".into(),
-            if hoou { "met" } else { "no" },
-            None,
-        ),
+        line("통제", "(지하차도) 호우특보 발령".into(), al(hoou), None),
         line(
             "사전대피",
             format!("15분 {}㎜↑ + 시간당 {}㎜↑ 예보", u15.repr(), uf.repr()),

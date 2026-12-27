@@ -5,7 +5,7 @@ use chrono::{Duration, NaiveDateTime, Timelike};
 use serde_json::{Value, json};
 
 use super::num::Num;
-use crate::{gridcalc, gridnum::round_n, py};
+use crate::{alertage::Age, forecast::Have, gridcalc, gridnum::round_n, py};
 
 // ── 전망(outlook) ───────────────────────────────────────────────────
 
@@ -80,12 +80,18 @@ pub struct Outlook {
     level: &'static str,
     score: Num,
     parts: Vec<Part>,
+    /// 받지 못한 자료의 글(특보 · 단기예보 · 초단기) — 정상이면 비어 있다
+    miss: Vec<String>,
+    /// '큰 비 없음' 을 말할 수 있는(제때 받은) 자료 이름
+    had: Vec<&'static str>,
 }
 
 /// 단기예보 한 날 — (max, tmfc)
 pub type Short = Option<(Num, Value)>;
 
 /// 파이썬 판 ai.outlook. alerts = (이름, 발표 시각 글), pending = (이름, tmfc 글) — 호우 · 태풍 예비특보만 넣어 준다.
+/// `have` 는 예보를 얼마나 쥐고 있나 — '앞으로 N시간' 의 N 과, 못 받은 예보를 '큰 비 없음' 으로 읽지 않는 데 쓴다.
+#[allow(clippy::too_many_arguments)]
 pub fn outlook(
     alerts: &[(String, String)],
     pending: &[(String, String)],
@@ -94,6 +100,8 @@ pub fn outlook(
     fc_sum: Num,
     fc_peak: Num,
     now: NaiveDateTime,
+    age: &Age,
+    have: &Have,
 ) -> Option<Outlook> {
     let seen = r3.add(fc_sum).f();
     let mut parts = Vec::new();
@@ -165,7 +173,7 @@ pub fn outlook(
         let big = fc_sum.ge(Num::I(60)) || fc_peak.ge(Num::I(30));
         parts.push(Part {
             src: "초단기",
-            name: format!("앞으로 6시간 {}㎜", fc_sum.g()),
+            name: format!("앞으로 {}시간 {}㎜", have.hours(), fc_sum.g()),
             at: None,
             age: None,
             sev: if big { 0.8 } else { 0.5 },
@@ -182,7 +190,21 @@ pub fn outlook(
     let score = parts
         .first()
         .map_or(Num::I(0), |p| Num::F(round_n(p.w * p.sev, 2)));
-    let level = if score.f() >= 0.7 {
+    // 받지 못한 자료 — 걸린 것이 하나도 없을 때 '낮음' 이 아니라 '모름' 이다
+    let (mut miss, mut had) = (Vec::new(), Vec::new());
+    for (name, m) in [
+        ("특보", age.miss()),
+        ("단기예보", have.short_miss()),
+        ("초단기", have.vsrt_miss()),
+    ] {
+        match m {
+            Some(m) => miss.push(m),
+            None => had.push(name),
+        }
+    }
+    let level = if parts.is_empty() && !miss.is_empty() {
+        "모름"
+    } else if score.f() >= 0.7 {
         "높음"
     } else if score.f() >= 0.3 {
         "주의"
@@ -193,6 +215,8 @@ pub fn outlook(
         level,
         score,
         parts,
+        miss,
+        had,
     })
 }
 
@@ -206,7 +230,12 @@ impl Outlook {
                        "backed": p.backed, "w": p.w})
             })
             .collect();
-        json!({"level": self.level, "score": self.score.json(), "parts": parts})
+        let mut out = json!({"level": self.level, "score": self.score.json(), "parts": parts});
+        if !self.miss.is_empty() {
+            out["miss"] = json!(self.miss);
+            out["had"] = json!(self.had);
+        }
+        out
     }
 
     /// 파이썬 판 ai.outlook_text
@@ -226,20 +255,35 @@ impl Outlook {
             };
             format!("{} {at} 발표({how})", x.name)
         };
-        let tail = if self.parts.is_empty() {
-            " — 특보 · 단기예보 · 초단기 모두 큰 비 없음".to_owned()
-        } else {
-            format!(
-                " — {}",
-                self.parts
-                    .iter()
-                    .take(3)
-                    .map(one)
-                    .collect::<Vec<_>>()
-                    .join(" · ")
-            )
-        };
-        format!("전망 {}{tail}", self.level)
+        let parts: Vec<String> = self.parts.iter().take(3).map(one).collect();
+        format!(
+            "전망 {} — {}",
+            self.level,
+            outlook_tail(&parts, &self.miss, &self.had)
+        )
+    }
+}
+
+/// 전망 글의 뒤 — 걸린 것들, 없으면 '모두 큰 비 없음'. 받지 못한 자료가 있으면 그 자료까지 '없음' 이라 하지 않는다
+pub fn outlook_tail(parts: &[String], miss: &[impl AsRef<str>], had: &[impl AsRef<str>]) -> String {
+    let join = |xs: Vec<&str>| xs.join(" · ");
+    let head = if !parts.is_empty() {
+        parts.join(" · ")
+    } else if miss.is_empty() {
+        return "특보 · 단기예보 · 초단기 모두 큰 비 없음".to_owned();
+    } else if had.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "{} 큰 비 없음",
+            join(had.iter().map(AsRef::as_ref).collect())
+        )
+    };
+    let tail = join(miss.iter().map(AsRef::as_ref).collect());
+    match (head.is_empty(), tail.is_empty()) {
+        (_, true) => head,
+        (true, false) => format!("{tail} — 확인 필요"),
+        (false, false) => format!("{head} · {tail} — 확인 필요"),
     }
 }
 
@@ -282,6 +326,14 @@ pub fn fld_text(s: &Value) -> Option<String> {
     )
 }
 
+/// 묵은 수위의 단계 — 기준을 넘었던 값은 '14:10 경보(4.20m)', 아니면 '모름(14:10 값 2.10m)'
+pub fn late_stage(stage: usize, wl: Num, at: &str) -> String {
+    match RV_NAME.get(stage).filter(|_| stage >= 1) {
+        Some(n) => format!("{at} {n}({}m)", wl.f2()),
+        None => format!("모름({at} 값 {}m)", wl.f2()),
+    }
+}
+
 /// 파이썬 판 ai.river_text — rv 는 situation 의 river 값(JSON), fld 는 홍수예보 지점들
 pub fn river_text(rv: &Value, fld: &[Value]) -> Option<String> {
     let tail = if fld.is_empty() {
@@ -303,19 +355,23 @@ pub fn river_text(rv: &Value, fld: &[Value]) -> Option<String> {
         .ok()
         .filter(|s| *s < RV_NAME.len())?;
     let wl = Num::of(&rv["wl"])?;
+    // 묵은 값 — '정상' 이라 하지 않는다. 이미 기준을 넘었던 값은 잰 시각을 붙여 남긴다
+    let late = rv.get("late").and_then(Value::as_str);
     let mut s = format!(
-        "하천 수위(홍수통제소 원시값): {} {}m {}",
+        "하천 수위(홍수통제소 원시값): {} {}",
         rv["name"].as_str()?,
-        wl.f2(),
-        RV_NAME[stage]
+        match late {
+            None => format!("{}m {}", wl.f2(), RV_NAME[stage]),
+            Some(at) => format!("{} — 그 뒤 수위를 받지 못함", late_stage(stage, wl, at)),
+        }
     );
-    let gap = Num::opt(rv.get("gap"))?;
+    let gap = Num::opt(rv.get("gap"))?.filter(|_| late.is_none());
     if let Some(g) = gap
         && stage < 4
     {
         s += &format!(" · {} 수위까지 {}m", RV_NAME[stage + 1], g.repr());
     }
-    if let Some(d) = Num::opt(rv.get("d1h"))?
+    if let Some(d) = Num::opt(rv.get("d1h"))?.filter(|_| late.is_none())
         && d.truthy()
     {
         s += &format!(
@@ -328,6 +384,30 @@ pub fn river_text(rv: &Value, fld: &[Value]) -> Option<String> {
         " (기준 수위 있는 {}곳 중 기준에 가장 가까운 곳)",
         rv["n"].as_i64()?
     );
+    // 대표 말고도 값이 끊긴 관측소 — 물에 잠겨 끊긴 곳일 수 있다
+    if let Some(gone) = rv.get("gone").and_then(Value::as_array) {
+        let xs: Option<Vec<String>> = gone
+            .iter()
+            .take(3)
+            .map(|x| {
+                Some(format!(
+                    "{}({} 뒤)",
+                    x["name"].as_str()?,
+                    x["late"].as_str()?
+                ))
+            })
+            .collect();
+        let more = gone.len().saturating_sub(3);
+        s += &format!(
+            " · 수위를 받지 못함: {}{}",
+            xs?.join(", "),
+            if more > 0 {
+                format!(" 외 {more}곳")
+            } else {
+                String::new()
+            }
+        );
+    }
     let mut dm = Vec::new();
     for d in rv["dams"].as_array()? {
         let out = Num::opt(d.get("out"))?;
@@ -343,11 +423,14 @@ pub fn river_text(rv: &Value, fld: &[Value]) -> Option<String> {
             let out = Num::of(d.get("out")?)?.round1();
             let up = truthy(d.get("up")?);
             xs.push(format!(
-                "{} {}㎥/s{}{}",
+                "{} {}㎥/s{}{}{}",
                 py_str(d.get("name")?)?,
                 out.g(),
                 if truthy(d.get("rise")?) { "▲" } else { "" },
-                if up { "(위쪽)" } else { "" }
+                if up { "(위쪽)" } else { "" },
+                d.get("late")
+                    .and_then(Value::as_str)
+                    .map_or(String::new(), |t| format!("({t} 값)"))
             ));
         }
         s += &format!(" · 댐·보 방류: {}", xs.join(", "));
@@ -440,15 +523,19 @@ pub fn tide_of(st: &Value, sigun: &str) -> Option<Option<Value>> {
     Some(None)
 }
 
-/// 파이썬 판 tide.text(r, fc6h)
-pub fn tide_text(r: &Value, fc6h: Num, spring: Option<&Value>) -> Option<Option<String>> {
-    tide_line(r, Some(fc6h), Some(spring))
+/// 파이썬 판 tide.text(r, fc6h) — `fc` 는 (앞으로 몇 시간, 그 비). 초단기예보를 못 받았으면 None(비 이야기를 하지 않는다)
+pub fn tide_text(
+    r: &Value,
+    fc: Option<(usize, Num)>,
+    spring: Option<&Value>,
+) -> Option<Option<String>> {
+    tide_line(r, fc, Some(spring))
 }
 
 /// 파이썬 판 tide.text(r, fc6h=None|값, spring=참|거짓) — spring 이 None 이면 spring=False
 pub fn tide_line(
     r: &Value,
-    fc6h: Option<Num>,
+    fc: Option<(usize, Num)>,
     spring: Option<Option<&Value>>,
 ) -> Option<Option<String>> {
     if !truthy(r) {
@@ -489,8 +576,8 @@ pub fn tide_line(
             lab(next)?
         );
     }
-    if let Some(fc6h) = fc6h {
-        out += &format!(" · 앞으로 6시간 비 {}㎜", fc6h.g());
+    if let Some((n, mm)) = fc {
+        out += &format!(" · 앞으로 {n}시간 비 {}㎜", mm.g());
     }
     let top = r.get("top")?;
     if truthy(top) && truthy(top.get("stage")?) {
@@ -533,4 +620,46 @@ pub fn do_text(d: &Value) -> Option<String> {
 /// 시각 `HH` 가 취약시간대(21~06시)인가
 pub fn night(t: NaiveDateTime) -> bool {
     t.hour() >= 21 || t.hour() < 6
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 못 받은 자료까지 '모두 큰 비 없음' 이라고 하지 않는다 — 다 받은 날은 글이 그대로
+    #[test]
+    fn outlook_says_unknown_when_forecast_is_missing() {
+        let t = |s: &str| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();
+        let now = t("2026-12-26 17:20");
+        let ago = |m: i64| Age::new(Some(now - Duration::minutes(m)), now, 30);
+        let fc = json!({"tmfc": "202612261700", "labels": ["18시", "19시", "20시", "21시", "22시", "23시"]});
+        let have = |fc: &Value, short: &str| Have::of(fc, Some(short.to_owned()), now);
+        let out = |age: &Age, have: &Have, sum: f64| {
+            let (s, z) = (Num::F(sum), Num::I(0));
+            outlook(&[], &[], [&None, &None], z, s, z, now, age, have).unwrap()
+        };
+        let ok = out(&ago(2), &have(&fc, "2026122614"), 0.0);
+        assert_eq!(
+            ok.text(),
+            "전망 낮음 — 특보 · 단기예보 · 초단기 모두 큰 비 없음"
+        );
+        assert!(ok.json().get("miss").is_none());
+        // 초단기 · 단기 모두 못 받음
+        let none = json!({"tmfc": "202612251700", "labels": []});
+        let x = out(&ago(2), &have(&none, "2026122402"), 0.0);
+        assert_eq!(
+            x.text(),
+            "전망 모름 — 특보 큰 비 없음 · 단기예보를 받지 못함(마지막 발표 24일 2시) · 초단기예보를 받지 못함(마지막 발표 25일 17시) — 확인 필요"
+        );
+        // 특보만 못 받음
+        let x = out(&ago(600), &have(&fc, "2026122614"), 0.0);
+        assert!(
+            x.text()
+                .starts_with("전망 모름 — 단기예보 · 초단기 큰 비 없음 · 특보 조회 실패(")
+        );
+        // 예보가 세 시간 치만 남았으면 '앞으로 3시간'
+        let three = json!({"tmfc": "202612261400", "labels": ["18시", "19시", "20시"]});
+        let x = out(&ago(2), &have(&three, "2026122614"), 40.0);
+        assert!(x.text().contains("앞으로 3시간 40㎜"), "{}", x.text());
+    }
 }

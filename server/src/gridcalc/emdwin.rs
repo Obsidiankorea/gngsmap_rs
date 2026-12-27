@@ -131,11 +131,74 @@ pub(super) fn idw_surface(pts: &[(f64, f64, f64)]) -> Option<Vec<f64>> {
     Some(full)
 }
 
-/// 파이썬 판 gridview.aws_frame(hours)["arr"] — 누적 구간의 관측소 합(기상청 + 경남 AWS, 가장 최근 매분까지)을 IDW 로. 값 있는 곳이 없으면 None.
-fn aws_frame(cx: &Cx, hours: i64) -> Res<Option<Vec<f64>>> {
+/// 파이썬 판 gridview.aws_frame(hours) — 누적 구간의 관측소 합(기상청 + 경남 AWS, 가장 최근 매분까지)을 IDW 로. 값 있는 곳이 없으면 면이 None.
+fn aws_frame(cx: &Cx, hours: i64) -> Res<(Option<Vec<f64>>, Kept)> {
     let base = super::kma_gn_base()?;
     let st = super::acc_station_values(cx, hours, None, &base, super::Upto::Minute)?;
-    Ok(idw_surface(&station_pts(&st, &["ok", "part"])?))
+    let k = kept_pts(&st)?;
+    Ok((idw_surface(&k.pts), k))
+}
+
+/// 누적 면에 쓸 관측소와 뺀 것
+pub(super) struct Kept {
+    pub pts: Vec<(f64, f64, f64)>,
+    /// 빠진 시간이 많아 뺀 관측소 수
+    pub drop: usize,
+    /// 관측소 대부분이 똑같이 빠진 시간 수(가운데값) — 자료가 통째로 끊긴 몫
+    pub miss: i64,
+}
+
+/// 관측소 합(`station_sums`) → 누적 면에 쓸 것. 일부만 받은 합(part)을 온전한 합으로 쓰면 둘레 읍면동까지 낮아지므로,
+/// 남들보다 빠진 시간이 창의 10%를 넘는 곳은 뺀다(그 자리는 가까운 이웃이 메운다). 모두 똑같이 빠진 때(끊김)는 뺄 것이 없어 앞과 같다.
+/// 이웃으로 메운 값보다 이미 많은 일부 합은 버리지 않는다(적어도 그만큼은 왔다).
+pub(super) fn kept_pts(st: &Map<String, Value>) -> Res<Kept> {
+    let at = |k: &str| super::dt(st.get(k).and_then(Value::as_str).or_pass()?);
+    let hours = (at("tm")? - at("from")?).num_hours() + 1;
+    let rows = st.get("rows").and_then(Value::as_array).or_pass()?;
+    let miss_of = |s: &Value| s["miss"].as_i64().unwrap_or(0);
+    let used = |s: &&Value| matches!(s["q"].as_str(), Some("ok" | "part")) && s["v"].is_number();
+    let mut all: Vec<i64> = rows.iter().filter(used).map(miss_of).collect();
+    all.sort_unstable();
+    let miss = all.get(all.len() / 2).copied().unwrap_or(0);
+    let (mut pts, mut part) = (Vec::new(), Vec::new());
+    for s in rows.iter().filter(used) {
+        let p = (
+            s["x"].as_f64().or_pass()?,
+            s["y"].as_f64().or_pass()?,
+            s["v"].as_f64().or_pass()?,
+        );
+        if (miss_of(s) - miss) * 10 > hours {
+            part.push(p);
+        } else {
+            pts.push(p);
+        }
+    }
+    let n = pts.len();
+    let mut drop = 0;
+    for p in part {
+        if idw_at(&pts[..n], p.0, p.1).is_none_or(|v| p.2 >= v) {
+            pts.push(p);
+        } else {
+            drop += 1;
+        }
+    }
+    Ok(Kept { pts, drop, miss })
+}
+
+/// 한 자리의 IDW 값(가까운 8곳 — `idw_surface` 와 같은 무게). 관측소가 없으면 None
+fn idw_at(pts: &[(f64, f64, f64)], x: f64, y: f64) -> Option<f64> {
+    let mut near: Vec<(f64, f64)> = pts
+        .iter()
+        .map(|&(px, py, v)| ((x - px).powi(2) + (y - py).powi(2), v))
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut num, mut den) = (0.0, 0.0);
+    for (d2, v) in near.into_iter().take(IDW_K) {
+        let w = 1.0 / d2.max(0.25);
+        num += w * v;
+        den += w;
+    }
+    (den > 0.0).then(|| num / den)
 }
 
 /// 관측소 줄(`rows`) 중 q 가 ok · part(또는 `only` 하나)이고 값이 있는 것 → (x, y, v)
@@ -169,7 +232,8 @@ pub(super) fn aws_layer(cx: &Cx, hours: i64, since: Option<&str>) -> Res<super::
     let base = super::kma_gn_base()?;
     let (want, _) = acc_keys(cx, hours, since)?;
     let st = super::acc_station_values(cx, hours, since, &base, super::Upto::Minute)?;
-    let pts = station_pts(&st, &["ok", "part"])?;
+    let k = kept_pts(&st)?;
+    let pts = k.pts;
     let live = st.get("live").and_then(Value::as_str).map(str::to_owned);
     let Some(arr) = idw_surface(&pts) else {
         return super::lookup("값이 있는 관측소가 없다");
@@ -184,6 +248,9 @@ pub(super) fn aws_layer(cx: &Cx, hours: i64, since: Option<&str>) -> Res<super::
     ]);
     if let Some(l) = live {
         f.insert("live".into(), json!(l));
+    }
+    if k.drop > 0 {
+        f.insert("drop".into(), json!(k.drop));
     }
     Ok(super::Frame {
         grid: gridnum::Grid::Hr,
@@ -303,13 +370,25 @@ pub(super) fn emd_windows(
             o.insert(k, v);
         }
     };
+    // 창마다 빠진 정시 수 — 상황판단 · 위험 목록 · 보고가 '실제보다 낮을 수 있음' 을 적는다. 가장 새 정시는 받은 것이라 늘 들어 있다
+    let mut miss: Map<String, Value> = Map::new();
+    let mut drop = 0;
     for h in WINDOWS {
         let tot = if basis == "aws" {
-            match aws_frame(cx, h as i64)? {
+            let (t, k) = aws_frame(cx, h as i64)?;
+            drop = drop.max(k.drop);
+            // 막 지난 정시의 관측소 값은 격자보다 몇 분 늦게 온다 — 한 시간은 빠진 것으로 치지 않는다
+            miss.insert(format!("{h}h"), json!(if k.miss > 1 { k.miss } else { 0 }));
+            match t {
                 Some(t) => t,
                 None => continue,
             }
         } else {
+            let gone = want[want.len().saturating_sub(h)..]
+                .iter()
+                .filter(|k| !have.contains(k))
+                .count();
+            miss.insert(format!("{h}h"), json!(gone));
             let from = frames.len().saturating_sub(h);
             match sum(&frames[from..], tail.as_deref()) {
                 Some(t) => t,
@@ -363,8 +442,11 @@ pub(super) fn emd_windows(
     let mut out = json!({
         "tm": tk.clone().unwrap_or_else(|| last.clone()), "hourly_to": last, "tail": tk,
         "m15_tm": k15.last(), "windows": WINDOWS, "missing": want.len() - have.len(),
-        "rows": rows, "basis": basis,
+        "miss": miss, "rows": rows, "basis": basis,
     });
+    if basis == "aws" {
+        out["drop"] = json!(drop);
+    }
     if points.is_some() {
         out["pts"] = Value::Object(pts);
     }
@@ -436,7 +518,9 @@ pub async fn ante(
 
 #[cfg(test)]
 mod tests {
-    use super::{GEO, around, idw_surface};
+    use serde_json::{Map, Value, json};
+
+    use super::{GEO, around, idw_surface, kept_pts};
 
     /// 관측소 하나면 경남 칸은 모두 그 값(반올림), 밖은 0 · 관측소 없음은 None
     #[test]
@@ -472,6 +556,52 @@ mod tests {
         assert_eq!(a[i], 15.0);
         let a = idw_surface(&[p(-1.0, 10.0), p(3.0, 20.0)]).unwrap();
         assert!(a[i] < 15.0);
+    }
+
+    fn sums(rows: &[(f64, f64, i64)]) -> Map<String, Value> {
+        let rows: Vec<Value> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, &(x, v, miss))| {
+                let q = if miss == 0 { "ok" } else { "part" };
+                json!({"stn": i.to_string(), "x": x, "y": 0.0, "v": v, "q": q, "miss": miss})
+            })
+            .collect();
+        json!({"tm": "202612261700", "from": "202612251800", "rows": rows})
+            .as_object()
+            .unwrap()
+            .clone()
+    }
+
+    /// 일부만 받은 합 — 남들보다 많이 빠진 곳은 빼고, 이웃보다 이미 많으면 남기고, 모두 똑같이 빠졌으면 앞과 같다
+    #[test]
+    fn part_sums_do_not_pull_neighbours_down() {
+        // 다 받은 날 — 하나도 빼지 않는다(정상일 때 그대로)
+        let all = [(0.0, 80.0, 0), (10.0, 90.0, 0), (20.0, 70.0, 0)];
+        let k = kept_pts(&sums(&all)).ok().unwrap();
+        assert_eq!((k.pts.len(), k.drop, k.miss), (3, 0, 0));
+        // 한 곳만 24시간 중 10시간 빠져 5㎜ — 뺀다. 2시간(10% 안)은 쓴다
+        let k = kept_pts(&sums(&[
+            (0.0, 80.0, 0),
+            (10.0, 5.0, 10),
+            (20.0, 70.0, 2),
+            (30.0, 60.0, 0),
+            (40.0, 65.0, 0),
+        ]))
+        .ok()
+        .unwrap();
+        assert_eq!((k.pts.len(), k.drop, k.miss), (4, 1, 0));
+        assert!(k.pts.iter().all(|p| p.2 != 5.0));
+        // 빠졌어도 이웃보다 많이 왔으면 남긴다(적어도 그만큼은 왔다)
+        let k = kept_pts(&sums(&[(0.0, 80.0, 0), (10.0, 120.0, 10), (20.0, 70.0, 0)]))
+            .ok()
+            .unwrap();
+        assert_eq!((k.pts.len(), k.drop), (3, 0));
+        // 모두 5시간 빠짐(통째로 끊김) — 뺄 것이 없고, 빠진 시간 수를 알린다
+        let k = kept_pts(&sums(&[(0.0, 80.0, 5), (10.0, 90.0, 5), (20.0, 70.0, 5)]))
+            .ok()
+            .unwrap();
+        assert_eq!((k.pts.len(), k.drop, k.miss), (3, 0, 5));
     }
 
     #[test]

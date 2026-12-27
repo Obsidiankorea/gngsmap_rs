@@ -8,9 +8,29 @@
 //!   (예: 주의보 예측정보 15% 이상)을 경남 18개 시군의 예측정보로 센다. 비율 숫자는 위키 글에서 읽고(`wiki::guide::ratios`),
 //!   위키에 없으면 단계를 정하지 않는다. 산림청이 실제 낸 위기경보와 다를 수 있다.
 
+use chrono::{NaiveDateTime, TimeDelta};
 use serde_json::{Map, Value, json};
 
 use crate::wiki::guide::{AlertRow, Pred};
+
+/// 산림청 산사태 자료를 이만큼(시간) 넘게 못 받았으면 '없음' 이 아니라 '모름' — 받기는 호우 · 태풍 특보 때만 한다(`crate::safety`)
+const OLD_H: i64 = 3;
+
+/// `/api/safety` 의 `at.<k>`(isoformat) 가 묵었나 — 사다리 · 지구 카드 · 산사태 단계 칸 · 위기경보 추정이 같이 쓴다
+pub fn old(at: NaiveDateTime, now: NaiveDateTime) -> bool {
+    now - at > TimeDelta::hours(OLD_H)
+}
+
+/// 그 자료(`pred` · `fcst`)를 언제 받았나(글 그대로)와 그것이 묵었나 — 받은 적이 없으면 None. 시각을 못 읽으면 묵은 것으로 친다
+pub fn got<'v>(safety: &'v Value, k: &str, now: NaiveDateTime) -> Option<(&'v str, bool)> {
+    let at = safety
+        .get("at")
+        .and_then(|a| a.get(k))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())?;
+    let t = NaiveDateTime::parse_from_str(at, "%Y-%m-%dT%H:%M:%S%.f").ok();
+    Some((at, t.is_none_or(|t| old(t, now))))
+}
 
 /// 경남 시군 수 — 위기경보 비율의 분모(위키: '18개 시군이면 15% ≈ 3곳')
 pub const SIGUN_N: u32 = 18;
@@ -32,14 +52,14 @@ fn rank_name(r: u8) -> &'static str {
     ["없음", "주의보", "예비경보", "경보"][usize::from(r.min(3))]
 }
 
-/// 그 목록(`pred` · `fcst`)에서 시군 `sg` 의 지금 단계 — None = 그 자료를 받은 적이 없다(모름)
-fn one(safety: &Value, k: &str, sg: &str) -> Option<Value> {
+/// 그 목록(`pred` · `fcst`)에서 시군 `sg` 의 지금 단계 — None = 그 자료를 받은 적이 없다(모름).
+/// 묵었으면(3시간) 단계는 '모름' 이고 `last` 에 마지막 단계, `got` 에 그것을 받은 때를 둔다
+fn one(safety: &Value, k: &str, sg: &str, now: NaiveDateTime) -> Option<Value> {
     let list = safety.get(k).and_then(Value::as_array);
-    let got_at = safety
-        .get("at")
-        .and_then(|a| a.get(k))
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty());
+    let (got_at, late) = match got(safety, k, now) {
+        Some((at, late)) => (Some(at), late),
+        None => (None, false),
+    };
     if got_at.is_none() && list.is_none_or(Vec::is_empty) {
         return None;
     }
@@ -55,6 +75,12 @@ fn one(safety: &Value, k: &str, sg: &str) -> Option<Value> {
             best = Some((r, x));
         }
     }
+    if late {
+        let last = best.map_or(0, |(r, _)| r);
+        return Some(
+            json!({"stage": "모름", "rank": null, "at": got_at, "late": true, "last": rank_name(last)}),
+        );
+    }
     Some(match best {
         Some((r, x)) => {
             json!({"stage": rank_name(r), "rank": r, "at": x.get("at").cloned().unwrap_or(Value::Null)})
@@ -64,12 +90,15 @@ fn one(safety: &Value, k: &str, sg: &str) -> Option<Value> {
 }
 
 /// (a) 그 시군의 산림청 예측정보 · 발령 단계
-pub fn forest(safety: &Value, sg: &str) -> Value {
-    let pred = one(safety, "pred", sg);
-    let issued = one(safety, "fcst", sg);
+pub fn forest(safety: &Value, sg: &str, now: NaiveDateTime) -> Value {
+    let pred = one(safety, "pred", sg, now);
+    let issued = one(safety, "fcst", sg, now);
     let rank = |v: &Option<Value>| v.as_ref().and_then(|x| x["rank"].as_u64());
+    let late = |v: &Option<Value>| v.as_ref().is_some_and(|x| x["rank"].is_null());
     let top = match (rank(&pred), rank(&issued)) {
         (None, None) => Value::Null,
+        // 하나가 묵었으면 나머지가 '없음' 이라고 시군 단계까지 '없음' 이라 하지 않는다
+        (a, b) if a.max(b) == Some(0) && (late(&pred) || late(&issued)) => Value::Null,
         (a, b) => {
             let r = a.unwrap_or(0).max(b.unwrap_or(0));
             json!(rank_name(u8::try_from(r).unwrap_or(0)))
@@ -107,15 +136,20 @@ pub fn ladder(b: &Value) -> Value {
 }
 
 /// (c) 도 단위 위기경보 참고 추정 — 18개 시군의 예측정보(시군 단위)와 위키 표의 비율
-pub fn province(safety: &Value, rows: Option<&[AlertRow]>, sigun: &[&str]) -> Value {
+pub fn province(
+    safety: &Value,
+    rows: Option<&[AlertRow]>,
+    sigun: &[&str],
+    now: NaiveDateTime,
+) -> Value {
     let page = crate::wiki::guide::ALERT_PAGE;
     let mut ranks: Vec<(&str, u8)> = Vec::new();
     let mut known = false;
     for sg in sigun {
-        if let Some(v) = one(safety, "pred", sg) {
+        // 묵은 것(rank 가 null)은 세지 않는다
+        if let Some(r) = one(safety, "pred", sg, now).and_then(|v| v["rank"].as_u64()) {
             known = true;
-            let r = u8::try_from(v["rank"].as_u64().unwrap_or(0)).unwrap_or(0);
-            ranks.push((sg, r));
+            ranks.push((sg, u8::try_from(r).unwrap_or(0)));
         }
     }
     let total = u32::try_from(sigun.len()).unwrap_or(SIGUN_N);
@@ -199,6 +233,12 @@ mod tests {
         ]
     }
 
+    /// 견본 자료(10:05 에 받음)를 보는 때
+    fn at(hm: &str) -> chrono::NaiveDateTime {
+        chrono::NaiveDateTime::parse_from_str(&format!("2026-07-01 {hm}"), "%Y-%m-%d %H:%M")
+            .unwrap()
+    }
+
     const SG: [&str; 6] = ["가", "나", "다", "라", "마", "바"];
 
     fn safety(pred: &[(&str, &str, bool)]) -> serde_json::Value {
@@ -227,18 +267,45 @@ mod tests {
         s["fcst"] =
             json!([{"sigun": "가", "kind": "경보", "lv": 2, "at": "2026-07-01 11:00", "on": true}]);
         s["at"]["fcst"] = json!("2026-07-01T11:01:00");
-        let f = forest(&s, "가");
+        let f = forest(&s, "가", at("11:30"));
         assert_eq!(f["pred"]["stage"], "주의보");
         assert_eq!(f["issued"]["stage"], "경보");
         assert_eq!(f["issued"]["at"], "2026-07-01 11:00");
         assert_eq!(f["stage"], "경보");
         // 다른 시군은 없음 — 받은 시각을 곁들인다
-        let f = forest(&s, "다");
+        let f = forest(&s, "다", at("11:30"));
         assert_eq!(f["pred"]["stage"], "없음");
         assert_eq!(f["pred"]["at"], "2026-07-01T10:05:00");
         // 받은 적 없음 — 모름(null)
-        let f = forest(&json!({"pred": [], "fcst": [], "at": {}}), "가");
+        let f = forest(
+            &json!({"pred": [], "fcst": [], "at": {}}),
+            "가",
+            at("11:30"),
+        );
         assert!(f["stage"].is_null() && f["pred"].is_null());
+    }
+
+    #[test]
+    fn old_forest_data_is_unknown() {
+        let mut s = safety(&[("가", "주의보", true)]);
+        s["at"]["fcst"] = json!("2026-07-01T10:05:00");
+        // 세 시간까지는 그대로
+        assert_eq!(forest(&s, "가", at("13:05"))["stage"], "주의보");
+        assert_eq!(forest(&s, "다", at("13:05"))["stage"], "없음");
+        // 넘으면 모름 — 마지막 단계와 받은 때를 남긴다
+        let f = forest(&s, "가", at("13:06"));
+        assert!(f["stage"].is_null());
+        assert_eq!(f["pred"]["stage"], "모름");
+        assert_eq!(f["pred"]["last"], "주의보");
+        assert_eq!(f["issued"]["last"], "없음");
+        assert_eq!(f["issued"]["at"], "2026-07-01T10:05:00");
+        // 도 위기경보 추정도 묵은 예측정보로 세지 않는다
+        let p = province(&s, Some(&rows()), &SG, at("13:06"));
+        assert_eq!(p["known"], false);
+        assert!(p["level"].is_null());
+        // 예측만 묵고 발령은 새것(없음) — '없음' 이라 하지 않는다
+        s["at"]["fcst"] = json!("2026-07-01T13:00:00");
+        assert!(forest(&s, "가", at("13:06"))["stage"].is_null());
     }
 
     #[test]
@@ -262,31 +329,31 @@ mod tests {
         let r = rows();
         // 6곳 중 주의보 1곳(16.7%) → 주의(15%)
         let s = safety(&[("가", "주의보", true)]);
-        let p = province(&s, Some(&r), &SG);
+        let p = province(&s, Some(&r), &SG, at("11:30"));
         assert_eq!(p["level"], "주의");
         assert_eq!(p["by"], "주의보 예측정보 15% 이상");
         // 주의보 2곳(33%) → 경계
         let s = safety(&[("가", "주의보", true), ("나", "예비경보", true)]);
-        assert_eq!(province(&s, Some(&r), &SG)["level"], "경계");
+        assert_eq!(province(&s, Some(&r), &SG, at("11:30"))["level"], "경계");
         // 경보 2곳 → 심각(경보 30% 이상), 꺼진 줄은 세지 않는다
         let s = safety(&[
             ("가", "경보", true),
             ("나", "경보", true),
             ("다", "경보", false),
         ]);
-        let p = province(&s, Some(&r), &SG);
+        let p = province(&s, Some(&r), &SG, at("11:30"));
         assert_eq!(p["level"], "심각");
         assert_eq!(p["warn"], json!(["가", "나"]));
         // 아무 곳도 — 비율 기준 미달(단계를 정하지 않는다)
         let s = safety(&[]);
-        let p = province(&s, Some(&r), &SG);
+        let p = province(&s, Some(&r), &SG, at("11:30"));
         assert!(p["level"].is_null() && p["known"] == true);
         // 위키 표가 없으면 단계를 정하지 않는다
         let s = safety(&[("가", "경보", true), ("나", "경보", true)]);
-        let p = province(&s, None, &SG);
+        let p = province(&s, None, &SG, at("11:30"));
         assert!(p["level"].is_null() && p["wiki"] == false);
         // 예측정보를 받은 적 없음 — 모름
-        let p = province(&json!({}), Some(&r), &SG);
+        let p = province(&json!({}), Some(&r), &SG, at("11:30"));
         assert_eq!(p["known"], false);
     }
 
@@ -297,12 +364,12 @@ mod tests {
         let sg: Vec<&str> = sg.iter().map(String::as_str).collect();
         let r = rows();
         let s = safety(&[("시0", "주의보", true), ("시1", "주의보", true)]);
-        assert!(province(&s, Some(&r), &sg)["level"].is_null());
+        assert!(province(&s, Some(&r), &sg, at("11:30"))["level"].is_null());
         let s = safety(&[
             ("시0", "주의보", true),
             ("시1", "주의보", true),
             ("시2", "주의보", true),
         ]);
-        assert_eq!(province(&s, Some(&r), &sg)["level"], "주의");
+        assert_eq!(province(&s, Some(&r), &sg, at("11:30"))["level"], "주의");
     }
 }

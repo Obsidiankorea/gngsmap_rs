@@ -7,6 +7,8 @@
 const BV_TIERS = [["평온", "#5b636e"], ["해제 검토", "#3fc1ae"], ["관찰", "#9aa3b0"], ["대비", "#e8c547"], ["경계", "#f2903f"], ["비상", "#ff4d5a"]];
 const BV_GROUPS = [["서부해안", ["남해", "하동", "사천"]], ["중부해안", ["고성", "통영", "거제"]], ["동부도시", ["창원", "김해", "양산"]],
                    ["동부내륙", ["함안", "의령", "창녕", "밀양"]], ["서부내륙", ["진주", "산청", "합천", "함양", "거창"]]];
+const BV_UNK = ["모름", "#b3a6c9"], bvT = t => BV_TIERS[t] || BV_UNK;    // -1 — 앞으로를 볼 예보가 모자라 '해제 검토 · 평온' 이라 말할 수 없는 칸
+const BV_LEFT = 5;                                 // 앞으로 6시간 가운데 이만큼은 있어야 판단한다(매시 정각 뒤 새 발표가 오기 전에는 늘 다섯 칸이다)
 const BV_S = 4;                                    // 빗금 그림 — 500m 칸 하나에 4 픽셀(결측 빗금과 같은 비율)
 function bvTier(a, n, f) {
   if (!n && !f) return a ? 1 : 0;
@@ -15,6 +17,9 @@ function bvTier(a, n, f) {
   if (f >= 1 || n >= 1) return 3;
   return 2;
 }
+/* 시각 i 의 칸 판단 — 앞으로 볼 칸이 모자란데 비가 없으면 '해제 검토' 가 아니라 모름(-1). 예보를 못 받은 지금 · 지난 시각이면 '평온' 도 */
+const bvTierAt = (i, a, n, f) => (!n && !f && BV.D.frames[i].left < BV_LEFT && (a || i <= BV.D.now_i) ? -1 : bvTier(a, n, f));
+const bvLeft = () => { const D = BV.D; return D.live ? D.frames[D.now_i].left : 6; };       // 지금 시각에서 본 남은 예보 칸
 const bvWhy = (a, n, f) => a === 2 && n === 0 && f >= 1 ? "소강·다시 옴" : a === 2 && n === 0 && f === 0 ? "그침" : n === 0 && f >= 2 ? "큰비 올 예정" : "";
 const bvFmt = t => `${+t.slice(4, 6)}. ${+t.slice(6, 8)}. ${t.slice(8, 10)}:${t.slice(10, 12)}`;
 const bvH = t => `${+t.slice(6, 8)}일 ${t.slice(8, 10)}시`;
@@ -175,7 +180,7 @@ function bvPanel() {
     <div class="lgw"><div class="leg" id="bv-leg"></div><div class="key" id="bv-key"></div></div><table class="mx" id="bv-mx"></table>
     <p class="nt">색 = <b style="color:#36b3e6">이번 비 누적</b>(${D.acc.join(" · ")}㎜) × <b style="color:#ff4f8b">최근 1시간</b>(${D.h1.join(" · ")}㎜), 빗금 = 앞으로 6시간 가장 센 시우량(${D.fut.join(" · ")}㎜/h). 끊는 값은 위키 판정값.
       ${D.live ? "지난 시각의 '앞으로'는 실제로 온 비, 지금부터는 초단기예보." : "사례 — '앞으로'는 실제로 온 비."}${D.missing ? ` 빠진 정시 ${D.missing}개.` : ""} 지도에 마우스를 올리면 근거와 함께 설명.</p>`;
-  $("bv-b").innerHTML = `<div class="hd"><b>두 변수 판단</b><span class="sub">${escH(D.title || "")}${D.live ? ` · 초단기 ${D.tmfc ? hm(D.tmfc) : "없음"} 발표` : ""}</span><span class="sp"></span>
+  $("bv-b").innerHTML = `<div class="hd"><b>두 변수 판단</b><span class="sub">${escH(D.title || "")}${!D.live ? "" : bvLeft() ? ` · 초단기 ${D.tmfc ? hm(D.tmfc) : "없음"} 발표` : ` · 초단기예보 받지 못함${D.tmfc ? `(마지막 ${bvFmt(D.tmfc)} 발표)` : ""}`}</span><span class="sp"></span>
       <button type="button" data-a="play" title="재생 — 시각을 하나씩">▶</button>
       <label title="끄면 지금 뒤 6시간만 빗금(예보), 그 뒤는 흐리게"><input type="checkbox" data-a="all"> 다 보기</label>
       <button type="button" data-a="x" title="끄기 — 보던 층으로(9)">✕</button></div>
@@ -224,8 +229,8 @@ function bvSide(f) {
   for (let a = 2; a >= 0; a--) for (let n = 2; n >= 0; n--) {
     m += `<tr><td class="st"><span class="chip" style="background:${D.pal[a][n]}"></span>${D.names[a][n]}</td>`;
     for (let fl = 0; fl < 4; fl++) {
-      const t = bvTier(a, n, fl), k = f.c3[a][n][fl], w = bvWhy(a, n, fl);
-      m += `<td class="t${k ? " on" : ""}" style="background:${BV_TIERS[t][1]}" title="${D.names[a][n]} · 앞으로 ${FL[fl]}㎜/h → ${BV_TIERS[t][0]}${w ? " (" + w + ")" : ""} · 경남 땅 ${(k / tt * 100).toFixed(1)}%">${BV_TIERS[t][0]}</td>`;
+      const t = bvTierAt(BV.i, a, n, fl), k = f.c3[a][n][fl], w = t < 0 ? `예보 ${f.left}시간뿐` : bvWhy(a, n, fl);
+      m += `<td class="t${k ? " on" : ""}" style="background:${bvT(t)[1]}" title="${D.names[a][n]} · 앞으로 ${FL[fl]}㎜/h → ${bvT(t)[0]}${w ? " (" + w + ")" : ""} · 경남 땅 ${(k / tt * 100).toFixed(1)}%">${bvT(t)[0]}</td>`;
     }
     m += "</tr>";
   }
@@ -237,7 +242,7 @@ function bvSide(f) {
 /* 시간표 — 맨 위 경남 전체(경계 · 비상 땅 비율 막대), 아래 시군마다 시각별 판단 색(지역으로 묶어 왼쪽에 세로 글씨). 누르거나 끌면 그 시각 */
 function bvTimeline() {
   const D = BV.D, NF = D.frames.length;
-  const T = D.frames.map(f => Object.fromEntries(f.rows.map(r => [r[0], bvTier(r[4], r[5], r[6])])));
+  const T = D.frames.map((f, i) => Object.fromEntries(f.rows.map(r => [r[0], bvTierAt(i, r[4], r[5], r[6])])));
   const names = D.frames[0].rows.map(r => r[0]);
   const worst = n => Math.max(...T.map(x => x[n] ?? 0));
   const tl = $("bv-tl"); tl.style.setProperty("--n", NF);
@@ -262,14 +267,15 @@ function bvTimeline() {
       const spans = []; let st = -1;
       T.forEach((x, i) => { if (x[n] === w && st < 0) st = i; if ((x[n] !== w || i === NF - 1) && st >= 0) { spans.push([st, x[n] === w ? i : i - 1]); st = -1; } });
       const sp = spans[0];
-      const txt = w >= 3 && sp ? `<b style="color:${BV_TIERS[w][1]}">${BV_TIERS[w][0]}</b> ${bvH(D.frames[sp[0]].tm)}${sp[1] > sp[0] ? "~" + bvH(D.frames[sp[1]].tm) : ""}${spans.length > 1 ? ` 외 ${spans.length - 1}번` : ""}` : `<span>가장 높게 ${BV_TIERS[w][0]}</span>`;
-      h += `<div class="lb${g0}">${n}</div>` + T.map((x, i) => `<div class="k${d0(D.frames[i])}${g0}" data-i="${i}" style="background:${BV_TIERS[x[n] ?? 0][1]}" title="${n} ${bvH(D.frames[i].tm)}${D.frames[i].fc ? "(예보)" : ""} — ${BV_TIERS[x[n] ?? 0][0]}"></div>`).join("")
+      const unk = w < 3 && (T[D.now_i][n] ?? 0) < 0;       // 지금 칸이 모름 — '가장 높게 평온' 이라 하지 않는다
+      const txt = unk ? `<span>예보를 받지 못해 모름</span>` : w >= 3 && sp ? `<b style="color:${BV_TIERS[w][1]}">${BV_TIERS[w][0]}</b> ${bvH(D.frames[sp[0]].tm)}${sp[1] > sp[0] ? "~" + bvH(D.frames[sp[1]].tm) : ""}${spans.length > 1 ? ` 외 ${spans.length - 1}번` : ""}` : `<span>가장 높게 ${BV_TIERS[w][0]}</span>`;
+      h += `<div class="lb${g0}">${n}</div>` + T.map((x, i) => `<div class="k${d0(D.frames[i])}${g0}" data-i="${i}" style="background:${bvT(x[n] ?? 0)[1]}" title="${n} ${bvH(D.frames[i].tm)}${D.frames[i].fc ? "(예보)" : ""} — ${bvT(x[n] ?? 0)[0]}${x[n] < 0 ? `(예보 ${D.frames[i].left}시간뿐)` : ""}"></div>`).join("")
         + `<div class="rs${g0}" title="${txt.replace(/<[^>]+>/g, "")}">${txt}</div>`;
     });
   }
   tl.innerHTML = h;
   $("bv-tlg").innerHTML = `<span><i></i>관측</span><span><i class="fut"></i>앞으로 6시간</span><span><i style="opacity:.25"></i>그 뒤</span><span class="sp"></span>`
-    + BV_TIERS.map(t => `<span><i style="background:${t[1]}"></i>${t[0]}</span>`).join("");
+    + [...BV_TIERS, ...(T.some(x => Object.values(x).some(v => v < 0)) ? [BV_UNK] : [])].map(t => `<span><i style="background:${t[1]}"></i>${t[0]}</span>`).join("");
   let drag = false;
   const pick = e => { const el = document.elementFromPoint(e.clientX, e.clientY)?.closest("#bv-tl [data-i]"); if (el && +el.dataset.i !== BV.i) { bvStop(); bvFrame(+el.dataset.i); } };
   tl.onpointerdown = e => { drag = true; tl.setPointerCapture(e.pointerId); pick(e); };
@@ -323,12 +329,13 @@ function bvExplain(p, i) {
   const fut = []; for (let j = i + 1; j <= Math.min(D.frames.length - 1, i + 6); j++) fut.push([at(j), +D.frames[j].tm.slice(8, 10)]);
   const fm = Math.max(0, ...fut.map(x => x[0])), fh = fut.filter(x => x[0] >= VV("하천_통제_시우량")).length;
   const night = fut.some(([v, hr]) => v >= VV("산사태_사전대피_야간예보시우량") && (hr >= 22 || hr <= 6));   // 정시 값은 앞 한 시간 — 22~06시 정시 = 21~06시 비
+  const left = fut.length, few = left < BV_LEFT;           // 남은 예보(사례면 자료) 칸 — 모자라면 '큰비 없음 · 해제 검토' 를 말하지 않는다
   const n0 = v => Math.round(v), n1 = v => +v.toFixed(1);
   const L = [], add = (lv, t, k) => L.push({ lv, t, k });
   if (a12 >= VV("산사태_긴급대피_12시간") || a24 >= VV("산사태_긴급대피_24시간")) add(5, `지난 12시간 ${n0(a12)}㎜ · 24시간 ${n0(a24)}㎜ — 산사태 <b>긴급대피</b> 기준(12시간 ${VV("산사태_긴급대피_12시간")} · 24시간 ${VV("산사태_긴급대피_24시간")}㎜) 이상`, "산사태_긴급대피_12시간");
   else if (a12 >= VV("산사태_사전대피_12시간") || a24 >= VV("산사태_사전대피_24시간")) add(4, `지난 12시간 ${n0(a12)}㎜ · 24시간 ${n0(a24)}㎜ — 산사태 <b>사전대피</b> 기준(${VV("산사태_사전대피_12시간")} · ${VV("산사태_사전대피_24시간")}㎜) 이상`, "산사태_사전대피_12시간");
   else if (a12 >= VV("산사태_통제_12시간") || a24 >= VV("산사태_통제_24시간")) add(3, `지난 12시간 ${n0(a12)}㎜ · 24시간 ${n0(a24)}㎜ — 산사태 <b>통제</b> 기준(${VV("산사태_통제_12시간")} · ${VV("산사태_통제_24시간")}㎜) 이상`, "산사태_통제_12시간");
-  if (fm >= VV("산사태_사전대피_예보시우량")) add(4, `앞으로 6시간 안에 시간당 ${n0(fm)}㎜ — 산사태 <b>사전대피</b> 기준(${VV("산사태_사전대피_예보시우량")}㎜/h 예보)`, "산사태_사전대피_예보시우량");
+  if (fm >= VV("산사태_사전대피_예보시우량")) add(4, `앞으로 ${left}시간 안에 시간당 ${n0(fm)}㎜ — 산사태 <b>사전대피</b> 기준(${VV("산사태_사전대피_예보시우량")}㎜/h 예보)`, "산사태_사전대피_예보시우량");
   else if (night) add(4, `밤(21~06시)에 시간당 ${VV("산사태_사전대피_야간예보시우량")}㎜ 이상 — 산사태 <b>사전대피</b>(취약시간대) 기준`, "산사태_사전대피_야간예보시우량");
   if (ev >= VV("하천_긴급대피_누적") && h >= VV("하천_긴급대피_시우량")) add(5, `이번 비 ${n0(ev)}㎜에 지금 시간당 ${n1(h)}㎜ — 하천 <b>긴급대피</b> 기준(누적 ${VV("하천_긴급대피_누적")}㎜ + 실제 ${VV("하천_긴급대피_시우량")}㎜/h)`, "하천_긴급대피_누적");
   else if (ev >= VV("하천_사전대피_누적") && fm >= VV("하천_사전대피_예보시우량")) add(4, `이번 비 ${n0(ev)}㎜인데 앞으로 시간당 ${n0(fm)}㎜ — 하천 <b>사전대피</b> 기준(누적 ${VV("하천_사전대피_누적")}㎜ + ${VV("하천_사전대피_예보시우량")}㎜/h 예보)`, "하천_사전대피_누적");
@@ -340,12 +347,15 @@ function bvExplain(p, i) {
   L.sort((a, b) => b.lv - a.lv);
   const past = ev >= VV("하천_사전대피_누적") ? `이미 ${n0(ev)}㎜가 와 땅과 하천이 가득 찬 상태` : ev >= VV("상황전파_일") ? `이미 ${n0(ev)}㎜가 왔고` : `아직 많이 오지 않았고(${n0(ev)}㎜)`;
   const now = h >= VV("긴급재난문자_1시간") ? `지금 매우 강한 비(시간당 ${n1(h)}㎜)` : h >= VV("상황전파_1시간") ? `지금도 강한 비(시간당 ${n1(h)}㎜)` : h >= 5 ? `지금은 약한 비(${n1(h)}㎜)` : "지금은 비가 멎어 있음";
-  const fu = fm >= VV("산사태_사전대피_예보시우량") ? `앞으로 6시간 안에 시간당 ${n0(fm)}㎜ 큰비` : fm >= VV("하천_사전대피_예보시우량") ? `앞으로 시간당 ${n0(fm)}㎜가 더 옴` : fm >= VV("상황전파_1시간") ? `앞으로 시간당 ${n0(fm)}㎜ 정도 더 옴` : "앞으로 6시간 큰비 없음";
+  const none = !few ? `앞으로 ${left}시간 큰비 없음` : !D.live ? "자료 끝 — 그 뒤 비는 이 자료에 없음"
+    : left ? `예보 ${left}시간뿐 — 그 안에 큰비 없음` : i === D.now_i ? "초단기예보를 받지 못함 — 앞으로 올 비를 알 수 없음" : "예보 끝 — 그 뒤 비는 알 수 없음";
+  const fu = fm >= VV("산사태_사전대피_예보시우량") ? `앞으로 ${left}시간 안에 시간당 ${n0(fm)}㎜ 큰비` : fm >= VV("하천_사전대피_예보시우량") ? `앞으로 시간당 ${n0(fm)}㎜가 더 옴` : fm >= VV("상황전파_1시간") ? `앞으로 시간당 ${n0(fm)}㎜ 정도 더 옴` : none;
   let txt = `${past}, ${now}. ${fu}.`;
   if (ev >= VV("상황전파_일") && h < 5 && fm >= VV("하천_사전대피_예보시우량")) txt += ` <span style="color:#f2903f">잠시 그쳤지만 다시 온다 — 해제하지 말고 유지.</span>`;
-  else if (ev >= VV("상황전파_일") && h < 5 && fm < VV("상황전파_1시간") && !L.some(x => x.lv >= 4)) txt += ` <span style="color:#3fc1ae">고비를 넘긴 것으로 보인다 — 현장 확인 뒤 해제 검토.</span>`;
-  const lv = L.length ? L[0].lv : bvTier(...[ev, h, fm].map((v, k) => [D.acc, D.h1, D.fut][k].filter(c => v >= c).length));
-  return { ev, a12, a24, h, h3, fm, L, sum: txt, lv };
+  else if (ev >= VV("상황전파_일") && h < 5 && fm < VV("상황전파_1시간") && !L.some(x => x.lv >= 4)) txt += few ? ` <span style="color:${BV_UNK[1]}">${D.live ? `예보 ${left}칸뿐` : "자료 끝"} — 해제 판단 불가.</span>`
+    : ` <span style="color:#3fc1ae">고비를 넘긴 것으로 보인다 — 현장 확인 뒤 해제 검토.</span>`;
+  const lv = L.length ? L[0].lv : bvTierAt(i, ...[ev, h, fm].map((v, k) => [D.acc, D.h1, D.fut][k].filter(c => v >= c).length));
+  return { ev, a12, a24, h, h3, fm, left, L, sum: txt, lv };
 }
 /* 칸(행 남→북 r, 열 c) → 설명 HTML. 경남 땅이 아니면 "" */
 function bvTip(r, c) {
@@ -354,12 +364,12 @@ function bvTip(r, c) {
   if (!BV.HV) return `<div class="bvt">설명 자료를 읽는 중…</div>`;
   const p = (D.h - 1 - r) * D.w + c, em = BV.EMD[p];       // 그림은 위가 북 — 행을 뒤집는다
   if (!em || !D.emd[em]) return "";
-  const X = bvExplain(p, BV.i), t = BV_TIERS[X.lv], f = D.frames[BV.i];
+  const X = bvExplain(p, BV.i), t = bvT(X.lv), f = D.frames[BV.i];
   const src = k => (D.v[k]?.src || "").replace(/ · 계획.*$/, "").replace(/\s*\(전문.*\)$/, "");
   return `<div class="bvt"><div class="hd"><span class="tier" style="background:${t[1]}">${t[0]}</span><b>${escH(D.emd[em])}</b><small>${bvFmt(f.tm)}${f.fc ? " 예보" : ""}</small></div>
     <div class="sum">${X.sum}</div>
     <div class="vals"><span>이번 비 <b>${Math.round(X.ev)}㎜</b></span><span>12시간 <b>${Math.round(X.a12)}㎜</b></span><span>24시간 <b>${Math.round(X.a24)}㎜</b></span>
-      <span>1시간 <b>${X.h.toFixed(1)}㎜</b></span><span>3시간 <b>${Math.round(X.h3)}㎜</b></span><span>앞 6시간 최대 <b>${Math.round(X.fm)}㎜/h</b></span></div>
+      <span>1시간 <b>${X.h.toFixed(1)}㎜</b></span><span>3시간 <b>${Math.round(X.h3)}㎜</b></span><span>${X.left ? `앞 ${X.left}시간 최대 <b>${Math.round(X.fm)}㎜/h</b>` : "앞으로 <b>모름</b>"}</span></div>
     ${X.L.length ? `<ul>${X.L.map(l => `<li style="--c:${BV_TIERS[l.lv][1]}">${l.t}<small>근거 — ${escH(src(l.k))}${D.v[l.k]?.doc ? ` · 위키 [[${escH(D.v[l.k].doc)}]]` : ""}</small></li>`).join("")}</ul>` : `<div class="ft">넘은 통제 · 대피 기준 없음</div>`}
     <div class="ft">500m 칸 하나의 값. ${D.live ? "'앞으로'는 지난 시각이면 실제로 온 비, 지금부터는 초단기예보(5km)." : "사례 — '앞으로'는 실제로 온 비."}</div></div>`;
 }

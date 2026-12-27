@@ -5,11 +5,12 @@
 //! 글 아닌 바꾼 시각 등)이면 None — 넘긴다.
 
 use chrono::{Duration, NaiveDateTime};
-use rusqlite::{Connection, OptionalExtension, types::ValueRef};
+use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 
 use super::rules::Rules;
 use crate::{
+    alertage::{self, Age},
     cpyjson::{self, Val},
     meeting::SIGUN_FULL,
     regions::ORDER,
@@ -172,32 +173,12 @@ fn strs(v: &Val) -> Option<Vec<String>> {
     }
 }
 
-/// `queries.alerts().get("data") or {}` 의 groups · pending — 모양이 애매하면 None.
-fn alert_data(con: &Connection) -> anyhow::Result<Option<(Vec<Group>, Vec<Pending>)>> {
-    let row = con
-        .query_row(
-            "SELECT payload FROM snapshot WHERE kind='alerts' ORDER BY base_time DESC LIMIT 1",
-            [],
-            |r| {
-                Ok(match r.get_ref(0)? {
-                    ValueRef::Text(t) => std::str::from_utf8(t).ok().map(str::to_owned),
-                    _ => None,
-                })
-            },
-        )
-        .optional()?;
-    let data = match row {
-        None => Val::Null,
-        Some(None) => return Ok(None),
-        Some(Some(p)) => match cpyjson::loads(&p) {
-            Ok(v) if !v.has_lone() => v,
-            _ => return Ok(None),
-        },
-    };
-    let data = match data {
-        Val::Obj(_) => data,
-        x if !x.truthy() => Val::Obj(Vec::new()),
-        _ => return Ok(None),
+type Alerts = (Vec<Group>, Vec<Pending>, Age);
+
+/// `queries.alerts().get("data") or {}` 의 groups · pending 과 그 나이 — 모양이 애매하면 None.
+fn alert_data(con: &Connection) -> anyhow::Result<Option<Alerts>> {
+    let Some((data, age)) = alertage::read(con)? else {
+        return Ok(None);
     };
     let list = |k: &str| -> Option<Vec<Val>> {
         match data.get(k) {
@@ -255,7 +236,7 @@ fn alert_data(con: &Connection) -> anyhow::Result<Option<(Vec<Group>, Vec<Pendin
             sigun,
         });
     }
-    Ok(Some((gs, ps)))
+    Ok(Some((gs, ps, age)))
 }
 
 /// 사람이 바꾼 단계 — ai.overrides(): {시군|도: (stage, at)}. stage 는 매뉴얼 차례와 견줄 글(아니면 None).
@@ -513,9 +494,22 @@ fn do_auto(groups: &[Group], r: &Rules) -> Option<Option<(&'static str, String)>
 }
 
 /// ai.sigun_stage(sg, alerts, pending, over) — 경남 시군(매뉴얼이 있거나 거제 준용)만
-fn one(sg: &str, al: &[&str], pd: &[&str], over: Option<&(Option<String>, String)>) -> Value {
+///
+/// 특보를 오래 확인하지 못했으면(`age.late`) 단계는 앞 특보로 센 그대로 두고 까닭만 '없음' 대신 '특보 확인 못 함(…)' 으로 적는다.
+fn one(
+    sg: &str,
+    al: &[&str],
+    pd: &[&str],
+    over: Option<&(Option<String>, String)>,
+    age: &Age,
+) -> Value {
     let m = manual(sg);
-    let (mut auto, mut why) = (m.base, "해당 특보 없음".to_owned());
+    let none = if age.late {
+        format!("특보 {}", age.text("없음"))
+    } else {
+        "해당 특보 없음".to_owned()
+    };
+    let (mut auto, mut why) = (m.base, none);
     for (stage, wa, wp) in m.rules {
         let mut a: Vec<&str> = wa.iter().copied().filter(|x| al.contains(x)).collect();
         a.sort_unstable();
@@ -560,22 +554,30 @@ pub(crate) fn overrides_now(
 }
 
 /// ai.sigun_stage(sg, alerts, pending, ai.overrides().get(sg)) — `sg` 는 경남 시군(SIGUN_FULL)이어야 한다
-pub(crate) fn sigun_stage(sg: &str, al: &[&str], pd: &[&str], over: &Overrides) -> Value {
+pub(crate) fn sigun_stage(
+    sg: &str,
+    al: &[&str],
+    pd: &[&str],
+    over: &Overrides,
+    age: &Age,
+) -> Value {
     one(
         sg,
         al,
         pd,
         over.0.iter().find(|(n, _)| n == sg).map(|(_, v)| v),
+        age,
     )
 }
 
 /// GET /api/ai/sigunstage 의 답. None = 넘긴다.
+/// `alert_at` · `alert_late` — 특보를 마지막으로 확인한 때와, 그것이 묵었나(묵었으면 단계는 앞 특보로 센 것).
 pub fn sigun_stages(
     con: &Connection,
     r: &Rules,
     now: NaiveDateTime,
 ) -> anyhow::Result<Option<Value>> {
-    let Some((groups, pend)) = alert_data(con)? else {
+    let Some((groups, pend, age)) = alert_data(con)? else {
         return Ok(None);
     };
     let Some(over) = overrides(con, now)? else {
@@ -595,7 +597,7 @@ pub fn sigun_stages(
             .filter(|p| p.sigun.as_deref() == Some(sg))
             .map(|p| p.name.as_str())
             .collect();
-        sg_out.insert((*sg).to_owned(), one(sg, &al, &pd, over_of(sg)));
+        sg_out.insert((*sg).to_owned(), one(sg, &al, &pd, over_of(sg), &age));
     }
     let Some(auto) = do_auto(&groups, r) else {
         return Ok(None);
@@ -616,9 +618,12 @@ pub fn sigun_stages(
             "set_at": do_set.as_ref().map(|(_, at)| at), "order": DO_ORDER,
         })
     };
-    Ok(Some(
-        json!({"do": do_v, "do_order": DO_ORDER, "sigun": Value::Object(sg_out)}),
-    ))
+    let mut out = Map::new();
+    out.insert("do".into(), do_v);
+    out.insert("do_order".into(), json!(DO_ORDER));
+    out.insert("sigun".into(), Value::Object(sg_out));
+    age.put(&mut out);
+    Ok(Some(Value::Object(out)))
 }
 
 #[cfg(test)]
@@ -626,7 +631,8 @@ mod tests {
     use chrono::NaiveDate;
     use rusqlite::Connection;
 
-    use super::{Put, put_text};
+    use super::{Put, put_text, sigun_stages};
+    use crate::wiki::rules::{DEFAULT, Rules};
 
     fn con(over: Option<&str>) -> Connection {
         let c = Connection::open_in_memory().unwrap();
@@ -649,6 +655,42 @@ mod tests {
             Some(Put::Bad(m)) => format!("400 {m}"),
             None => "넘김".into(),
         }
+    }
+
+    /// 특보가 끊긴 동안 — 단계 · 까닭(걸린 특보)은 앞 그대로라 5분 알림이 단계 내림을 쏟지 않고, 걸린 것이 없는 시군만 '확인 못 함'
+    #[test]
+    fn late_alerts_keep_stage_but_never_say_none() {
+        let p = r#"{"groups": [{"name": "호우경보", "siguns": ["창원"]}], "pending": []}"#;
+        let r = Rules {
+            v: DEFAULT.to_vec(),
+            err: Vec::new(),
+            src: "",
+        };
+        let now = crate::clock::now();
+        let at = |m: i64| {
+            (now - chrono::Duration::minutes(m))
+                .format("%Y-%m-%d %H:%M")
+                .to_string()
+        };
+        let read = |ok_at: &str| {
+            let c = crate::alertage::tests::db(Some(ok_at), Some(p));
+            sigun_stages(&c, &r, now).unwrap().unwrap()
+        };
+        let (fresh, late) = (read(&at(1)), read(&at(600)));
+        // 제때 받은 날 — 앞과 같은 글
+        assert_eq!(fresh["alert_late"], false);
+        assert_eq!(fresh["sigun"]["창원"]["why"], "호우경보");
+        assert_eq!(fresh["sigun"]["진주"]["why"], "해당 특보 없음");
+        // 10시간 끊김
+        assert_eq!(late["alert_late"], true);
+        for sg in ["창원", "진주"] {
+            assert_eq!(late["sigun"][sg]["stage"], fresh["sigun"][sg]["stage"]);
+        }
+        assert_eq!(late["do"], fresh["do"]);
+        assert_eq!(late["sigun"]["창원"]["why"], "호우경보");
+        let why = late["sigun"]["진주"]["why"].as_str().unwrap();
+        assert!(why.starts_with("특보 확인 못 함(마지막 "), "{why}");
+        assert!(why.ends_with(" — 없음)"), "{why}");
     }
 
     #[test]

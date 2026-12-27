@@ -6,6 +6,7 @@
 mod account;
 mod ai;
 mod aiwatch;
+mod alertage;
 mod alerts;
 mod auth;
 mod cases;

@@ -482,7 +482,9 @@ function drawNow(g) {
     };
     const body = [el("h2", "기준까지")];
     body.push(...SG.map(k => one(k, g.st[k], g.st[k].rule, g.st[k].parts || [], g.st[k].eta ? `${g.st[k].eta}시쯤 넘음` : "")));
-    if (g.site != null) body.push(one("지구 자체 기준", { pct: g.site, met: g.site >= 100 }, g.rule, g.site_slide ? [] : g.site_parts, g.site_slide ? (g.site >= 100 ? "산사태 예보 발령 중" : "발령 없음") : ""));
+    // site_unk — 산림청 발령을 오래 못 받았다: '발령 없음' 이 아니라 모름(앞서 받은 발령은 그대로 보인다)
+    if (g.site != null || g.site_unk) body.push(one("지구 자체 기준", { pct: g.site ?? 0, met: g.site >= 100 && !g.site_unk, unk: g.site == null }, g.rule, g.site_slide ? [] : g.site_parts,
+      g.site_unk ? (g.site >= 100 ? "앞서 받은 발령 — 지금은 확인 못 함" : "발령 여부를 받지 못함") : g.site_slide ? (g.site >= 100 ? "산사태 예보 발령 중" : "발령 없음") : ""));
     const more = el("details", null, "gs"), msm = el("summary");
     msm.append(el("div", "앞으로 추이 · 계산 기준", "h"));
     more.open = GOPEN.has("more"); more.ontoggle = () => (more.open ? GOPEN.add("more") : GOPEN.delete("more"));

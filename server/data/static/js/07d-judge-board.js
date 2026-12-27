@@ -83,8 +83,9 @@ function sjTimeline() {
     + `<line x1="${LW}" x2="${W - 6}" y1="${yb}" y2="${yb}" stroke="var(--line)"/>`
     + `<line class="tlc" x1="${(X(SJP.t) + w / 2).toFixed(1)}" x2="${(X(SJP.t) + w / 2).toFixed(1)}" y1="${TOP - 6}" y2="${yb}" stroke="#60A5FA" stroke-width="1.5"/>`;
   const nw = shown.filter(({ lv }) => { const p = lv.findIndex(v => v >= 2); return p > 0 && late(p) && !late(0); }).length;
-  return `<div class="tl"><h4>언제 어느 단계에 들어가나 <span class="mute">앞으로 ${n - 1}시간 · ${SJ_BN[SJ.basis]}</span></h4>
-    ${shown.length ? `<svg viewBox="0 0 ${W} ${H}" class="tls" role="img" aria-label="묶음별 단계 시간표">${s}</svg>` : `<p class="mute">앞으로 ${n - 1}시간 안에 통제 이상에 드는 묶음이 없다</p>`}
+  const nofc = n < 2 && SJ.d?.fc_n === 0;                  // 예보가 하나도 없으면 '없다'가 아니라 모름
+  return `<div class="tl"><h4>언제 어느 단계에 들어가나 <span class="mute">${nofc ? "" : `앞으로 ${n - 1}시간 · `}${SJ_BN[SJ.basis]}</span></h4>
+    ${shown.length ? `<svg viewBox="0 0 ${W} ${H}" class="tls" role="img" aria-label="묶음별 단계 시간표">${s}</svg>` : `<p class="mute">${nofc ? "예보를 받지 못해 언제 들어갈지 모른다 — 지금 통제 이상인 묶음은 없다" : `앞으로 ${n - 1}시간 안에 통제 이상에 드는 묶음이 없다`}</p>`}
     ${rows.length > shown.length ? `<p class="mute">먼저 드는 ${shown.length}묶음만 — 나머지 ${rows.length - shown.length}묶음은 가운데 목록</p>` : ""}
     <div class="tlk">${[1, 2, 3].map(k => `<span><i style="background:${SJB_COL[k]}"></i>${SJB_NM[k]}</span>`).join("")}<span><i class="nt"></i>밤 21~06</span><span><i class="ss"></i>일몰</span><span><i class="dc"></i>결정 기록</span></div>
     ${nw ? `<p class="tlw">⚠ ${nw}묶음은 사전대피가 일몰 뒤에 시작한다 — 밤에는 대피가 어려우니 일몰 전 사전대피를 검토</p>` : ""}
