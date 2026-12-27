@@ -10,7 +10,7 @@ use std::{
 use axum::{Router, body::Bytes, extract::Request, http::Method, routing::any};
 use rusqlite::Connection;
 
-use super::{Route, Writes, cookie_value, is_private, write_ok};
+use super::{COOKIE_DAYS, Route, Writes, cookie_value, is_private, session_cookie, write_ok};
 use crate::{AppState, account, db::Db, proxy, router};
 
 /// 파이썬 판 db.SCHEMA 중 쓰기 경로가 닿는 표.
@@ -343,6 +343,22 @@ fn cookies_like_starlette() {
         Err(()),
         "따옴표는 파이썬 판이 푼다"
     );
+}
+
+/// 쿠키는 서버 쪽 기한(쓰는 동안 미뤄진다)보다 오래 산다 — 날마다 쓰는 화면이 14일째에 끊기지 않게
+#[test]
+fn session_cookie_outlives_login() {
+    let cookie = |https| {
+        let mut r = axum::response::Response::new(axum::body::Body::empty());
+        session_cookie(&mut r, "tok", https);
+        r.headers()["set-cookie"].to_str().unwrap().to_owned()
+    };
+    assert_eq!(
+        cookie(false),
+        "gn_sess=tok; HttpOnly; Max-Age=34560000; Path=/; SameSite=lax"
+    );
+    assert!(cookie(true).ends_with("; Secure"));
+    const { assert!(COOKIE_DAYS > account::DAYS) };
 }
 
 #[test]

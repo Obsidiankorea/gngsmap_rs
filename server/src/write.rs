@@ -870,11 +870,16 @@ pub fn fail(f: Fail, value: u16, permission: u16, lookup: u16) -> Out {
     }
 }
 
-/// starlette set_cookie(gn_sess, tok, max_age=14일, httponly, samesite=lax, secure=https, path=/)
+/// 브라우저가 쿠키를 갖고 있는 기간 — 브라우저가 받아 주는 가장 긴 400일.
+/// 로그인이 언제 끝나는지는 서버 표(app_session.expires, account::DAYS)가 정하고 쓰는 동안 날마다 미뤄진다(account::who).
+/// 쿠키도 14일이면 로그인할 때 한 번만 심어서, 날마다 쓰는 화면도 14일째에 끊겼다.
+const COOKIE_DAYS: i64 = 400;
+
+/// starlette set_cookie(gn_sess, tok, httponly, samesite=lax, secure=https, path=/) + Max-Age 는 COOKIE_DAYS
 fn session_cookie(res: &mut Response, tok: &str, https: bool) {
     let v = format!(
         "{COOKIE}={tok}; HttpOnly; Max-Age={}; Path=/; SameSite=lax{}",
-        account::DAYS * 86400,
+        COOKIE_DAYS * 86400,
         if https { "; Secure" } else { "" }
     );
     if let Ok(v) = HeaderValue::from_str(&v) {

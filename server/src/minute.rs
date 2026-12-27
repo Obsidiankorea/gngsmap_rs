@@ -119,14 +119,41 @@ fn top_both(con: &Connection, n: usize) -> rusqlite::Result<Option<Value>> {
     };
     let newest = tm15.clone().max(tm60.clone());
     Ok(Some(
-        json!({"tm": clock(&newest), "n": if n == usize::MAX { json!("all") } else { json!(n) }, "src": "기상청 매분자료",
+        // at — 날짜까지 든 시각. tm 은 시 · 분뿐이라 하루 넘게 끊겨도 화면이 묵은 줄 몰랐다(tm 은 폰 · 옛 화면이 그대로 쓴다)
+        json!({"tm": clock(&newest), "at": newest, "n": if n == usize::MAX { json!("all") } else { json!(n) }, "src": "기상청 매분자료",
               "tm15": clock(&tm15), "tm60": clock(&tm60), "r15": r15, "r60": r60}),
     ))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{STATIONS, STATIONS_JSON, count};
+    use super::{STATIONS, STATIONS_JSON, count, top_both};
+
+    #[test]
+    fn at_has_date() {
+        let con = rusqlite::Connection::open_in_memory().unwrap();
+        con.execute_batch(
+            "CREATE TABLE setting (key TEXT, value TEXT);
+             CREATE TABLE obs_minute(stn TEXT, tm TEXT, rn_15m REAL, rn_60m REAL, quality TEXT);",
+        )
+        .unwrap();
+        // 한 줄도 없으면 시각도 없다 — 화면이 '비 없음'과 가른다
+        let v = top_both(&con, 20).unwrap().unwrap();
+        assert!(v["at"].is_null() && v["tm"].is_null());
+        assert_eq!(v["r60"].as_array().unwrap().len(), 0);
+        con.execute_batch(
+            "INSERT INTO obs_minute VALUES('155','2026-12-26 17:16',0.5,1.5,'ok');
+             INSERT INTO obs_minute VALUES('155','2026-12-26 17:17',0.0,1.0,'ok');",
+        )
+        .unwrap();
+        let v = top_both(&con, 20).unwrap().unwrap();
+        assert_eq!(v["at"], "2026-12-26 17:17");
+        // 있던 칸은 그대로
+        for k in ["tm", "tm15", "tm60"] {
+            assert_eq!(v[k], "17:17", "{k}");
+        }
+        assert_eq!(v["r60"][0]["mm"], 1.0);
+    }
 
     #[test]
     fn stations_parse() {
