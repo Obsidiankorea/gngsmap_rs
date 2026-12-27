@@ -294,7 +294,8 @@ async function accAws(H, fc) {
   let li = dt.length - 1;
   if (!test && !got(li) && !(NOWD().getMinutes() < 30 && got(li - 1))) while (li >= 0 && !got(li)) li--;
   const day0 = li >= 0 && new Date(dt[li]).toDateString() !== NOWD().toDateString() ? `${md(tmStr(dt[li]))} ` : "";
-  const base = { H, ft, basis: "aws", fell, bt: li < 0 ? "실측 없음" : li < dt.length - 1 ? `${day0}${hm(tmStr(dt[li]))} 실측` : `${lastHM} 실측`,
+  const at = li < 0 ? { old: false } : dataAt(tmStr(dt[li]), 90, " 실측");       // 묵었으면 격자 카드처럼 날짜와 'N시간 전' · 흐리게
+  const base = { H, ft, basis: "aws", fell, old: at.old, bt: li < 0 ? "실측 없음" : at.old ? at.t : li < dt.length - 1 ? `${day0}${hm(tmStr(dt[li]))} 실측` : `${lastHM} 실측`,
                  src: test ? "테스트" : fell ? "경남 AWS 안 됨 → 기상청 AWS 56곳" : rain.src === "bangjae" && !gnHide() ? `경남+기상청 AWS ${rain.count}곳` : "기상청 AWS 56곳",
                  // 경남AWS / 기상청AWS 토글 — 이 화면만(GN_KMA). 내부망 밖(SET.gn_off)이거나 경남 AWS 가 안 오면(fell) 기상청으로 고정
                  gnSel: test ? null : (fell || gnHide() ? "kma" : "gn"), gnLock: !test && (fell || !!SET.gn_off) };
@@ -557,7 +558,7 @@ function spTime(t0, t1) {
   return { bands, days, ticks };
 }
 /* 강수 누적 — 종합 화면 '강수 타임라인'을 한 줄짜리로 */
-function renderAcc() {
+function renderAcc(less = 0) {
   const A = CARDS.acc, k = V.k, body = $("acc-b");
   for (const b of $("acc-h").querySelectorAll(".bs b")) b.classList.toggle("on", b.dataset.b === (A.basis || ACC_BASIS));
   $("acc-sel").hidden = !A.sel;
@@ -604,7 +605,7 @@ function renderAcc() {
   const bh = body.clientHeight - 10 * k - (A.note ? 40 * k : 0) - 22 * k - 32 * k;     // 22 = 맨 아래 막대 범례, 32 = 위 날짜 · 시간 눈금
   const rh = Math.max(26 * k, Math.min(44 * k, bh / Math.max(1, rows.length)));   // 카드를 꽉 채운다
   // 시군을 골랐으면 줄을 다 그리고 카드 안에서 굴린다 — 내부망(스방)이면 한 시군에 수십 곳이다
-  const n = A.sel ? rows.length : Math.max(1, Math.min(rows.length, Math.floor(bh / rh)));
+  const n = A.sel ? rows.length : Math.max(1, Math.min(rows.length, Math.floor(bh / rh)) - less), cut = rows.slice(n).filter(r => r.dead).length;
   body.classList.toggle("scroll", !!A.sel);
   body.style.setProperty("--rh", rh + "px");
   const bmax = Math.max(1, ...rows.map(r => r.sum + r.fc));
@@ -726,7 +727,7 @@ function renderAcc() {
         <line class="sp-now" x1="${xn}" x2="${xn}" y1="0" y2="${SH}"/>
         <line class="sp-head" x1="0" x2="0" y1="-2" y2="${SH + 2}" style="transform:translateX(-99px);visibility:hidden"/>
         <line class="sp-hov" x1="0" x2="0" y1="-2" y2="${SH + 2}" style="transform:translateX(-99px)"/>${avgTag(r)}${peakTag(r)}<circle class="sp-hd" cx="-99" cy="-99" r="${(3 * k).toFixed(1)}"/></svg>${h1On ? h1Chip(r, h1raw) : ""}</div>`;
-  }).join("") + (n < rows.length ? `<div class="case-note">외 ${rows.length - n}${A.basis === "grid" && A.sel ? "개 읍면동" : "곳"} — 적은 순이라 생략</div>` : "")
+  }).join("") + (n < rows.length ? `<div class="case-note">외 ${rows.length - n}${A.basis === "grid" && A.sel ? "개 읍면동" : "곳"}${cut ? `(결측 ${cut}곳)` : ""} — 적은 순이라 생략</div>` : "")
     + (A.note ? `<div class="case-note">${A.note}</div>` : "")
     + (A.moment ? `<div class="acc-lg">${A.basis === "aws"
           ? (rows.some(r => r.org !== "kma") ? `<span><i class="p"></i>경남 AWS</span>` : "") + (rows.some(r => r.org === "kma") ? `<span><i class="pk"></i>기상청 AWS</span>` : "")
@@ -735,6 +736,8 @@ function renderAcc() {
       : `<div class="acc-lg">${A.basis === "aws"
           ? (rows.some(r => r.org !== "kma") ? `<span><i class="p"></i>경남 AWS</span>` : "") + (rows.some(r => r.org === "kma") ? `<span><i class="pk"></i>기상청 AWS</span>` : "")
           : `<span><i class="p"></i>실측</span>`}${tone ? `<span title="막대를 누르면 한 색으로"><i class="tn" style="background:linear-gradient(90deg, ${tSteps.map(v => rampColor(v, tSteps, tHr) || "transparent").join(", ")})"></i>지도 범례 색</span>` : ""}${h1On ? `<span><i class="h"></i>그중 최근 1시간</span><span><i class="c1"></i>1h · 많을수록 밝게</span>` : ""}${fcOn && rows.some(r => r.fc) ? `<span><i class="f"></i>앞으로 6시간</span>` : ""}${snowOn() && rows.slice(0, n).some(r => { const w = rowSnow(r, A); return w.k || w.cm > 0; }) ? `<span title="동네예보 실황 강수형태 · 적설계 — 막대 값은 눈도 녹은 물 ㎜">${snowDot("snow")}지금 눈 ${snowDot("mix")}비/눈 <b class="cm">cm</b> 쌓인 눈</span>` : ""}${anyAvg ? `<span title="선 그래프 — 점은 최대 시우량, 점선은 실측 구간 평균 시우량(누적 ÷ 시간)"><i class="av"></i>평균 시우량</span>` : ""}</div>`);
+  // bh 에는 '외 N곳' 줄이 없다 — 묵은 날 그 줄에 밀려 맨 아래 범례가 잘렸으면 한 줄 덜 그린다(평소 화면은 그대로 둔다)
+  if (A.old && n > 1 &&n < rows.length && body.querySelector(".acc-lg").getBoundingClientRect().bottom > body.getBoundingClientRect().bottom) return renderAcc(less + 1);
   rowEvents(body);
   hovEvents(body);
   for (const b of body.querySelectorAll(".abar")) b.onclick = ev => {     // 막대 = 색 바꾸기(줄의 나머지는 그대로 시군 고르기)

@@ -28,6 +28,8 @@ function bvAge(D) {
   D.frames.forEach((f, i) => { f.left = D.frames.slice(i + 1, i + 7).filter(x => !x.gone).length; });
 }
 const bvMiss = f => !f.fc && !f.rows.length;       // 받지 못한 정시 — 누적에는 0 으로 들어가 있다
+/* 시각 i 뒤로 남은 칸을 부르는 이름 — 지난 시각을 보는 중이면 이미 내린 비(실황)도 있다. 그때는 '예보' 가 아니라 '자료' */
+const bvLw = i => (BV.D.frames.slice(i + 1, i + 7).every(x => x.fc) ? "예보" : "자료");
 const bvLeft = () => { const D = BV.D; return D.live ? D.frames[D.now_i].left : 6; };       // 지금 시각에서 본 남은 예보 칸
 const bvWhy = (a, n, f) => a === 2 && n === 0 && f >= 1 ? "소강·다시 옴" : a === 2 && n === 0 && f === 0 ? "그침" : n === 0 && f >= 2 ? "큰비 올 예정" : "";
 const bvFmt = t => `${+t.slice(4, 6)}. ${+t.slice(6, 8)}. ${t.slice(8, 10)}:${t.slice(10, 12)}`;
@@ -239,7 +241,7 @@ function bvSide(f) {
   for (let a = 2; a >= 0; a--) for (let n = 2; n >= 0; n--) {
     m += `<tr><td class="st"><span class="chip" style="background:${D.pal[a][n]}"></span>${D.names[a][n]}</td>`;
     for (let fl = 0; fl < 4; fl++) {
-      const t = bvTierAt(BV.i, a, n, fl), k = f.c3[a][n][fl], w = f.gone ? "지난 예보" : bvMiss(f) ? "정시를 받지 못함" : t < 0 ? `예보 ${f.left}시간뿐` : bvWhy(a, n, fl);
+      const t = bvTierAt(BV.i, a, n, fl), k = f.c3[a][n][fl], w = f.gone ? "지난 예보" : bvMiss(f) ? "정시를 받지 못함" : t < 0 ? `${bvLw(BV.i)} ${f.left}시간뿐` : bvWhy(a, n, fl);
       m += `<td class="t${k ? " on" : ""}" style="background:${bvT(t)[1]}" title="${D.names[a][n]} · 앞으로 ${FL[fl]}㎜/h → ${bvT(t)[0]}${w ? " (" + w + ")" : ""} · 경남 땅 ${(k / tt * 100).toFixed(1)}%">${bvT(t)[0]}</td>`;
     }
     m += "</tr>";
@@ -279,7 +281,7 @@ function bvTimeline() {
       const sp = spans[0];
       const unk = w < 3 && (T[D.now_i][n] ?? -1) < 0;      // 지금 칸이 모름 — '가장 높게 평온' 이라 하지 않는다
       const txt = unk ? `<span>${D.old ? "" : "예보를 "}받지 못해 모름</span>` : w >= 3 && sp ? `<b style="color:${BV_TIERS[w][1]}">${BV_TIERS[w][0]}</b> ${bvH(D.frames[sp[0]].tm)}${sp[1] > sp[0] ? "~" + bvH(D.frames[sp[1]].tm) : ""}${spans.length > 1 ? ` 외 ${spans.length - 1}번` : ""}` : `<span>가장 높게 ${BV_TIERS[w][0]}</span>`;
-      h += `<div class="lb${g0}">${n}</div>` + T.map((x, i) => `<div class="k${d0(D.frames[i])}${g0}" data-i="${i}" style="background:${bvT(x[n] ?? -1)[1]}" title="${n} ${bvH(D.frames[i].tm)}${D.frames[i].fc ? "(예보)" : ""} — ${bvT(x[n] ?? -1)[0]}${D.frames[i].gone ? "(이미 지난 예보 — 실황을 받지 못함)" : x[n] == null ? "(정시를 받지 못함)" : x[n] < 0 ? `(예보 ${D.frames[i].left}시간뿐)` : ""}"></div>`).join("")
+      h += `<div class="lb${g0}">${n}</div>` + T.map((x, i) => `<div class="k${d0(D.frames[i])}${g0}" data-i="${i}" style="background:${bvT(x[n] ?? -1)[1]}" title="${n} ${bvH(D.frames[i].tm)}${D.frames[i].fc ? "(예보)" : ""} — ${bvT(x[n] ?? -1)[0]}${D.frames[i].gone ? "(이미 지난 예보 — 실황을 받지 못함)" : x[n] == null ? "(정시를 받지 못함)" : x[n] < 0 ? `(${bvLw(i)} ${D.frames[i].left}시간뿐)` : ""}"></div>`).join("")
         + `<div class="rs${g0}" title="${txt.replace(/<[^>]+>/g, "")}">${txt}</div>`;
     });
   }
@@ -365,11 +367,11 @@ function bvExplain(p, i) {
   const nwd = D.old ? `${nw}는` : "지금은";
   const now = h >= VV("긴급재난문자_1시간") ? `${nw} 매우 강한 비(시간당 ${n1(h)}㎜)` : h >= VV("상황전파_1시간") ? `${D.old ? nw : "지금도"} 강한 비(시간당 ${n1(h)}㎜)` : h >= 5 ? `${nwd} 약한 비(${n1(h)}㎜)` : bvMiss(D.frames[i]) ? `${nwd} 정시 자료를 받지 못함` : `${nwd} 비가 멎어 있음`;
   const none = !few ? `앞으로 ${left}시간 큰비 없음` : !D.live ? "자료 끝 — 그 뒤 비는 이 자료에 없음"
-    : left ? `예보 ${left}시간뿐 — 그 안에 큰비 없음` : i === D.now_i ? "초단기예보를 받지 못함 — 앞으로 올 비를 알 수 없음" : "예보 끝 — 그 뒤 비는 알 수 없음";
+    : left ? `${bvLw(i)} ${left}시간뿐 — 그 안에 큰비 없음` : i === D.now_i ? "초단기예보를 받지 못함 — 앞으로 올 비를 알 수 없음" : "예보 끝 — 그 뒤 비는 알 수 없음";
   const fu = fm >= VV("산사태_사전대피_예보시우량") ? `앞으로 ${left}시간 안에 시간당 ${n0(fm)}㎜ 큰비` : fm >= VV("하천_사전대피_예보시우량") ? `앞으로 시간당 ${n0(fm)}㎜가 더 옴` : fm >= VV("상황전파_1시간") ? `앞으로 시간당 ${n0(fm)}㎜ 정도 더 옴` : none;
   let txt = `${past}, ${now}. ${fu}.`;
   if (ev >= VV("상황전파_일") && h < 5 && fm >= VV("하천_사전대피_예보시우량")) txt += ` <span style="color:#f2903f">잠시 그쳤지만 다시 온다 — 해제하지 말고 유지.</span>`;
-  else if (ev >= VV("상황전파_일") && h < 5 && fm < VV("상황전파_1시간") && !L.some(x => x.lv >= 4)) txt += few ? ` <span style="color:${BV_UNK[1]}">${D.live ? `예보 ${left}칸뿐` : "자료 끝"} — 해제 판단 불가.</span>`
+  else if (ev >= VV("상황전파_일") && h < 5 && fm < VV("상황전파_1시간") && !L.some(x => x.lv >= 4)) txt += few ? ` <span style="color:${BV_UNK[1]}">${D.live ? `${bvLw(i)} ${left}칸뿐` : "자료 끝"} — 해제 판단 불가.</span>`
     : ` <span style="color:#3fc1ae">고비를 넘긴 것으로 보인다 — 현장 확인 뒤 해제 검토.</span>`;
   const lv = L.length ? L[0].lv : bvTierAt(i, ...[ev, h, fm].map((v, k) => [D.acc, D.h1, D.fut][k].filter(c => v >= c).length));
   return { ev, a12, a24, h, h3, fm, left, more, L, sum: txt, lv };

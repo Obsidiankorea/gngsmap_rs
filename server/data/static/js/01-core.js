@@ -683,7 +683,7 @@ function when(gr) {
     default: {
       const [a, b] = gr.hours || [];
       const from = a ? +a.slice(8, 10) - 1 : "", to = b ? (+b.slice(8, 10) || 24) : "";
-      return `${gr.tmfc ? +gr.tmfc.slice(8, 10) + "시 발표 · " : ""}${md(t)} ${from}~${to}시 합`;
+      return `${gr.tmfc ? dayAt(gr).bt + " · " : ""}${md(t)} ${from}~${to}시 합`;          // 묵은 발표면 날짜와 'N시간 전'까지(03-cards)
     }
   }
 }
