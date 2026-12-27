@@ -25,13 +25,13 @@ case "$1" in
   image) grep -qx -- "$tag" "$S/images" ;;
   images) while read -r t; do f=${4//'{{.Tag}}'/$t}; echo "${f//'{{.CreatedAt}}'/2026-12-27}"; done < "$S/images" ;;
   build)
-    say "build"
+    say "build"; [ ! -e "$S/nobuild" ] || { echo "빌드 실패" >&2; exit 1; }
     while [ $# -gt 0 ]; do if [ "$1" = -t ]; then t=${2##*:}; { echo "$t"; grep -vx -- "$t" "$S/images"; } > "$S/i"; mv "$S/i" "$S/images"; shift; fi; shift; done ;;
   rm) say "rm $last"; rm -f "$S/c/$last" ;;
   run)
     echo "$*" > "$S/lastrun"
     while [ "$1" != --name ]; do shift; done
-    if grep -qx -- "$tag" "$S/norun"; then
+    if grep -qx -- "$tag" "$S/norun" || [ -e "$S/once" ]; then rm -f "$S/once"
       say "run $tag 실패"; echo "created $last" > "$S/c/$2"; echo "docker: Error response from daemon: port is already allocated" >&2; exit 125
     fi
     say "run $tag"; echo "running $last" > "$S/c/$2" ;;
@@ -119,6 +119,16 @@ tick; is "1분 뒤에도 그대로" "$(calls)" ""
 push docs/c.md > /dev/null; tick; is "글만 올려도 그대로" "$(calls)" ""
 echo "$I" > "$FAKE/sick"; deploy --to "$I"; is "되돌릴 판이 답이 없으면" $? 1; is "지금 판으로 돌아온다" "$(calls)" "rm,run $I,logs,rm,run $B"
 J=$(push $CODE); tick; is "코드가 바뀐 push 는 다시 올린다" "$(now)" "running $NAME:$J"; calls > /dev/null
+
+# 5-2. 같은 판을 다시 올리다 켜기만 한 번 실패 — 잘 떴던 그 판을 다시 켠다. --to latest 는 받지 않는다. 빌드부터 실패한 판은 글만 올려도 다시
+calls > /dev/null; touch "$FAKE/once"; deploy; is "같은 판 켜기 한 번 실패" "$(calls)" "build,rm,run $J 실패,rm,run $J"; is "다시 떠 있다" "$(now)" "running $NAME:$J"
+deploy --to latest; is "latest 는 안 받는다" $? 1; is "latest 는 아무것도 안 바꾼다" "$(calls)" ""
+touch "$FAKE/nobuild"; push $CODE > /dev/null; tick; is "빌드 실패는 떠 있는 판을 안 건드린다" "$(calls)" "build"; is "그대로 떠 있다(빌드 실패)" "$(now)" "running $NAME:$J"
+tick; is "같은 판은 다시 안 한다" "$(calls)" ""
+rm "$FAKE/nobuild"; J=$(push docs/d.md); tick; is "글만 올려도 다시 만든다" "$(calls | sed 's/,rmi .*//')" "build,rm,run $J"
+# 5-3. deploy.good 이 없던 나스(처음 한 번) — 새 판 · 앞 판이 다 안 켜져도 앞 판의 이름은 남는다
+rm "$T/d/deploy.good"; L=$(push $CODE); printf '%s\n' "$L" "$J" > "$FAKE/norun"; tick; is "앞 판 이름을 남긴다" "$(cat "$T/d/deploy.good")" "$J"
+: > "$FAKE/norun"; J=$(push $CODE); tick; is "다시 올라간다" "$(now)" "running $NAME:$J"; calls > /dev/null
 
 # 6. rollback(파이썬 판으로) — 파이썬 판이 없으면 아무것도 건드리지 않는다
 rm "$FAKE/c/gn-monitor"; cp "$T/d/final/prev.env" "$T/prev"; final rollback; is "파이썬 판 없는 rollback" $? 1

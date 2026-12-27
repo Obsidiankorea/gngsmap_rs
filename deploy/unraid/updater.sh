@@ -44,10 +44,11 @@ main() {
   flock -n 9 || return 0                          # 앞 배포가 아직 돈다
 
   "${G[@]}" fetch -q origin main || { echo "$(date '+%F %T') GitHub 를 못 읽었다" >> "$D/updater.log"; return 1; }
-  local new running tried seen forced=0
+  local new running tried built seen forced=0
   new=$("${G[@]}" rev-parse --short origin/main) || return 1
   running=$(docker inspect --format '{{.Config.Image}}' "$NAME" 2>/dev/null); running=${running#*:}
   tried=$(cat "$D/updater.tried" 2>/dev/null)
+  built=$tried; [ "$tried" != "$(cat "$D/build.failed" 2>/dev/null)" ] || built=   # 빌드부터 실패한 판은 켜 본 적이 없다 — 글만 바뀐 push 로도 다시 해 본다
   # 화면의 부탁 — [서버 갱신]은 같은 판이라도 한 번 다시, [다시 확인]은 방금 fetch 로 끝
   if [ -f "$U/request" ]; then rm -f "$U/request"; forced=1; fi
   rm -f "$U/check"
@@ -55,8 +56,8 @@ main() {
   if [ "$forced" = 0 ]; then
     [ "$new" != "$tried" ] && [ "$new" != "$running" ] || return 0
     # 글(docs · README · CLAUDE.md · .claude)만 바뀌었으면 갈아 끼우지 않는다. 떠 있는 판이 이 저장소에 없으면(옮긴 직후) 한 번 다시 만든다.
-    # 이미 해 본 판과도 견준다(되돌려 둔 동안 글만 올려도 그 이상한 판이 다시 뜨지 않게)
-    for seen in "$running" "$tried"; do
+    # 이미 켜 본 판과도 견준다(되돌려 둔 동안 글만 올려도 그 이상한 판이 다시 뜨지 않게)
+    for seen in "$running" "$built"; do
       if [ -n "$seen" ] && "${G[@]}" diff --quiet "$seen" origin/main -- . \
            ':(exclude)docs' ':(exclude).claude' ':(exclude)README.md' ':(exclude)CLAUDE.md' 2>/dev/null; then
         return 0
