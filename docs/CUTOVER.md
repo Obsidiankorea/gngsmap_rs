@@ -1,6 +1,6 @@
 ---
 title: 최종 갈아타기 — 파이썬 판을 끄고 Rust 판 혼자
-updated: 2026-12-06
+updated: 2026-12-27
 tags: [gn-monitor-rs, rust, 갈아타기, 배포, 언레이드, 되돌리기]
 ---
 
@@ -11,6 +11,8 @@ Rust 판이 **파이썬 판 없이**(`GN_NO_PYTHON=1`) 수집 · 저장 · 표�
 
 > [!done] 2026-12-06 갈아탔다 — 운영은 이 처방(표지 `$D/final.on`)으로 돈다. 아래 0 · 3 은 그때의 차례, 4 · 5 는 지금도 쓴다.
 > 저장소를 monitoring-rs 에서 gn-monitor-rs 로 옮긴 차례는 [[MIGRATE-REPO]].
+
+> [!tip] 새 판이 이상해 급히 되돌릴 때는 [[#5. 되돌리기]] 의 두 줄
 
 > [!warning] 사람이 한다
 > 이 문서와 `deploy/unraid/final-cutover.sh` 는 **apply 를 치기 전에는 아무것도 띄우거나 끄지 않는다**. 운영 DB 에 쓰고(수집 · 밤 정리 · 계정),
@@ -111,7 +113,7 @@ bash $S status
 5. `chown -R 65534:65534 /mnt/user/appdata/gn-monitor/state`(되돌린 파이썬 판은 root 라 그대로 쓴다).
 6. 앞의 Rust(읽기 전용 · 넘기기)를 `gn-monitor-rs-prev` 로 이름을 바꿔 멈춰 둔다.
 7. 표지 `$D/final.on` → 처방(위 2)으로 띄운다 → 2분 안에 `docker exec gn-monitor-rs gn-server healthcheck` 가 0 이고 `/login.html` 이 200 이어야 한다.
-   **아니면 스스로 되돌린다**(아래 5 — 로그 30줄을 찍고).
+   **아니면(켜기 자체가 실패해도) 스스로 되돌린다**(파이썬 판으로 — 로그 30줄을 찍고).
 8. cloudflared(`/mnt/user/appdata/cloudflared-gn/config.yml`)의 `gisang.day` 가 아직 `:8000` 이면 사본을 뜨고 `:8002` 로 바꿔 `docker restart cf-gn`
    (읽기 갈아타기를 이미 했으면 그대로 — [[PORTING]] '남은 일' 1). (`demo.gisang.day`(:8001) 시연 서버는 그 뒤 없앴다.)
 
@@ -132,15 +134,24 @@ bash $S status
 
 ## 5. 되돌리기
 
+새 판이 떴는데 화면이나 수집이 이상할 때 **바로 앞 Rust 판으로** 돌린다. 나스에 남아 있는 이미지를 켜므로 받기 · 빌드가 없고 몇 초면 된다.
+
 ```sh
-bash /mnt/user/appdata/gn-monitor-rs/repo/deploy/unraid/final-cutover.sh rollback
+bash /mnt/user/appdata/gn-monitor-rs/repo/deploy/unraid/deploy.sh --to           # 남아 있는 판(새것부터) — 보기만
+bash /mnt/user/appdata/gn-monitor-rs/repo/deploy/unraid/deploy.sh --to <해시>    # 그 판으로 켠다
+docker ps --filter name=gn-monitor-rs                                            # 이미지 해시가 고른 것인지 · (healthy)
 ```
 
-- 표지를 지우고, 새 Rust 컨테이너를 멈춰 `gn-monitor-rs-final` 로 남기고(로그), `gn-monitor-rs-prev` 를 `gn-monitor-rs` 로 되살리고,
-  cloudflared 를 apply 전 사본으로(바꿨을 때만), 파이썬 판 예약 작업을 제자리로, `gn-monitor` 를 `--restart always` 로 다시 켠다.
-- **DB 는 되돌리지 않는다** — Rust 가 쓴 관측 · 계정 · 판단 기록 · 회신이 들어 있고 파이썬 판이 그대로 읽는다. DB 가 망가졌을 때만:
-  `docker stop gn-monitor && cp -p $D/final/backup-<시각>/gnweather.db* /mnt/user/appdata/gn-monitor/state/ && docker start gn-monitor`(그사이 쌓인 것은 잃는다).
-- state 주인(65534)은 그대로 둔다 — 파이썬 판(root)이 쓰는 데 지장 없다.
+- 위 2 의 처방 그대로 켠다(표지 `$D/final.on`). 고른 판이 뜨지 않으면 지금 판으로 스스로 돌아온다. DB 는 그대로 쓴다(되돌리지 않는다).
+- **1분 갱신은 덮지 않는다** — 코드가 바뀐 다음 push 때 그 새 판을 올린다(글만 바뀐 push 는 건너뛴다). 그 뒤에도 묶어 두려면 `updater.sh --uninstall`, 풀 때 `--install`.
+  설정 › 업데이트 › 서버의 [서버 갱신]은 최신 판을 다시 올리므로 되돌려 둔 동안 누르지 않는다.
+- 다시 최신 판으로: `bash …/deploy.sh`(해시 없이).
+- 배포하다 켜지지 않거나 답이 없으면 deploy.sh 가 스스로 앞 판으로 돌린다 — 그때 돌고 있던 것, 돌고 있지 않았으면 마지막으로 잘 뜬 판(`$D/deploy.good`). 기록은 `$D/updater.log`.
+- 목록에 없는 더 옛 판은 `main` 에서 그 커밋을 되돌려(`git revert`) 올린다.
+
+> [!warning] 파이썬 판으로 돌리는 `final-cutover.sh rollback` 은 이제 쓰지 않는다
+> 파이썬 판 컨테이너(`gn-monitor`)가 없다(2026-12-27 에 확인). 쳐도 **아무것도 건드리지 않고** 멈추고 위 명령을 알려 준다(컨테이너가 남아 있을 때만 옛 차례대로 되돌린다).
+> 표지 `$D/final.on` 을 지우지 않는다 — 지우면 다음 배포가 파이썬 판에 넘기는 옛 처방으로 뜬다.
 
 ## 6. 며칠 뒤 정리(사람이)
 
@@ -151,5 +162,5 @@ bash /mnt/user/appdata/gn-monitor-rs/repo/deploy/unraid/final-cutover.sh rollbac
 ## 확인한 것 · 못 한 것(12-06)
 
 - `final-cutover.sh`: `bash -n`, 가짜 docker · curl 로 check(파일 없음 · 이름 빠짐 · 권한) · apply(cloudflared · 예약 작업 · 기록) · status · rollback · **안 뜨면 스스로 되돌리기**를 돌려 봤다.
-  진짜 언레이드 · 진짜 도커에서는 돌리지 않았다.
+  진짜 언레이드 · 진짜 도커에서는 돌리지 않았다. 12-27 부터 이 시험은 `deploy/unraid/test.sh`(deploy.sh · updater.sh 의 켜기 실패 · 답 없음 · `--to` 까지)로 남아 있고 `cargo test` 가 부른다.
 - gn-server: `/healthz`(GET · HEAD) · `gn-server healthcheck`(0 · 1) · SIGTERM 으로 끝남 · 로그에 색 글자 없음 — loopback 연기 시험. 처방의 진짜 주소 · 키로는 띄우지 않았다.

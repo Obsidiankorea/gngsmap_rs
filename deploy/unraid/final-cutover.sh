@@ -4,7 +4,8 @@
 #
 #   확인    : bash /mnt/user/appdata/gn-monitor-rs/repo/deploy/unraid/final-cutover.sh check     (읽기만 — 바꾸는 것 없음)
 #   갈아타기: bash …/final-cutover.sh apply      (묻는다 — YES=1 이면 묻지 않음. 안 뜨면 스스로 되돌린다)
-#   되돌리기: bash …/final-cutover.sh rollback   (파이썬 판 · 앞의 Rust(읽기 전용) · cloudflared · 파이썬 판 예약 작업을 되살린다)
+#   되돌리기: bash …/final-cutover.sh rollback   (파이썬 판으로 — 파이썬 판 컨테이너가 남아 있을 때만. 없으면 아무것도 건드리지 않고 멈춘다)
+#             새 판이 이상해 **바로 앞 Rust 판**으로 돌리는 것은 이것이 아니라 bash …/deploy.sh --to <해시> 다(docs/CUTOVER.md 5)
 #   상태    : bash …/final-cutover.sh status
 #   (안에서) : bash …/final-cutover.sh run <이미지> — deploy.sh 가 표지($D/final.on)가 있을 때만 부른다. 단 하나의 docker run 처방
 #
@@ -224,8 +225,8 @@ apply() {
   fi
   # 5. 표지 + 처방으로 띄우기
   touch "$MARK"
-  run_final "$NAME:latest"
-  if ! healthy; then
+  # ⚠️ if 안에서 — 켜기(docker run)가 실패해도 set -e 로 끝나지 않고 되돌리기로 간다
+  if ! run_final "$NAME:latest" || ! healthy; then
     warn "안 떴다 — 로그:"; $DOCKER logs --tail 30 "$NAME" 2>&1 | sed 's/^/    /' >&2 || true
     rollback
     die "되돌렸다"
@@ -240,6 +241,16 @@ apply() {
     say "cloudflared gisang.day → :$PORT (사본 $REC/config.yml.bak-$ts)"
   fi
   say "끝 — docs/CUTOVER.md '켠 뒤 볼 것' 을 차례로 본다. 되돌리기: $0 rollback"
+}
+
+# 사람이 치는 rollback 앞의 문 — 돌아갈 파이썬 판이 없으면 지금 잘 도는 판을 멈추기 전에 그만둔다(아무것도 바꾸지 않는다)
+python_left() {
+  $DOCKER container inspect "$PYNAME" >/dev/null 2>&1 && return 0
+  warn "파이썬 판 컨테이너($PYNAME)가 없다 — 돌아갈 곳이 없어 아무것도 건드리지 않았다"
+  warn "바로 앞 Rust 판으로 돌리려면(해시는 첫 줄이 보여 주는 것 가운데서):"
+  warn "  bash $D/repo/deploy/unraid/deploy.sh --to"
+  warn "  bash $D/repo/deploy/unraid/deploy.sh --to <해시>"
+  exit 1
 }
 
 rollback() {
@@ -282,11 +293,11 @@ status() {
 case "${1:-}" in
   check) check ;;
   apply) apply ;;
-  rollback) rollback ;;
+  rollback) python_left; rollback ;;
   status) status ;;
   run)
     [ -f "$MARK" ] || die "표지($MARK)가 없다 — run 은 갈아탄 뒤 deploy.sh 만 쓴다"
     [ -n "${2:-}" ] || die "이미지 이름"
     run_final "$2" ;;
-  *) sed -n '2,20p' "$0"; exit 2 ;;
+  *) sed -n '2,21p' "$0"; exit 2 ;;
 esac

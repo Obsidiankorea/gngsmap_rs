@@ -140,6 +140,8 @@ bash $D/repo/rust/deploy/unraid/updater.sh --install
 
 ## 최종 갈아타기 되돌리기(파이썬 판으로)는 그대로 된다
 
+> [!warning] 2026-12-27 부터는 안 된다 — 파이썬 판 컨테이너가 없다. 앞 Rust 판으로 돌리는 것은 [[CUTOVER]] '5. 되돌리기'(`deploy.sh --to <해시>`). 아래는 옮길 때의 기록이다.
+
 `bash $D/repo/deploy/unraid/final-cutover.sh rollback` — 표지를 지우고, 새 컨테이너를 `gn-monitor-rs-final` 로 남기고, `gn-monitor-rs-prev`(읽기 전용 Rust) ·
 `gn-monitor`(파이썬 판) · cloudflared · 파이썬 판 예약 작업을 되살린다([[CUTOVER]] '5. 되돌리기'). 스크립트의 처방 · 되돌리기 몫은 옛 저장소와 같고
 경로만 바뀌었다. 되돌린 뒤의 deploy.sh(표지 없음)는 옛 모양 — 파이썬 판(:8000) 앞에서 state 를 읽기 전용으로 붙이고 넘기는 Rust — 로 띄운다.

@@ -238,6 +238,24 @@ mod tests {
         assert_eq!(status_of(b"garbage"), None);
     }
 
+    /// 배포 스크립트(deploy.sh · updater.sh · final-cutover.sh) — 켜기 실패 · 답 없음 · 정상 · 되돌리기를 가짜 docker 로 돌려 본다.
+    /// 진짜 컨테이너 · 바깥은 건드리지 않는다(`deploy/unraid/test.sh` 머리글)
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn deploy_scripts_roll_back() {
+        let sh = concat!(env!("CARGO_MANIFEST_DIR"), "/../deploy/unraid/test.sh");
+        let o = std::process::Command::new("bash")
+            .arg(sh)
+            .output()
+            .expect("bash");
+        assert!(
+            o.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        );
+    }
+
     /// deploy/unraid/final-cutover.sh 의 처방(run_final)이 정한 스위치 · 진짜 주소 + 가짜 키로 각 스위치의 설정 읽기가 **받아들이나**
     /// (켜기 · 스케줄러 · 바깥 호출은 하지 않는다 — 생성자만). 처방에 거절될 이름(예: 없는 `GN_GEOCODE_CUTOVER`)이 끼면 여기서 깨진다.
     #[test]

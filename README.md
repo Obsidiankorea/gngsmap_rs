@@ -15,7 +15,7 @@
 | `server/` | `gn-server` — 서버. `server/data/` 는 런타임 자료(지도 · 지점 · 보고서 등록부 · 재현 사례), `server/data/static/` 은 화면(원본 — 여기서 고친다) |
 | `collect/` | `gn-collect` — 수집기 라이브러리(서버 수집 고리가 쓴다) + 손으로 한 번 돌리는 CLI |
 | `Dockerfile` | 서버 이미지(빌드 문맥 = 저장소 뿌리) |
-| `deploy/unraid/` | `deploy.sh`(받기 · 빌드 · 띄우기) · `updater.sh`(1분 갱신) · `final-cutover.sh`(처방 · 갈아타기 · 되돌리기) |
+| `deploy/unraid/` | `deploy.sh`(받기 · 빌드 · 띄우기, `--to <해시>` 앞 판으로 되돌리기) · `updater.sh`(1분 갱신) · `final-cutover.sh`(처방 · 갈아타기) · `test.sh`(가짜 docker 시험) |
 | `docs/` | 갈아타기 · 수집기 · 이관 기록 · 저장소 옮기기 |
 
 ## 빌드 · 시험
