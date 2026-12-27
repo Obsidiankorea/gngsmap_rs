@@ -159,7 +159,7 @@ function renderLyIcons() {
   const box = $("ly-act");
   const lvTop = () => {                   // 지금 가장 센 특보 — 아이콘 색
     const lv = alLand().reduce((a, g) => ((LVRANK[g.lv] || 0) > (LVRANK[a] || 0) ? g.lv : a), null);
-    return lv ? `var(--lv-${lv})` : "";
+    return !lv ? "" : alAt().old ? "var(--ink-3)" : `var(--lv-${lv})`;      // 확인한 지 오래면 회색 — 접어 두면 숫자만 보인다
   };
   box.innerHTML = ["alerts", "stations", "river", ...SAF_IDS, "district", "tide", "roads"].filter(id => OV.has(id)).map(id => {
     const o = OVL.find(x => x.id === id);
@@ -648,6 +648,7 @@ function drawAlerts(marks = true) {
   const gl = $("walerts");
   drawPing();
   if (!gl || ZA) return;                                       // 날아가는 중이면 다 와서 다시 그린다(camSet → buildBase)
+  gl.classList.toggle("old", alAt().old);                      // 묵은 특보는 반투명(특보 줄 · 이름 옆 그림도 같이)
   if (!OV.has("alerts") || !ALERTS || ALERTS.err || !V || !V.s) gl.innerHTML = "";
   else {
     const z = V.u / 3.74, w0 = Math.max(2.6, 3.9 * z), dz = Math.max(0.7, z);
@@ -800,7 +801,7 @@ function wholeSpot(w, h, B, vis) {
 function drawMarks() {
   const g = $("wbadge");
   if (!g || ZA) return false;
-  const out = [], f = FSN, m = MT, hide = selOn() && viewOut() === "hide";
+  const out = [], f = FSN, m = MT, hide = selOn() && viewOut() === "hide", od = alAt().old ? " old" : "";     // od — 묵은 특보 그림(지금 눈은 아니다)
   ALERTBOX = [];
   if (V?.s && FEAT) {
     const B = markBoxes(), vis = { x0: (4 - m.tx) / m.sc, x1: (V.W - 4 - m.tx) / m.sc, y0: (4 - m.ty) / m.sc, y1: (V.H - 4 - m.ty) / m.sc };
@@ -817,7 +818,7 @@ function drawMarks() {
       // 바깥 띠(hl) 먼저, 글자(in)는 그 위에 — 한 번에 그리면 옆 글자의 띠가 글자를 깎는다
       const two = (x, pos = "") => [["hl", `;stroke-width:${(fs * 0.34).toFixed(1)}px`], ["in", ""]].map(([c, st]) => `<text class="wxt ${c}"${pos} style="font-size:${fs.toFixed(1)}px${st}">${x}</text>`).join("");
       if (at) {
-        out.push(`<g class="wxr" data-r="${a.name}" data-at="${at.i0} ${at.i1}">${at.flat ? "" : two(`<textPath href="#wxr-path">${label}</textPath>`)}<g>${at.flat ? two(label, ` x="${at.gap.toFixed(1)}" y="${(fs * 0.36).toFixed(1)}"`) : ""}`
+        out.push(`<g class="wxr${od}" data-r="${a.name}" data-at="${at.i0} ${at.i1}">${at.flat ? "" : two(`<textPath href="#wxr-path">${label}</textPath>`)}<g>${at.flat ? two(label, ` x="${at.gap.toFixed(1)}" y="${(fs * 0.36).toFixed(1)}"`) : ""}`
           + `<circle class="wxd" r="${(s1 * 0.4).toFixed(1)}"/><g class="wxb${pop}">${WX.badge(a.name, a.lv, wxAt(-s1 / 2, -s1 / 2, s1))}</g></g></g>`);
         for (let j = at.i0; ; j = Math.min(at.i1, j + 4)) {
           const [x, y] = RIM.line[j]; take({ x0: x - s1 / 2, x1: x + s1 / 2, y0: y - s1 / 2, y1: y + s1 / 2 });
@@ -828,7 +829,7 @@ function drawMarks() {
       } else {
         const w = s1 * 1.12 + tw, b = wholeSpot(w, s1, B, vis);
         if (!b) { left.add(a.name); return; }
-        out.push(`<g class="wxb${pop}">${WX.badge(a.name, a.lv, wxAt(b.x, b.y, s1))}</g>` + two(label, ` x="${(b.x + s1 * 1.12).toFixed(1)}" y="${(b.y + s1 * 0.5 + fs * 0.36).toFixed(1)}"`));
+        out.push(`<g class="wxw${od}"><g class="wxb${pop}">${WX.badge(a.name, a.lv, wxAt(b.x, b.y, s1))}</g>` + two(label, ` x="${(b.x + s1 * 1.12).toFixed(1)}" y="${(b.y + s1 * 0.5 + fs * 0.36).toFixed(1)}"`) + "</g>");
         take({ x0: b.x, x1: b.x + w, y0: b.y, y1: b.y + s1 });
       }
     });
@@ -852,7 +853,7 @@ function drawMarks() {
       const list = n.al.filter((a, i) => n.al.findIndex(b => WX.kind(b.name) === WX.kind(a.name)) === i);
       if (!list.length) continue;
       const s = f * 1.72, g1 = s * 0.97, b = spot(n, g1 * (list.length - 1) + s, s, ["r", "l", "b", "t"]);
-      out.push(`<g class="wxm${dim(n)}">` + list.map((a, i) => `<g class="wxb${fresh(n.s, a)}" style="--d:${late(n)}">${WX.badge(a.name, a.lv, wxAt(b.x0 + i * g1, b.y0, s))}</g>`).join("") + "</g>");
+      out.push(`<g class="wxm${dim(n)}${od}">` + list.map((a, i) => `<g class="wxb${fresh(n.s, a)}" style="--d:${late(n)}">${WX.badge(a.name, a.lv, wxAt(b.x0 + i * g1, b.y0, s))}</g>`).join("") + "</g>");
     }
     for (const n of seen) {
       const k = snowFall(n.s);

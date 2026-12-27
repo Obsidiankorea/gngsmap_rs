@@ -188,12 +188,14 @@ button { font-family: inherit; }
 #colwarn-pop > b { display: block; color: var(--ink); } #colwarn-pop > b + small { margin: 4px 0; }
 #relogin { display: inline-block; margin-left: 8px; padding: 3px 10px; font: 700 12px/1.5 var(--sans); color: var(--lv-fail); text-decoration: none; text-shadow: none; white-space: nowrap;
   background: color-mix(in oklab, var(--panel) 70%, transparent); border: 1px solid color-mix(in oklab, var(--lv-fail) 55%, var(--line)); border-radius: 999px; }
+.hud-sub:has(#relogin) :is(.badge.warn, #colwarn:not(.off)) { display: none; }   /* 로그인이 끊기면 모두 멈춘 것이라 자료 지연은 겹치는 말 — 이 띠 하나만 */
 #relogin.solo { position: fixed; left: 50%; bottom: 14px; z-index: 45; margin: 0; transform: translateX(-50%); background: var(--panel); }
 #relogin:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* 묵은 자료 — 시각은 지연 색 글자로, 값은 흐리게 */
 .oldt { color: var(--lv-fail) !important; }
 .ch:has(> .oldt):has(.mlg) .sub { display: none; } .ch:has(> .oldt) > span:has(> .mlg) { flex: none; }   /* 날짜가 붙어 긴 시각에 눈금이 눌리지 않게 출처 글을 접는다 */
-.oldv :is(.mr, .fr, .nw, .swa .r), #ly-alerts.old .al { opacity: .45; }
+.oldv :is(.ar, .mr, .fr, .nw, .swa .r, .ht-kpi, .hr, .cdr:not(.h)), #ly-alerts.old .al { opacity: .45; }
+#walerts.old, #wbadge .old { opacity: .5; }
 #colwarn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #colwarn-pop { margin-top: 6px; max-width: 340px; padding: 10px 12px; font: 13px/1.5 var(--sans); color: var(--ink-2); text-shadow: none;
   background: var(--panel); border: 1px solid #8a5a12; border-radius: 10px; }
@@ -596,7 +598,7 @@ body.tl-on.panel-cards .card { transform: none; opacity: 1; }
 .ch .src .gsw.lock b { cursor: default; }
 .ch .src .gsw.lock b:hover { background: none; }
 .ch .live { width: 7px; height: 7px; border-radius: 50%; background: var(--lv-ok); flex: none; animation: pulse 2.4s infinite; }
-.ch.fail .live { background: var(--ink-3); animation: none; }
+.ch.fail .live, .ch:has(.oldt) .live { background: var(--ink-3); animation: none; }   /* 묵은 자료(putAt)면 '살아 있음' 이 아니다 */
 @keyframes pulse {
   0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--lv-ok) 55%, transparent); }
   70% { box-shadow: 0 0 0 8px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }

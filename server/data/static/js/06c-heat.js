@@ -112,9 +112,11 @@ function renderHeat() {
   const D = htData(), rows = [...(D?.rows || [])].sort((a, b) => b.ta - a.ta), k = V?.k || 1;
   $("ht-mark").hidden = !HT_EX;
   $("ht-ex").classList.toggle("on", HT_EX); $("ht-ex").setAttribute("aria-pressed", HT_EX);
-  const tm = D?.tm ? D.tm.slice(11, 16) : "—";
-  $("ht-bt").textContent = D?.tm ? `${tm} 관측` : "—";
-  $("ht-time").textContent = D?.tm ? `${tm} 관측 · AWS ${D.n}곳${HT_EX ? "" : " · 기온 기준(체감온도 연결 전)"}` : "관측 기온 없음";
+  // 묵었으면(90분) 날짜와 'N시간 전' + 값은 흐리게. 보기 자료(HT_EX)는 시각이 옛것인 게 정상이다
+  const at = !D?.tm ? { old: false, t: "—" } : HT_EX ? { old: false, t: `${D.tm.slice(11, 16)} 관측` } : dataAt(D.tm, 90, " 관측");
+  putAt($("ht-bt"), at);
+  putAt($("ht-time"), { old: at.old, t: D?.tm ? `${at.t} · AWS ${D.n}곳${HT_EX ? "" : " · 기온 기준(체감온도 연결 전)"}` : "관측 기온 없음" });
+  $("ht-b").classList.toggle("oldv", at.old);
   // 아래 두 카드를 먼저 채운다 — 그래야 지금 기온 카드에 남는 높이로 줄 수를 잰다
   $("ht-fb").innerHTML = !D?.fc ? `<div class="ht-none"><b>체감온도 예보 연결 전</b><span>단기예보 기온 · 습도를 받으면 시군별 사흘 최고 체감과 2일 지속 여부가 이 표에 나온다.</span></div>`
     : `<div class="ht-tb"><div class="h"><span></span>${HT_DAY.map(d => `<span>${d}</span>`).join("")}<span>2일 지속</span></div>`

@@ -17,7 +17,7 @@ const f1 = v => v == null ? "—" : (+v).toFixed(1);
 const HOUR = 3600e3;
 
 async function getJson(u) {
-  const r = await fetch(u, { cache: "no-cache" });
+  const r = await fetch(u, { cache: "no-cache" }).catch(() => { throw new Error("서버에 닿지 않습니다"); });
   if (r.status === 401 || r.redirected && /login\.html/.test(r.url)) { toLogin(); throw new Error("로그인이 필요합니다"); }
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `HTTP ${r.status}`);
   return r.json();
@@ -147,8 +147,9 @@ async function loadTrend(kind, tm) {
 }
 /* 특보 시각은 기상청이 발표한 때가 아니라 서버가 확인한 때(1분마다). 30분 넘게 못 물었으면 몇 시간 전 것인지 붙이고, 없다고 단정하지 않는다 */
 const mdhm = s => `${+s.slice(5, 7)}.${+s.slice(8, 10)}. ${esc(s.slice(11, 16))}`;
-const ago = s => { const m = s ? (Date.now() - tmDate(s.replace(/\D/g, ""))) / 6e4 : 0; return m <= 30 ? "" : ` · ${m < 90 ? `${Math.round(m)}분` : m < 2880 ? `${Math.round(m / 60)}시간` : `${Math.round(m / 1440)}일`} 전`; };
+const ago = (s, lim = 30) => { const m = s ? (Date.now() - tmDate(s.replace(/\D/g, ""))) / 6e4 : 0; return m <= lim ? "" : ` · ${m < 90 ? `${Math.round(m)}분` : m < 2880 ? `${Math.round(m / 60)}시간` : `${Math.round(m / 1440)}일`} 전`; };
 const alNone = t => { const b = D.alerts?.base; return !b ? "특보 자료가 없습니다 — 아직 못 받았습니다" : ago(b) ? `${mdhm(b)}까지는 특보가 없었습니다 — 그 뒤는 못 받았습니다` : t; };
+const alState = () => { const a = D.alerts; return P.past || !a ? "특보 없음" : a.err ? "특보 모름" : !a.base || ago(a.base) ? "특보 확인 못 함" : "특보 없음"; };
 async function loadAlerts() { try { const j = await getJson("/api/alerts"); D.alerts = { ...(j.data || {}), base: j.base_time || "" }; } catch (e) { D.alerts = { err: e.message }; } }
 // 지금 눈 — PC 지도와 같은 /api/snow 의 시군별 강수형태(동네예보 실황). 눈이 비/눈보다 앞선다(js/06f-snow.js snowFall 과 같은 규칙). 예보 칸 · 지난 때 지도에는 없다
 async function loadSnow() { try { D.snow = await getJson("/api/snow"); } catch { D.snow = null; } }
@@ -622,10 +623,12 @@ function bindMap() {
 
 /* ── 칸: 시군 기간 누적 차트 ── */
 const live = r => r.bad < r.d.length;
-/* 그 지점에 빠진 시각 수 — 빈 칸으로 센다. 정시 자료는 몇 분 늦게 오므로 정시 뒤 30분까지 빈 마지막 칸은 '아직'이고, 매분 칸이 이어 주면 그 정시도 빠진 것이 아니다(PC 03-cards.js obsGap 과 같다) */
-function missOf(r) {
+/* 그 지점에 빠진 시각 수 — 빈 칸으로 센다. 정시 자료는 몇 분 늦게 오므로 정시 뒤 30분까지 빈 마지막 칸은 '아직'이고, 매분 칸이 이어 주면 그 정시도 빠진 것이 아니다.
+   st(그 시군 지점들) — 다른 지점에 그 시각 비가 있었거나 아무 지점도 값이 없을 때만 센다. 맑은 날의 빈 칸은 적지 않는다(PC 03-cards.js obsGap · gapWet 과 같다) */
+function missOf(r, st) {
   const H = D.rain?.hours || r.d.length, on = r.d.length > H && r.d.at(-1) != null;
-  return r.d.slice(0, H - 1).filter(v => v == null).length + (r.d[H - 1] == null && !on && (P.past || new Date().getMinutes() >= 30 || r.d[H - 2] == null) ? 1 : 0);
+  const wet = i => { const v = st.map(x => x.d[i]).filter(x => x != null); return !v.length || v.some(x => +x > 0); };
+  return r.d.slice(0, H - 1).filter((v, i) => v == null && wet(i)).length + (r.d[H - 1] == null && !on && (P.past || new Date().getMinutes() >= 30 || r.d[H - 2] == null) && wet(H - 1) ? 1 : 0);
 }
 const missTag = x => x.dead ? `<small class="ms">결측</small>` : x.miss ? `<small class="ms">${x.miss}시간 빠짐</small>` : "";   // 막대 오른쪽 끝에 작게
 function sigRows() {
@@ -635,10 +638,10 @@ function sigRows() {
   const FC = Object.fromEntries((D.fc?.sigun || []).map(s => [s.sigun, s]));
   const fcSum = d => (d || []).slice(0, 6).reduce((a, v) => a + (+v || 0), 0);
   let rows = ORDER().filter(s => by[s]).map((s, i) => {
-    const st = by[s].slice().sort((a, b) => (live(b) - live(a)) || (b.sum - a.sum))[0];
+    const ms = r => missOf(r, by[s]), st = by[s].slice().sort((a, b) => (live(b) - live(a)) || (b.sum - a.sum) || ms(a) - ms(b))[0];   // 합이 같으면 덜 빠진 곳
     const lastv = st.d.length ? +st.d[st.d.length - 1] || 0 : 0;
     const h1 = Math.min(st.sum || 0, !P.past && st.m60 != null ? +st.m60 : lastv);
-    return { n: s, i, st, sum: +st.sum || 0, h1, dead: !live(st), miss: live(st) ? missOf(st) : 0, fc: P.past ? 0 : fcSum(FC[s]?.d), fcd: (FC[s]?.d || []).slice(0, 6) };
+    return { n: s, i, st, sum: +st.sum || 0, h1, dead: !live(st), miss: live(st) ? ms(st) : 0, fc: P.past ? 0 : fcSum(FC[s]?.d), fcd: (FC[s]?.d || []).slice(0, 6) };
   });
   if (S.sort === "많은 순") rows = rows.sort((a, b) => b.sum - a.sum || a.i - b.i);
   return rows;
@@ -950,6 +953,13 @@ function deckSub() {
   if (t !== "now") { const j = D.day[t]; return j?.day ? `${+j.day.slice(4, 6)}.${+j.day.slice(6, 8)}. 하루 합 · 단기 5km` : "단기 5km"; }
   const j = D.now[l]; return j?.tm && /^\d{12}$/.test(j.tm) ? `${hm(tmDate(j.tm))} · 500m 최대` : "500m 최대";
 }
+/* 지금 보는 자료가 묵었으면 그 때와 'N시간 전' — 60 · 15분은 90분, 오늘 · 내일 예보는 발표 뒤 다섯 시간(세 시간마다 나온다). 아니면 "" */
+function deckOld() {
+  const l = S.mode, t = TIMES(l)[D.ti] ?? "now", day = t !== "now", s = day ? D.day[t]?.tmfc : l === "acc" ? "" : D.now[l]?.tm;
+  if (P.past || l === "al" || !/^\d{10,12}$/.test(s || "")) return "";
+  const k = s.padEnd(12, "0"), d = tmDate(k), a = ago(k, day ? 300 : 90);
+  return a && `${md(d)} ${hm(d)}${day ? " 발표" : ""}${a}`;
+}
 function deckHtml() { return `<div class="deck" id="deck"><div class="dk" id="dk"></div><div class="dp" id="dp" hidden></div></div>`; }
 // 시군 펼침 — 순위 줄 시군 이름 옆 ▾ 를 누르면 순위 칸 위에 그 시군 누적 양상(꺾은선 · 예측 면) + 다우지점별 누적.
 // 줄을 누르면 지도 확대(그대로), 밀면 층 · 때(그대로) — 겹치지 않게 펼침은 작은 단추로만. 펼침 안은 위아래로 스크롤
@@ -988,9 +998,9 @@ function renderDeck(dir) {
   };
   // 순위 칸은 줄만(설명 없이 — 18줄이 한 화면에). 지금 보는 것은 오른쪽 위 머리줄(m-ttl): 제목 · 때 · 점(때), 층 이름(누르면 그 층)
   const rcv = t === "now" && D.tm && !P.past ? ` · ${hm(D.tm)}` : "";
-  const mt = $("m-ttl");
+  const mt = $("m-ttl"), old = deckOld();
   if (mt) mt.innerHTML = `<b>${sel ? `${esc(sel)} ` : ""}${esc(name)}</b>
-    <small>${esc(sel ? `읍면동 최대${more ? ` · 큰 순 18곳` : ""}` : deckSub())}${rcv}</small>`;
+    <small${old ? ' style="color:#ff9b8f"' : ""}>${old ? `${esc(old)} · ` : ""}${esc(sel ? `읍면동 최대${more ? ` · 큰 순 18곳` : ""}` : old && t === "now" ? "500m 최대" : deckSub())}${old ? "" : rcv}</small>`;
   // 지금 자리 — 왼쪽 세 칸 = 층의 '지금'(누 · 60 · 15), 그 오른쪽 길쭉한 두 칸 = 오늘 더 · 내일(층과 무관한 하루 합이라 하나씩).
   // 지금 자리만 커지며 이름, 나머지는 작게 첫 글자. 눌러도 간다
   paintPos();
@@ -1096,7 +1106,7 @@ function drawAlPanel(ap, W, H, M, k, top) {
   placeWx(host, W, H, names, floatBoxes(host).concat(names.map(n => ({ x0: n.x - n.hw, x1: n.x + n.hw, y0: n.y - 6, y1: n.y + 6 }))), 17, { at: "r", rows: one.map(a => ["경남 전역", a]) });
 }
 function alHead(M, p, big) {                                   // 짧게(오른쪽 위 제목과 안 겹치게). 몇째인지는 아래 점(adots)으로
-  if (p.k === "none") return `<b>특보 없음</b>`;
+  if (p.k === "none") return `<b>${alState()}</b>`;
   if (p.k === "pre") return `<b>${WX.ring("pre")}예비특보</b><span class="lvk">${[...new Set(M.pre.map(o => o.t))].map(t => `<span>${WX.badge(t)}${esc(t)}</span>`).join("")}</span>`;
   if (big) return `<b>${WX.badge(p.k)}${esc(p.k)}</b>`;   // 한 장이면 등급은 바로 밑 목록에 있다
   return `<b>${WX.badge(p.k)}${esc(p.k)}</b><span class="lvk">${(M.types.get(p.k) || []).map(it => `<span>${WX.ring(it.lv)}${LVN[it.lv]}</span>`).join("")}</span>`;

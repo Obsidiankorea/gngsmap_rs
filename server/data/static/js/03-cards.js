@@ -193,6 +193,8 @@ function dayJson() {
    골랐으면 그 시군(들) 읍면동 전부. 선 그래프는 그 읍면동의 매시 값(단기 PCP 1시간) */
 // ⚠️ '단기 오늘'은 이미 내린 비로 읽혔다 — 앞으로 올 비라는 이름으로(오늘은 남은 시간만 담아 '더')
 const dayTitle = () => kind === "shrt_today" ? "오늘 더 올 비" : "내일 올 비";
+/* 단기 발표 시각 — 세 시간마다 나온다. 다섯 시간이 넘으면 날짜와 'N시간 전'까지 */
+const dayAt = j => { const d = dataAt(String(j.tmfc).padEnd(12, "0"), 300, " 발표"); return d.old ? { bt: d.t, old: true } : { bt: `${+j.tmfc.slice(8, 10)}시 발표` }; };
 async function accDay() {
   const base = { day: true, title: dayTitle(), basis: "grid", fell: false, src: test ? "테스트" : "단기 5km", rows: [] };
   let j;
@@ -203,19 +205,19 @@ async function accDay() {
     return { ...base, bt: "—", sub: "서버를 다시 켜야 나온다",
              note: "대시보드 서버가 이 화면보다 옛 버전이다(단기 매시 값이 없다) — 대시보드(run.bat)를 닫았다 다시 켜면 된다" };
   const dt = j.times.map(tOf), dd = `${+j.day.slice(4, 6)}.${+j.day.slice(6, 8)}.`;
-  const row = r => ({ sig: r.sig, stn: r.name, d: r.h, dt, fcd: [], ft: [], sum: r.sum ?? 0, fc: 0,
+  const row = r => ({ sig: r.sig, stn: r.name, d: r.h, dt, fcd: [], ft: [], sum: r.sum ?? 0, fc: 0, dead: r.sum == null,   // 합이 없으면 '결측'(0.0 이 아니다)
                       pos: r.col != null ? { x: r.col, y: r.row } : null });
   let rows;
   if (selOn()) rows = j.rows.map(r => ({ ...row(r), tag: multi() ? r.sig : "", det: true }));
-  else if (accPer() !== 1) rows = perSigun(j.rows.map(r => ({ ...row(r), tag: r.sig })), r => r.sum ?? 0);
+  else if (accPer() !== 1) rows = perSigun(j.rows.map(r => ({ ...row(r), tag: r.sig })), r => (r.dead ? -1 : r.sum));
   else {
     const best = {};
-    for (const r of j.rows) if (!best[r.sig] || (r.sum ?? 0) > (best[r.sig].sum ?? 0)) best[r.sig] = r;
+    for (const r of j.rows) if (!best[r.sig] || (r.sum ?? -1) > (best[r.sig].sum ?? -1)) best[r.sig] = r;
     rows = ORDER_GN().filter(s => best[s]).map(s => ({ ...row(best[s]), tag: s }));
   }
   const span = `${dd} ${String(+j.times[0].slice(8, 10) - 1).padStart(2, "0")}~24시 합`;
   return { ...base, rows, sel: selOn() ? selName() : null, per: selOn() ? 1 : accPer(),
-    bt: j.test ? "합성" : `${+j.tmfc.slice(8, 10)}시 발표`,
+    ...(j.test ? { bt: "합성" } : dayAt(j)),
     sub: selOn() ? `${selName()} 읍면동 ${rows.length} · ${span}` : accPer() !== 1 ? `읍면동 ${perLabel()} · ${span}` : `시군 최대 읍면동 · ${span}`,
     note: `이미 내린 비가 아니라 예보 — ${kind === "shrt_today" ? "발표 뒤 24시까지 합" : "내일 하루 합"}` };
 }
@@ -227,7 +229,7 @@ async function fcDay() {
   return { mode: "day", det: selOn(), title: `${dayTitle()} 상위`,
     sub: `${selOn() ? selName() + " " : ""}읍면동 · 그날 합 · 6시간씩`,
     labels: j.labels.map((l, i) => (j.hours[i] ? l : `<s>${l}</s>`)), ft: [],
-    bt: j.test ? "테스트" : `${+j.tmfc.slice(8, 10)}시 발표`,
+    ...(j.test ? { bt: "테스트" } : dayAt(j)),
     empty: `${day} 예상 강수 없음`,
     rows: j.rows.filter(r => r.sum != null).map(r => ({ sig: r.sig, label: r.name, tag: !selOn() || multi() ? r.sig : "",
       d: r.w, sum: r.sum, pos: r.col != null ? { x: r.col, y: r.row } : null })) };
@@ -257,11 +259,18 @@ const fcMaps = fc => [Object.fromEntries((fc.sigun || []).map(s => [s.sigun, s])
 const sitePos = stn => { const s = SITEBY.get(stn); return s ? { x: s.x, y: s.y } : null; };
 
 /* 빠진 시각 수(miss) · 최근 1시간 값이 없나(h1no) — 줄마다의 빈 칸으로 센다(서버의 missing 은 한 곳만 와도 0 이다).
-   정시 자료는 몇 분 늦게 오므로 정시 뒤 30분까지 마지막 칸이 빈 것은 '아직'이고, 매분 칸이 이어 주면 그 정시도 빠진 것이 아니다 */
-function obsGap(d, H, m60) {
+   정시 자료는 몇 분 늦게 오므로 정시 뒤 30분까지 마지막 칸이 빈 것은 '아직'이고, 매분 칸이 이어 주면 그 정시도 빠진 것이 아니다.
+   wet(i) — 그 시각이 비면 합이 모자랄 만한가(gapWet). 맑은 날의 빈 칸까지 적으면 늘 떠 있는 글이 된다 */
+function obsGap(d, H, m60, wet = () => true) {
   const num = v => typeof v === "number", on = num(d.at(-1)), soon = NOWD().getMinutes() < 30 && num(d[H - 2]);
-  const last = !num(d[H - 1]) && !(d.length > H && on) && !soon ? 1 : 0;
-  return { miss: d.slice(0, H - 1).filter(v => !num(v)).length + last, h1no: !num(m60) && !on && !(soon && num(d.at(-2))) };
+  const last = !num(d[H - 1]) && !(d.length > H && on) && !soon && wet(H - 1) ? 1 : 0;
+  return { miss: d.slice(0, H - 1).filter((v, i) => !num(v) && wet(i)).length + last, h1no: !num(m60) && !on && !(soon && num(d.at(-2))) };
+}
+/* 같은 시군의 다른 지점에 그 시각 비가 있었거나, 그 시각 값이 온 지점이 하나도 없으면 참 */
+function gapWet(rows) {
+  const by = {}, got = {};
+  for (const r of rows) (by[r.sigun] ||= []).push(r.d);
+  return sig => i => (got[`${sig}|${i}`] ??= (() => { const v = (by[sig] || []).map(d => d[i]).filter(x => typeof x === "number"); return !v.length || v.some(x => x > 0); })());
 }
 /* AWS 기준 — 스방 265(내부망) → 비면 기상청 56. 시군 줄은 다우지점, 시군을 고르면 그 시군 지점 전부.
    지점 줄의 예상(빗금)은 그 지점이 든 읍면동 예측 — 위치를 아는 지점(기상청 지점)만 붙인다. */
@@ -279,7 +288,7 @@ async function accAws(H, fc) {
   const dt = labelTimes(rain.labels, lastHM), ft = nextHours(fc.labels || [], dt.at(-1));
   const [FC, FE] = fcMaps(fc);
   const live = r => r.bad < r.d.length;              // 자료를 아예 안 주는 지점이 0으로 1등이 되지 않게
-  const gap = r => (test ? {} : obsGap(r.d, rain.hours || H, r.m60));
+  const wet = gapWet(rain.rows || []), gap = r => (test ? {} : obsGap(r.d, rain.hours || H, r.m60, wet(r.sigun)));
   // 마지막 칸이 한 곳도 안 왔으면(정시 뒤 30분까지의 '아직'은 빼고) 실제로 값이 있는 마지막 시각을 적는다
   const got = i => rain.rows.some(r => typeof r.d[i] === "number");
   let li = dt.length - 1;
@@ -304,14 +313,14 @@ async function accAws(H, fc) {
   };
   if (!selOn() && accPer() !== 1) {
     // 시군당 2·3곳 · 시군 무관 — 지점마다 한 줄(예상은 그 지점 읍면동 것). 자료를 안 주는 지점은 맨 뒤
-    const rows = perSigun(rain.rows.map(r => stRow(r, false)), r => (r.dead ? -1 : r.sum));
+    const rows = perSigun(rain.rows.map(r => stRow(r, false)), r => (r.dead ? -1 : r.sum - (r.miss || 0) * 1e-6));   // 합이 같으면 덜 빠진 곳
     return { ...base, rows, per: accPer(), note: gapNote(rows), sub: `다우지점 ${perLabel()} · ${accSpan().label} + 예상 6시간` };
   }
   if (!selOn()) {
     const by = {};
     for (const r of rain.rows) (by[r.sigun] ||= []).push(r);
     const rows = ORDER_GN().filter(s => by[s]).map(s => {
-      const st = by[s].slice().sort((a, b) => (live(b) - live(a)) || (b.sum - a.sum))[0];
+      const st = by[s].slice().sort((a, b) => (live(b) - live(a)) || (b.sum - a.sum) || (gap(a).miss || 0) - (gap(b).miss || 0))[0];   // 합이 같으면 덜 빠진 곳
       const fcd = (FC[s]?.d || []).slice(0, 6);
       return { sig: s, stn: st.name, d: st.d, dt, fcd, ft, sum: st.sum, fc: fcSum(fcd), bad: st.bad, dead: !live(st), ...gap(st), h1: st.m60, org: orgOf(st),
                pos: sitePos(st.stn) || (st.pos ? { x: st.pos.x, y: st.pos.y, est: st.pos.est } : null) };
@@ -351,15 +360,18 @@ async function accGrid(H, fc) {
   let rows = j.rows.map(r => {
     const fcd = ((emdRows ? FE[`${r.sig}|${r.name}`] : FC[r.sig])?.d || []).slice(0, 6);
     return { sig: r.sig, tag: selOn() ? (multi() ? r.sig : "") : r.sig, stn: emdRows ? r.name : (r.name || "—"), d: r.d, dt, fcd,
-             ft: fcd.length ? ft : [], sum: r.sum ?? 0, fc: fcSum(fcd), det: selOn(),
+             ft: fcd.length ? ft : [], sum: r.sum ?? 0, fc: fcSum(fcd), det: selOn(), dead: r.sum == null,   // 그 구간 자료가 없으면 '결측'(0.0 이 아니다)
              pos: r.col != null ? { x: r.col, y: r.row } : null, ...(r.h1 != null ? { h1: r.h1 } : {}) };
   });
-  if (!selOn() && accPer() !== 1) rows = perSigun(rows, r => r.sum);
+  if (!selOn() && accPer() !== 1) rows = perSigun(rows, r => (r.dead ? -1 : r.sum));
+  // 마지막 칸이 '지금' 칸(정시 뒤 ~ 최근 10분 칸, 일강수 차)이면 그 시각까지 — 빗금(최근 1시간)은 그 시각 60분 격자.
+  // 묵었으면 날짜와 'N시간 전', 구간도 '오늘 · 어제' 대신 그 날짜로(어제 하루치가 '오늘 0시부터' 로 읽혔다)
+  const at = dataAt(j.tm, 90, j.tail ? "까지" : " 정각까지"), sp = accSpan(), day0 = j.frames[0];
+  const span = at.old && /^(today|yesterday)$/.test(sp.since || "") && day0 ? `${md(day0)} 0시부터` : sp.label;
   return { rows, H, ft, basis: "grid", fell: false, sel: selOn() ? selName() : null, src: j.test ? "테스트" : "격자 500m",
-    // 마지막 칸이 '지금' 칸(정시 뒤 ~ 최근 10분 칸, 일강수 차)이면 그 시각까지 — 빗금(최근 1시간)은 그 시각 60분 격자
-    bt: j.tail ? `${hm(j.tm)}까지` : `${hm(j.tm)} 정각까지`, per: selOn() ? 1 : accPer(),
-    sub: selOn() ? `${selName()} 읍면동 ${rows.length} · 누적 최대 칸 · ${accSpan().label}`
-      : accPer() !== 1 ? `읍면동 누적 최대 칸 ${perLabel()} · ${accSpan().label} + 예상 6시간` : `시군 누적 최대 칸 · ${accSpan().label} + 예상 6시간`,
+    bt: at.t, old: at.old, per: selOn() ? 1 : accPer(),
+    sub: selOn() ? `${selName()} 읍면동 ${rows.length} · 누적 최대 칸 · ${span}`
+      : accPer() !== 1 ? `읍면동 누적 최대 칸 ${perLabel()} · ${span} + 예상 6시간` : `시군 누적 최대 칸 · ${span} + 예상 6시간`,
     note: j.missing ? `정시 격자 ${j.missing}시간 빠짐 — 합은 하한이다(수집기가 한 번에 4장씩 메운다)` : "" };
 }
 
@@ -383,7 +395,9 @@ async function accMoment() {
   const key = layerKey(), fresh = CUR?.key === key, tm = fresh ? CUR.tm || null : null, aws = kind === "aws60", fac = factor();
   const title = { obs15: "15분 강수량", obs60: "1시간 강수량", aws60: "AWS 1시간 강수량", odam: "실황 1시간(5km)",
                   vsrt: `${vsrtN}시간 뒤 올 비` }[kind] || labelOf(kind);
-  const bt = !tm ? "—" : kind === "vsrt" ? `${hm(CUR.tmfc)} 발표 → ${+tm.slice(8, 10)}시` : `${hm(tm)} ${isPast() ? "지난 시각" : "실측"}`;
+  // 묵었으면(실황 · 초단기 발표 90분) 날짜와 'N시간 전' — 일부러 지난 시각을 보는 중이면 그대로
+  const at = tm ? dataAt(kind === "vsrt" ? CUR.tmfc : tm, 90) : { old: false }, old = at.old && (kind === "vsrt" || !isPast());
+  const bt = !tm ? "—" : kind === "vsrt" ? `${at.at} 발표 → ${+tm.slice(8, 10)}시${old ? ` · ${at.ago}` : ""}` : old ? `${at.at} 실측 · ${at.ago}` : `${hm(tm)} ${isPast() ? "지난 시각" : "실측"}`;
   let cand = [];
   if (aws) {
     const st = tm ? await stnFetch("aws60", tm) : { rows: [] };
@@ -402,20 +416,21 @@ async function accMoment() {
   // 선 그래프 — 재생 흐름(지도와 같은 자료)의 그 시군 최대. 15분 · 실황은 흐름 밖이라 한 점(막대만)
   const spark = FLOWK.has(kind) && !!FLOW?.series?.length;
   const obsI = [], fcI = [];
-  if (spark) FLOW.frames.forEach((f, i) => (f.kind === "obs" ? obsI : fcI).push(i));
+  // 이미 지난 예보 칸은 긋지 않는다(발표가 묵은 날)
+  if (spark) FLOW.frames.forEach((f, i) => { if (f.kind === "obs") obsI.push(i); else if (test || CASE || FLOW.tt[i] > NOWD() - 3600e3) fcI.push(i); });
   const ser = Object.fromEntries((FLOW?.series || []).map(x => [x.sigun, x]));
   const t1 = tm ? tOf(tm) : NOWD().getTime();
   const mk = c => {
-    const s = spark ? ser[c.sig] : null;
+    const s = spark ? ser[c.sig] : null, so = s && obsI.length;      // 흐름에 실황이 하나도 없으면(묵은 날) 지도에 찍힌 값 한 점 — '자료가 아직 없다' 가 아니다
     return { sig: c.sig, tag: selOn() ? (multi() ? c.sig : "") : c.sig, stn: c.stn,
-             d: s ? obsI.map(i => s.max[i]) : [c.v], dt: s ? obsI.map(i => FLOW.tt[i]) : [t1],
+             d: so ? obsI.map(i => s.max[i]) : [c.v], dt: so ? obsI.map(i => FLOW.tt[i]) : [t1],
              fcd: s ? fcI.map(i => s.max[i] ?? 0) : [], ft: s ? fcI.map(i => FLOW.tt[i]) : [],
              sum: Math.round(c.v * fac * 10) / 10, fc: 0, org: c.org, pos: c.pos, det: selOn() };
   };
   const rows = selOn() ? cand.map(mk) : perSigun(cand.map(mk), r => r.sum);
   const what = aws ? "지점" : "읍면동";
   return { moment: true, fore: kind === "vsrt", note: kind === "vsrt" ? "이미 내린 비가 아니라 예보 — 그 시각까지 1시간 합" : "",
-    stale: !fresh, title, rows, basis: aws ? "aws" : "grid", fell: false, ft: [], H: 1, spark, bt,
+    stale: !fresh, title, rows, basis: aws ? "aws" : "grid", fell: false, ft: [], H: 1, spark, bt, old,
     per: selOn() ? 1 : accPer(), sel: selOn() ? selName() : null,
     src: test ? "테스트" : aws ? `AWS ${cand.length}곳` : (kind === "odam" || kind === "vsrt") ? "5km" : "격자 500m",
     sub: `${selOn() ? `${selName()} ${what} 전부` : accPer() === 1 ? `시군 최대 ${what}` : `${what} ${perLabel()}`} · 지도와 같은 시각${fac === 4 ? " · ×4 환산" : ""}` };
@@ -569,7 +584,8 @@ function renderAcc() {
     $("acc-src").title = bjLoading() ? "경남 AWS(스방)를 받는 중 — 다 받기 전이라 빠진 지점이 있다" : bjFailed() ? `경남 AWS(스방)를 못 받았다 — ${BJ.err || "까닭 모름"}` : A.src + (SET.gn_off ? " — 경남 AWS 는 내부망에서만" : A.gnLock ? "" : ` — 눌러서 ${A.gnSel === "gn" ? "기상청AWS" : "경남AWS"}로(이 화면만)`);
     $("acc-src").classList.remove("fell");
   } else { $("acc-src").textContent = A.src; $("acc-src").title = ""; $("acc-src").classList.toggle("fell", !!A.fell); }
-  $("acc-bt").textContent = A.bt;
+  putAt($("acc-bt"), { t: A.bt, old: !!A.old });
+  body.classList.toggle("oldv", !!A.old);
   const val = r => r.sum + r.fc;
   // 예상을 끄면 예상 몫을 뺀다 — 단, '그 시각' 카드의 선 그래프 예측(초단기) 구간은 흐름 그대로 둔다
   const rows = A.rows.map(r => (fcOn || A.moment ? r : { ...r, fc: 0, fcd: [], ft: [] }));

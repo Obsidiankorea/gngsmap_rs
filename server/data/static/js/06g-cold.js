@@ -38,9 +38,10 @@ const cdV = (v, f, lv) => `<span class="${lv || ""}">${v == null ? "—" : f(v)}
 function renderCold() {
   const D = CD, L = CD_LY[CD_L], k = V?.k || 1, rows = [...(D?.rows || [])];
   $("ht-mark").hidden = true;
-  const tm = D?.tm ? D.tm.slice(11, 16) : "—";
-  $("ht-time").textContent = D?.tm ? `${tm} 관측 · AWS ${D.n}곳 · 시군마다 가장 나쁜 지점` : "관측 자료 없음";
-  $("cd-bt").textContent = D?.tm ? `${tm} 관측` : "—";
+  const at = dataAt(D?.tm, 90, " 관측");           // 묵었으면 날짜와 'N시간 전' + 값은 흐리게
+  putAt($("ht-time"), { old: at.old, t: D?.tm ? `${at.t} · AWS ${D.n}곳 · 시군마다 가장 나쁜 지점` : "관측 자료 없음" });
+  putAt($("cd-bt"), at);
+  $("cd-b").classList.toggle("oldv", at.old);
   $("cd-ly").innerHTML = Object.entries(CD_LY).map(([key, l]) =>
     `<button type="button" data-cl="${key}" aria-pressed="${key === CD_L}" class="${key === CD_L ? "on" : ""}">${l.t}</button>`).join("");
   const body = $("cd-b");
