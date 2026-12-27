@@ -246,7 +246,9 @@ fn short(con: &Connection, now: NaiveDateTime) -> rusqlite::Result<Option<Value>
         .collect();
     let runs = con
         .prepare(
-            "SELECT tmfc, complete, fetched_at FROM fcst_short_run ORDER BY tmfc DESC LIMIT 3",
+            // 칸이 있는 발표만 — 기상청이 끊긴 동안의 빈 발표가 세 번 쌓이면 받아 둔 예보가 가려졌다(2026-12-27)
+            "SELECT r.tmfc, r.complete, r.fetched_at FROM fcst_short_run r
+               WHERE EXISTS (SELECT 1 FROM fcst_short f WHERE f.tmfc = r.tmfc) ORDER BY r.tmfc DESC",
         )?
         .query_map([], |r| {
             Ok(Run {

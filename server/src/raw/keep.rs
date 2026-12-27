@@ -13,6 +13,10 @@
 //!   30일 동안 같은 답으로 두고 파일에도 쓴다 — 쌓아 두고 다시 꺼내 쓴다(사용자 2026-12-14 "특보정보는 캐쉬로 축적").
 //!   새로 모으지는 않는다 — 보고서가 물은 것만(REPORT-DATA.md 계약).
 //! - 그 밖: 지금처럼 1분(pass.rs TTL).
+//!
+//! **기한이 지났는데 다시 받지 못한 답**(2026-12-27): 전에는 기한만 늘려 새것처럼 주었다 — 기상청이 멈춘 동안 몇 시간 전 특보가 아무 표시 없이
+//! 나갔다. 이제 받은 때를 함께 준다([`Got::Old`] → 머리 `X-GN-Got-At`). 특보는 요청에 `X-GN-Strict: 1` 이 있으면 주지 않는다([`Got::Fail`]) —
+//! 이 머리를 모르는 옛 앱은 실패를 빈칸으로 적으므로 지금처럼 준다. 지난 시각을 물은 특보는 답이 바뀌지 않으니 어느 쪽이든 준다.
 
 use std::{
     collections::HashMap,
@@ -255,6 +259,53 @@ pub struct Item {
     pub until: SystemTime,
     pub asked: SystemTime,
     pub class: Class,
+    /// 기상청에서 실제로 받은 때
+    pub got: SystemTime,
+    /// 기한이 지나 다시 물었는데 못 받았다 — 이것이 있으면 기한 지난 답이다
+    pub miss: Option<Miss>,
+}
+
+/// 다시 받지 못한 것 — 이때까지는 다시 묻지 않는다, 그 까닭
+pub struct Miss {
+    pub again: SystemTime,
+    pub why: String,
+}
+
+/// 받아 둔 답을 물은 결과
+#[derive(Debug, PartialEq)]
+pub enum Got {
+    /// 기한 안
+    Fresh(String, Vec<u8>),
+    /// 기한 지난 답 — 받은 때(한국 시각 `2026-12-26T18:40`)
+    Old(String, Vec<u8>, String),
+    /// 줄 수 없다 — 방금 물었는데 못 받은 까닭(다시 묻지 않는다)
+    Fail(String),
+    /// 받아 둔 것이 없다 — 묻는다
+    None,
+}
+
+impl Item {
+    /// 지금 특보인가 — 지난 시각을 물은 것은 답이 바뀌지 않는다
+    fn now_alert(&self, now: SystemTime) -> bool {
+        self.class == Class::Alert && !past_alert(&self.path, &self.q, now)
+    }
+
+    fn missed(&mut self, now: SystemTime, hold: Duration, why: &str) {
+        let hold = if self.now_alert(now) { LATE_HOLD } else { hold };
+        self.miss = Some(Miss {
+            again: now + hold,
+            why: why.to_owned(),
+        });
+    }
+}
+
+/// 한국 시각 `2026-12-26T18:40`
+fn kst_text(t: SystemTime) -> String {
+    kst()
+        .timestamp_opt(secs(t), 0)
+        .single()
+        .map(|t| t.format("%Y-%m-%dT%H:%M").to_string())
+        .unwrap_or_default()
 }
 
 pub struct Keep {
@@ -283,6 +334,10 @@ impl Keep {
         c.execute_batch(
             "CREATE TABLE IF NOT EXISTS keep(key TEXT PRIMARY KEY, path TEXT, q TEXT, ctype TEXT, body BLOB, until INTEGER, asked INTEGER)",
         )?;
+        // 받은 때(2026-12-27) — 예전 판이 만든 파일에 칸을 더한다. 예전 판은 이 칸을 몰라도 그대로 읽고 쓴다
+        if c.prepare("SELECT got FROM keep LIMIT 1").is_err() {
+            c.execute_batch("ALTER TABLE keep ADD COLUMN got INTEGER")?;
+        }
         Ok(Some(c))
     }
 
@@ -295,7 +350,10 @@ impl Keep {
             "DELETE FROM keep WHERE asked < ?1 AND until < ?2",
             [old, now],
         )?;
-        let mut st = c.prepare("SELECT key, path, q, ctype, body, until, asked FROM keep")?;
+        // 예전 판이 쓴 줄은 받은 때가 없다 — 물은 때로(늘 받은 때보다 앞이거나 같다)
+        let mut st = c.prepare(
+            "SELECT key, path, q, ctype, body, until, asked, COALESCE(got, asked) FROM keep",
+        )?;
         let rows = st.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -305,10 +363,11 @@ impl Keep {
                 r.get::<_, Vec<u8>>(4)?,
                 r.get::<_, i64>(5)?,
                 r.get::<_, i64>(6)?,
+                r.get::<_, i64>(7)?,
             ))
         })?;
         let mut m = self.map.lock().unwrap_or_else(|e| e.into_inner());
-        for (key, path, q, ctype, body, until, asked) in rows.flatten() {
+        for (key, path, q, ctype, body, until, asked, got) in rows.flatten() {
             let q: Vec<(String, String)> = serde_json::from_str(&q).unwrap_or_default();
             let class = class(&path);
             let until = capped(&path, &q, at(until), SystemTime::now());
@@ -322,6 +381,8 @@ impl Keep {
                     until,
                     asked: at(asked),
                     class,
+                    got: at(got),
+                    miss: None,
                 },
             );
         }
@@ -332,12 +393,28 @@ impl Keep {
         Ok(())
     }
 
-    /// 아직 쓸 수 있는 답 — 물었다고 적어 둔다(스스로 다시 받기의 기준)
-    pub fn get(&self, key: &str) -> Option<(String, Vec<u8>)> {
-        let mut m = self.map.lock().ok()?;
-        let it = m.get_mut(key)?;
-        it.asked = SystemTime::now();
-        (SystemTime::now() < it.until).then(|| (it.ctype.clone(), it.body.clone()))
+    /// 아직 쓸 수 있는 답 — 물었다고 적어 둔다(스스로 다시 받기의 기준). `strict` 면 기한 지난 '지금 특보'는 주지 않는다
+    pub fn get(&self, key: &str, strict: bool) -> Got {
+        let Ok(mut m) = self.map.lock() else {
+            return Got::None;
+        };
+        let Some(it) = m.get_mut(key) else {
+            return Got::None;
+        };
+        let now = SystemTime::now();
+        it.asked = now;
+        match &it.miss {
+            Some(miss) if strict && it.now_alert(now) => {
+                if now < miss.again {
+                    Got::Fail(miss.why.clone())
+                } else {
+                    Got::None
+                }
+            }
+            _ if now >= it.until => Got::None,
+            Some(_) => Got::Old(it.ctype.clone(), it.body.clone(), kst_text(it.got)),
+            None => Got::Fresh(it.ctype.clone(), it.body.clone()),
+        }
     }
 
     pub fn put(
@@ -385,7 +462,7 @@ impl Keep {
             && let Ok(Some(c)) = self.con()
         {
             let _ = c.execute(
-                "INSERT OR REPLACE INTO keep(key, path, q, ctype, body, until, asked) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+                "INSERT OR REPLACE INTO keep(key, path, q, ctype, body, until, asked, got) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
                 rusqlite::params![
                     key,
                     path,
@@ -393,7 +470,8 @@ impl Keep {
                     ctype,
                     body,
                     secs(until),
-                    secs(asked_at)
+                    secs(asked_at),
+                    secs(now)
                 ],
             );
         }
@@ -407,21 +485,37 @@ impl Keep {
                 until,
                 asked: asked_at,
                 class,
+                got: now,
+                miss: None,
             },
         );
     }
 
-    /// 못 받았으면 5분 뒤에 다시(기상청을 두드리지 않게) — 발표를 기다리는 통보문 · 육상 단기는 1분(그동안 옛 답이 나가므로)
-    pub fn later(&self, key: &str) {
+    /// 못 받았으면 5분 뒤에 다시(기상청을 두드리지 않게) — 발표를 기다리는 통보문 · 육상 단기는 1분(그동안 옛 답이 나가므로).
+    /// 지금 특보도 1분 — 그동안 특보를 받지 못한 채로 있다. `why` 는 못 받은 까닭(키를 가린 글)
+    pub fn later(&self, key: &str, why: &str) {
         if let Ok(mut m) = self.map.lock()
             && let Some(it) = m.get_mut(key)
         {
-            let hold = if next_late(&it.path, SystemTime::now()).is_some() {
+            let now = SystemTime::now();
+            let hold = if next_late(&it.path, now).is_some() {
                 LATE_HOLD
             } else {
                 Duration::from_secs(300)
             };
-            it.until = SystemTime::now() + hold;
+            it.until = now + hold;
+            it.missed(now, hold, why);
+        }
+    }
+
+    /// 물은 자리에서 못 받았다 — 받아 둔 '지금 특보'가 있으면 1분 동안은 바로 실패로 답한다. 기한은 늘리지 않는다
+    pub fn failed(&self, key: &str, why: &str) {
+        let now = SystemTime::now();
+        if let Ok(mut m) = self.map.lock()
+            && let Some(it) = m.get_mut(key)
+            && it.now_alert(now)
+        {
+            it.missed(now, LATE_HOLD, why);
         }
     }
 
@@ -434,7 +528,7 @@ impl Keep {
             return vec![];
         };
         m.iter()
-            .filter(|(_, it)| it.until <= now)
+            .filter(|(_, it)| it.miss.as_ref().map_or(it.until, |m| m.again) <= now)
             .filter(|(_, it)| it.class != Class::Forecast || !past_issue(&it.q, &slot))
             .filter(|(_, it)| {
                 let warm = if it.class == Class::Forecast {
@@ -582,7 +676,11 @@ mod tests {
         let mut due: Vec<String> = k.due().into_iter().map(|d| d.0).collect();
         due.sort();
         assert_eq!(due, ["오늘 중기", "통보문"]);
-        assert!(k.get("지난 중기").is_none(), "사람이 물으면 그때 받는다");
+        assert_eq!(
+            k.get("지난 중기", false),
+            Got::None,
+            "사람이 물으면 그때 받는다"
+        );
     }
 
     #[test]
@@ -637,13 +735,104 @@ mod tests {
             b"z".to_vec(),
             true,
         );
-        assert_eq!(k.get("a").unwrap().1, b"x");
-        assert!(k.get("b").is_some() && k.get("c").is_none());
+        let fresh = |b: &[u8]| Got::Fresh("text/plain".into(), b.to_vec());
+        assert_eq!(k.get("a", false), fresh(b"x"));
+        assert_eq!(k.get("b", true), fresh(b"y"));
+        assert_eq!(k.get("c", false), Got::None);
         let k2 = Keep::new(Some(&dir));
-        assert_eq!(k2.get("a").unwrap().1, b"x", "예보는 다시 떠도 남는다");
-        assert!(k2.get("b").is_none(), "지금 특보는 파일에 쓰지 않는다");
-        k2.later("a");
+        assert_eq!(k2.get("a", true), fresh(b"x"), "예보는 다시 떠도 남는다");
+        assert_eq!(
+            k2.get("b", false),
+            Got::None,
+            "지금 특보는 파일에 쓰지 않는다"
+        );
+        k2.later("a", "");
         assert!(k2.due().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 기한이 지났는데 다시 받지 못한 답 — 지금 특보는 X-GN-Strict 면 주지 않고, 그 밖에는 받은 때를 함께 준다
+    #[test]
+    fn 기한_지난_답은_받은_때를_함께_준다() {
+        let k = Keep::new(None);
+        let (w, now) = ("/api/typ01/url/wrn_now_data.php", SystemTime::now());
+        let q = |k: &str, v: &str| vec![(k.to_string(), v.to_string())];
+        let put = |key: &str, path: &str, q: &[(String, String)]| {
+            let body = key.as_bytes().to_vec();
+            k.put(key.into(), path, q, "t".into(), body, true);
+        };
+        put("지금", w, &[]);
+        put("지난", w, &q("tm", "202001010600"));
+        put("예보", "/api/typ01/url/fct_afs_wl.php", &[]);
+        let fresh = |key: &str| Got::Fresh("t".into(), key.as_bytes().to_vec());
+        for key in ["지금", "지난", "예보"] {
+            assert_eq!(k.get(key, true), fresh(key), "기한 안이면 지금처럼");
+            assert_eq!(k.get(key, false), fresh(key));
+        }
+        // 두 시간 전에 받은 것을 다시 받다가 실패했다
+        let got = now - Duration::from_secs(7200);
+        for it in k.map.lock().unwrap().values_mut() {
+            (it.got, it.until) = (got, now);
+        }
+        for key in ["지금", "지난", "예보"] {
+            k.later(key, "까닭");
+        }
+        let old = |key: &str| Got::Old("t".into(), key.as_bytes().to_vec(), kst_text(got));
+        assert_eq!(kst_text(at(1_798_278_000)), "2026-12-26T18:40");
+        for key in ["지금", "지난", "예보"] {
+            assert_eq!(k.get(key, false), old(key), "옛 앱에는 지금처럼 준다");
+        }
+        assert_eq!(k.get("지금", true), Got::Fail("까닭".into()));
+        assert_eq!(
+            k.get("지난", true),
+            old("지난"),
+            "지난 특보는 바뀌지 않는다"
+        );
+        assert_eq!(k.get("예보", true), old("예보"));
+        // 1분 뒤에는 실제로 다시 묻는다 — 다른 것은 5분 뒤
+        for it in k.map.lock().unwrap().values_mut() {
+            let m = it.miss.as_mut().unwrap();
+            m.again -= Duration::from_secs(61);
+        }
+        assert_eq!(k.get("지금", true), Got::None);
+        assert_eq!(k.get("지금", false), old("지금"));
+        assert_eq!(
+            k.due().into_iter().map(|d| d.0).collect::<Vec<_>>(),
+            ["지금"]
+        );
+        // 물은 자리에서 못 받아도 1분은 바로 실패 — 받으면 새것
+        k.failed("지금", "또");
+        assert_eq!(k.get("지금", true), Got::Fail("또".into()));
+        put("지금", w, &[]);
+        assert_eq!(k.get("지금", true), fresh("지금"));
+        k.failed("없는 것", "");
+        assert_eq!(k.get("없는 것", true), Got::None);
+    }
+
+    /// 예전 판이 만든 파일 — 받은 때 칸이 없어도 읽는다(물은 때로)
+    #[test]
+    fn 예전_파일도_읽는다() {
+        let dir = std::env::temp_dir().join(format!("keepo{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let now = secs(SystemTime::now());
+        let c = rusqlite::Connection::open(dir.join("kma_keep.sqlite")).unwrap();
+        c.execute_batch("CREATE TABLE keep(key TEXT PRIMARY KEY, path TEXT, q TEXT, ctype TEXT, body BLOB, until INTEGER, asked INTEGER)").unwrap();
+        c.execute(
+            "INSERT INTO keep VALUES('a', '/api/typ01/url/fct_afs_wl.php', '[]', 't', x'78', ?1, ?2)",
+            [now + 600, now - 3600],
+        )
+        .unwrap();
+        drop(c);
+        for _ in 0..2 {
+            let k = Keep::new(Some(&dir));
+            assert_eq!(k.get("a", true), Got::Fresh("t".into(), b"x".to_vec()));
+            k.later("a", "까닭");
+            assert_eq!(
+                k.get("a", true),
+                Got::Old("t".into(), b"x".to_vec(), kst_text(at(now - 3600)))
+            );
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -682,7 +871,11 @@ mod tests {
             true,
         );
         let k2 = Keep::new(Some(&dir));
-        assert_eq!(k2.get("p").unwrap().1, b"old", "다시 떠도 남는다");
+        assert_eq!(
+            k2.get("p", true),
+            Got::Fresh("text/plain".into(), b"old".to_vec()),
+            "다시 떠도 남는다"
+        );
         assert_eq!(k2.map.lock().unwrap()["p"].class, Class::Alert);
         assert!(k2.due().is_empty(), "다시 받지 않는다");
         let _ = std::fs::remove_dir_all(&dir);

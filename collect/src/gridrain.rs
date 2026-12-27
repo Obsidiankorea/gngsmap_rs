@@ -3,7 +3,13 @@
 //! - `grid`: 500m NetCDF(`sfc_grid_nc_down.php`) rn_15m · rn_60m · rn_day 를 경남 상자로 잘라 둔다, 60분 정각 메움,
 //!   같은 시각 관측소 매분. NetCDF 는 `nc.rs`(좁은 HDF5 리더)가 읽고, 모르는 꼴이면 `Unsupported` 로 멈춘다.
 //! - `odam`: 동네예보 실황 RN1 5km.
-//! - 누적 구간(gridview.acc_window · span_hours)은 메움 칸 수를 정하는 데만 쓴다.
+//! - 누적 구간(gridview.acc_window · span_hours)은 메움 칸 수를 정하는 데만 쓴다. 그 구간이 짧아도 5일은 거슬러 메운다([`BACK_MIN`]).
+
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{LazyLock, Mutex},
+};
 
 use chrono::{Duration, NaiveDate, NaiveDateTime, Timelike};
 
@@ -20,6 +26,14 @@ const OBS: [(&str, &str); 3] = [
 const LAG_MIN: i64 = 6;
 const SKIP_DAY: [&str; 2] = ["0000", "0005"];
 const BACKFILL: usize = 4;
+/// 한 바퀴에 묻는 정각 — 받은 것 · 없는 것 합쳐. 없는 시각이 많아도 이만큼만 두드린다
+const ASK_MAX: usize = 6;
+/// 지도 누적이 짧아도 이만큼은 메운다 — 상황판단의 48시간 누적 · 선행강수(5일)가 끊긴 뒤 며칠 동안 낮게 나왔다(2026-12-27)
+const BACK_MIN: i64 = 120;
+/// 이만큼 지난 정각이 '없음'이면 늦는 것이 아니다 — 한 시간에 한 번만 다시 묻는다
+const LATE_HOURS: i64 = 6;
+/// 오래된 '없음'을 마지막으로 물은 때(시) — 열쇠는 (캐시 폴더, 정각). 다시 뜨면 비고, 그때 한 번씩 더 묻는다
+static NONE_AT: LazyLock<Mutex<HashMap<(PathBuf, String), String>>> = LazyLock::new(Mutex::default);
 /// gridview.ACC_SPAN_MAX = 24 × (ACC_DATE_DAYS 7 + 1)
 const ACC_SPAN_MAX: i64 = 192;
 
@@ -217,7 +231,7 @@ fn span_hours(since: Option<&Since>, end: NaiveDateTime, hours: i64) -> i64 {
     (end - d0).num_seconds().div_euclid(3600).min(cap).max(1)
 }
 
-/// grid_rain._backfill_hours — 누적 구간 안의 빠진 60분 정각을 최근 것부터 BACKFILL 장까지
+/// grid_rain._backfill_hours — 누적 구간(적어도 5일) 안의 빠진 60분 정각을 최근 것부터 BACKFILL 장까지, 묻기는 ASK_MAX 번까지
 async fn backfill_hours(cx: &Ctx<'_>, failed: &mut Vec<String>) -> Result<usize, Fail> {
     let t = (cx.now - Duration::minutes(LAG_MIN))
         .with_second(0)
@@ -225,20 +239,32 @@ async fn backfill_hours(cx: &Ctx<'_>, failed: &mut Vec<String>) -> Result<usize,
         .expect("분");
     let top = t - Duration::minutes(i64::from(t.minute()));
     let (hours, since) = acc_window(cx)?;
-    let hours = span_hours(since.as_ref(), top, hours);
-    let mut n = 0;
+    let hours = span_hours(since.as_ref(), top, hours).max(BACK_MIN);
+    let this_hour = cx.now.format("%Y%m%d%H").to_string();
+    let none_at = || NONE_AT.lock().unwrap_or_else(|p| p.into_inner());
+    let (mut n, mut asked) = (0, 0);
     for h in 0..hours.clamp(1, ACC_SPAN_MAX) {
         let tm = stamp(top - Duration::hours(h));
         if gridstore::has(cx.st, "obs60", &tm) {
             continue;
         }
-        if n >= BACKFILL {
+        let key = (cx.st.cache.clone(), tm.clone());
+        if none_at().get(&key) == Some(&this_hour) {
+            continue; // 이 시간에 이미 물었다
+        }
+        if n >= BACKFILL || asked >= ASK_MAX {
             break;
         }
+        asked += 1;
         match fetch_hr(cx, "rn_60m", &tm).await? {
             Hr::Failed(e) => {
                 failed.push(format!("rn_60m 메움 {}: {e}", &tm[8..]));
                 break;
+            }
+            Hr::NotYet if h > LATE_HOURS => {
+                let mut m = none_at();
+                m.retain(|_, at| *at == this_hour); // 지난 시간에 적은 것은 쓸 일이 없다
+                m.insert(key, this_hour.clone());
             }
             Hr::NotYet => {}
             Hr::Grid(full) => {
@@ -445,6 +471,48 @@ mod tests {
             hr_slots(t("202612040005")),
             [t("202612032350"), t("202612032340")]
         );
+    }
+
+    /// 5일 안의 빈 정각을 최근 것부터 — 한 바퀴에 여섯 번까지, 오래된 '없음'은 한 시간에 한 번만
+    #[tokio::test]
+    async fn 메움은_묻는_수를_묶는다() {
+        let b = crate::testkit::Bench::new(|_| Some("# 자료 없음\n".into())).await;
+        let top = crate::testkit::t("202612271400");
+        let ago = |h: i64| stamp(top - Duration::hours(h));
+        // 빈 정각 — 2시간 전 하나, 30시간 전부터 여덟, 119시간 전 하나. 120시간 전은 구간 밖
+        let holes: Vec<i64> = std::iter::once(2).chain(30..38).chain([119, 120]).collect();
+        for h in (0..=120).filter(|h| !holes.contains(h)) {
+            gridstore::save(&b.st, "obs60", &ago(h), &[0.0]).expect("저장");
+        }
+        let round = async |now: &str| -> Vec<String> {
+            let mut failed = Vec::new();
+            let n = backfill_hours(&b.at(now), &mut failed).await.expect("메움");
+            assert!(n == 0 && failed.is_empty(), "{failed:?}");
+            b.asked("rn_60m")
+                .iter()
+                .map(|u| u.split("tm=").nth(1).expect("tm")[..12].to_owned())
+                .collect()
+        };
+        let want = |hs: &[i64]| hs.iter().map(|h| ago(*h)).collect::<Vec<_>>();
+        assert_eq!(
+            round("202612271407").await,
+            want(&[2, 30, 31, 32, 33, 34]),
+            "최근 것부터 여섯"
+        );
+        // 물어본 옛것은 건너뛰어 더 옛것에 차례가 간다. 6시간 안의 것은 다시 묻는다
+        assert_eq!(
+            round("202612271417").await,
+            want(&[2, 35, 36, 37, 119]),
+            "구간은 119시간 전까지"
+        );
+        assert_eq!(round("202612271427").await, want(&[2]));
+        // 시(時)가 바뀌면 한 번씩 더(정각은 아직 14시 — 6분 물러선다)
+        assert_eq!(round("202612271503").await.len(), 6);
+        // 빈 정각이 없으면 묻지 않는다
+        for h in holes {
+            gridstore::save(&b.st, "obs60", &ago(h), &[0.0]).expect("저장");
+        }
+        assert!(round("202612271427").await.is_empty());
     }
 
     #[test]

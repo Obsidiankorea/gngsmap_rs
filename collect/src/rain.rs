@@ -2,6 +2,9 @@
 //!
 //! 정시(awsh.php)를 보관 깊이(설정 `rain_depth`, 기본 26시간)만큼 채우고, 마지막 정시 뒤를 매분자료(nph-aws2_min)로 보강한다.
 //! 값 없는 정시는 6시간 안이면 다음 주기에 다시 묻고, 그보다 오래되면 결측으로 굳힌다.
+//!
+//! 파이썬 판과 다른 것(2026-12-27): 56곳 가운데 한두 곳만 온 정시를 '받았다'로 굳히던 것을 40곳([`FULL_STNS`])으로, 기온만 모두 0.0℃ 로 온 답은
+//! 기온을 결측으로([`drop_zero_ta`]), 다시 받을 때는 온 값만 덮어쓴다. 메우는 깊이는 적어도 48시간, 이어 세 번 못 받으면 그 바퀴는 그만 묻는다.
 
 use std::{collections::HashMap, sync::LazyLock};
 
@@ -17,6 +20,12 @@ use crate::{
 
 const RETRY_HOURS: i64 = 6;
 const DEPTH_DEFAULT: i64 = 26;
+/// 깊이 설정이 짧아도 이만큼은 거슬러 메운다 — 하루 넘게 끊겼다 돌아온 때
+const DEPTH_MIN: i64 = 48;
+/// 한 바퀴에 이만큼 이어서 못 받으면 나머지 정시는 다음 바퀴에
+const MISS_MAX: usize = 3;
+/// 강수 · 기온이 온 지점이 이보다 적으면 덜 온 정시 — 6시간 안에는 다시 묻는다(사본 709시간에서 온전한 정시는 가장 적을 때 49곳)
+const FULL_STNS: i64 = 40;
 const HM_BACK_HOURS: i64 = 5 * 24;
 const HM_PER_RUN: i64 = 6;
 /// 보관 깊이가 이보다 크면 하지 않는다 — 파이썬 판은 그만큼 기상청을 부른다(화면이 늘리는 것은 200까지)
@@ -97,7 +106,17 @@ async fn fetch_hour(cx: &Ctx<'_>, slot: NaiveDateTime) -> Result<HashMap<String,
             },
         );
     }
+    drop_zero_ta(&mut out);
     Ok(out)
+}
+
+/// 기온이 온 지점의 절반 넘게 정확히 0.0℃ 면 기온만 결측으로 — 정시 직후에 기온 칸이 0 으로 채워진 답이 온다(비 · 바람 · 습도는 맞다).
+/// 진짜 0.0℃ 는 많아야 56곳에 6곳이었다(사본 709시간, 가짜는 7시간)
+fn drop_zero_ta(rows: &mut HashMap<String, Hour>) {
+    let ta = || rows.values().filter_map(|r| r.ta);
+    if ta().filter(|t| *t == 0.0).count() * 2 > ta().count() {
+        rows.values_mut().for_each(|r| r.ta = None);
+    }
 }
 
 /// rain.fetch_minute — 매분자료. 결측 -50 이하.
@@ -270,7 +289,8 @@ async fn backfill_hm(cx: &Ctx<'_>, failed: &mut Vec<String>) -> Result<i64, Fail
         let tx = cx.st.con.unchecked_transaction()?;
         for (stn, r) in &rows {
             tx.execute(
-                "UPDATE obs_hourly SET ws=?, wd=?, hm=? WHERE stn=? AND tm=?",
+                "UPDATE obs_hourly SET ws=COALESCE(?, ws), wd=COALESCE(?, wd), hm=COALESCE(?, hm)
+                   WHERE stn=? AND tm=?",
                 params![r.ws, r.wd, r.hm, stn, tm],
             )?;
         }
@@ -283,7 +303,7 @@ async fn backfill_hm(cx: &Ctx<'_>, failed: &mut Vec<String>) -> Result<i64, Fail
 /// rain.collect
 pub async fn collect(cx: &Ctx<'_>) -> Result<(), Fail> {
     let now = cx.now;
-    let back_hours = depth(cx)?;
+    let back_hours = depth(cx)?.max(DEPTH_MIN);
     if back_hours > DEPTH_SANE {
         return Err(Fail::Unsupported(
             "보관 깊이가 너무 크다(파이썬 판은 그만큼 기상청을 부른다)",
@@ -295,8 +315,9 @@ pub async fn collect(cx: &Ctx<'_>) -> Result<(), Fail> {
     let lo = hm(sub_hours(now, back_hours)?, "%Y-%m-%d %H:00");
     let mut have = strings(
         cx,
-        "SELECT tm FROM obs_hourly WHERE tm >= ? GROUP BY tm HAVING SUM(quality='ok') > 0",
-        [lo],
+        "SELECT tm FROM obs_hourly WHERE tm >= ? GROUP BY tm
+           HAVING SUM(CASE WHEN quality='ok' THEN 1 ELSE 0 END) >= ? AND COUNT(ta) >= ?",
+        params![lo, FULL_STNS, FULL_STNS],
     )?;
     let old_cut = hm(sub_hours(now, RETRY_HOURS)?, "%Y-%m-%d %H:00");
     have.extend(strings(
@@ -306,6 +327,7 @@ pub async fn collect(cx: &Ctx<'_>) -> Result<(), Fail> {
     )?);
     let recent = sub_hours(now, RETRY_HOURS)?;
     let top = top_of_hour(now);
+    let mut missed = 0;
 
     for i in 0..back_hours.max(0) {
         let slot = sub_hours(top, i)?;
@@ -317,9 +339,14 @@ pub async fn collect(cx: &Ctx<'_>) -> Result<(), Fail> {
             Ok(r) => r,
             Err(e) => {
                 failed.push(format!("{tm}: {e}"));
+                missed += 1;
+                if missed >= MISS_MAX {
+                    break;
+                }
                 continue;
             }
         };
+        missed = 0;
         if rows.is_empty() && slot >= recent {
             continue; // 아직 안 올라왔다 — 다음 주기에 다시
         }
@@ -334,9 +361,19 @@ pub async fn collect(cx: &Ctx<'_>) -> Result<(), Fail> {
             } else {
                 "missing"
             };
+            // 다시 받은 정시 — 온 값만 덮어쓴다(먼저 받아 둔 값을 빈칸으로 지우지 않는다)
             tx.execute(
-                "INSERT OR REPLACE INTO obs_hourly
-                       (stn, tm, rn_hr1, rn_day, ta, ws, wd, hm, quality, fetched_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO obs_hourly
+                       (stn, tm, rn_hr1, rn_day, ta, ws, wd, hm, quality, fetched_at) VALUES(?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(stn, tm) DO UPDATE SET
+                       rn_hr1=COALESCE(excluded.rn_hr1, obs_hourly.rn_hr1),
+                       rn_day=COALESCE(excluded.rn_day, obs_hourly.rn_day),
+                       ta=COALESCE(excluded.ta, obs_hourly.ta),
+                       ws=COALESCE(excluded.ws, obs_hourly.ws),
+                       wd=COALESCE(excluded.wd, obs_hourly.wd),
+                       hm=COALESCE(excluded.hm, obs_hourly.hm),
+                       quality=CASE WHEN excluded.quality='ok' THEN 'ok' ELSE obs_hourly.quality END,
+                       fetched_at=excluded.fetched_at",
                 params![
                     stn,
                     tm,
@@ -444,6 +481,117 @@ mod tests {
     fn stations_are_gyeongnam() {
         assert!(GN_STN.len() >= 50, "경남 AWS 56지점 남짓");
         assert!(gn("155") && !gn("108"), "창원은 있고 서울은 없다");
+    }
+
+    /// awsh.php 한 정시 — 앞에서 `n` 곳, 기온은 `ta`
+    fn hour(tm: &str, n: usize, ta: &str) -> String {
+        let mut out = String::from("# TM STN TA WD WS RN_DAY RN_HR1 HM\n");
+        for s in GN_STN.iter().take(n) {
+            out.push_str(&format!("{tm} {s} {ta} 27 1.5 3.0 0.5 60.0\n"));
+        }
+        out
+    }
+
+    /// 주소에서 tm=
+    fn tm_of(url: &str) -> &str {
+        let i = url.find("tm=").expect("tm") + 3;
+        &url[i..i + 12]
+    }
+
+    /// (정상 지점, 기온 있는 지점, 기온 평균)
+    fn state(cx: &Ctx<'_>, tm: &str) -> (i64, i64, Option<f64>) {
+        cx.st
+            .con
+            .query_row(
+                "SELECT SUM(CASE WHEN quality='ok' THEN 1 ELSE 0 END), COUNT(ta), AVG(ta)
+                   FROM obs_hourly WHERE tm=?",
+                [tm],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .expect("읽기")
+    }
+
+    /// 덜 온 정시 · 기온만 0 으로 온 정시는 6시간 안에 다시 받고, 온 값만 덮어쓴다. 온전한 정시는 다시 묻지 않는다
+    #[tokio::test]
+    async fn 덜_온_정시를_굳히지_않는다() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicU32, Ordering},
+        };
+        let n = GN_STN.len();
+        let round = Arc::new(AtomicU32::new(0));
+        let r = round.clone();
+        let b = crate::testkit::Bench::new(move |url| {
+            if !url.contains("awsh.php") {
+                return Some("# 없음\n".into());
+            }
+            let tm = tm_of(url);
+            Some(match (r.load(Ordering::SeqCst), tm) {
+                (0, "202612271400") => hour(tm, 1, "9.0"), // 한 곳만
+                (0, "202612271300") => hour(tm, n, "0.0"), // 기온만 0
+                (0, "202612270300") => hour(tm, 2, "9.0"), // 11시간 전 — 더 올 것이 없다
+                (1, "202612271400") => hour(tm, n, "-99.9").replacen(" 0.5 ", " -9.9 ", 1),
+                (_, "202612271200") => {
+                    hour(tm, 5, "0.0")
+                        + &hour(tm, n, "3.0")
+                            .lines()
+                            .skip(6)
+                            .map(|l| format!("{l}\n"))
+                            .collect::<String>()
+                } // 진짜 0℃ 다섯 곳
+                _ => hour(tm, n, "5.0"),
+            })
+        })
+        .await;
+        let cx = b.at("202612271437");
+        collect(&cx).await.expect("수집");
+        assert_eq!(b.asked("awsh.php").len(), 48, "처음에는 48시간");
+        let all = n as i64;
+        assert_eq!(state(&cx, "2026-12-27 14:00"), (1, 1, Some(9.0)));
+        assert_eq!(
+            state(&cx, "2026-12-27 13:00"),
+            (all, 0, None),
+            "비는 남는다"
+        );
+        assert_eq!(state(&cx, "2026-12-27 12:00").1, all, "진짜 0℃ 는 둔다");
+        assert_eq!(state(&cx, "2026-12-27 11:00"), (all, all, Some(5.0)));
+
+        round.store(1, Ordering::SeqCst);
+        collect(&cx).await.expect("수집");
+        let asked: Vec<String> = b
+            .asked("awsh.php")
+            .iter()
+            .map(|u| tm_of(u).to_owned())
+            .collect();
+        assert_eq!(asked, ["202612271400", "202612271300"], "덜 온 둘만");
+        assert_eq!(
+            state(&cx, "2026-12-27 14:00"),
+            (all, 1, Some(9.0)),
+            "새 답에 없는 값은 앞의 것을 둔다"
+        );
+        assert_eq!(state(&cx, "2026-12-27 13:00"), (all, all, Some(5.0)));
+        assert_eq!(state(&cx, "2026-12-27 03:00").0, 2, "오래된 것은 그대로");
+
+        // 기온이 아직 모자란 하나만 다시 — 다 오면 더 묻지 않는다
+        round.store(2, Ordering::SeqCst);
+        collect(&cx).await.expect("수집");
+        assert_eq!(b.asked("awsh.php").len(), 1);
+        assert_eq!(state(&cx, "2026-12-27 14:00"), (all, all, Some(5.0)));
+        collect(&cx).await.expect("수집");
+        assert!(b.asked("awsh.php").is_empty(), "온전하면 묻지 않는다");
+    }
+
+    /// 이어 세 번 못 받으면 나머지 정시는 다음 바퀴에
+    #[tokio::test]
+    async fn 못_받으면_그_바퀴는_그만() {
+        let b = crate::testkit::Bench::new(|_| None).await;
+        collect(&b.at("202612271437")).await.expect("수집");
+        assert_eq!(b.asked("awsh.php").len(), 6, "정시 셋 × 두 번");
+        let detail: String =
+            b.st.con
+                .query_row("SELECT detail FROM collect_log", [], |r| r.get(0))
+                .expect("기록");
+        assert_eq!(detail, "정시 0건 · 보강 없음 · 깊이 48h · 실패 4");
     }
 
     #[test]

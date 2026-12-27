@@ -300,6 +300,7 @@ Rust 가 같은 값을 읽을 길이 없으므로 `/api/tide` 를 Rust 가 답�
   제원 파일 유효성(`v == 2` · 24시간 · stations). 오류 글: httpx(상태 · 연결 거부 · 시간 초과는 **빈 글** · 끊김) · JSONDecodeError · KeyError(`'wlobscd'`) · strptime ValueError 글 — 키를 가리고 160자.
 - ITS: `hoou`(any — 앞에서 참이면 뒤는 안 본다) · `calls`(이달 `ym`) · 950 멈춤 · 부르기 **전에** 수+1 · 쿼리 차례(quote_plus) · `resultCode != 0` · `parse`(`re.sub(r"^.*\]|호우경보")` · 경남 시군 이름 또는 경남 링크 · endDate · 시작 시각 새것부터, 같으면 들어온 차례) ·
   `link_lines`(표준노드링크 `server/data/geo/gn_links.json.gz`).
+- 산사태 · 저수지(파이썬 판과 다른 둘, 2026-12-27): 호우 · 태풍 특보가 풀린 뒤 48시간은 예보 · 예측을 한 시간에 한 번 더 받고(`live::slide_after`), `on`(발령 중)은 내줄 때 발표 시각으로 다시 센다(`safety::still`).
 - 산사태 · 저수지: `slide_mode` · `slide_why`(바다 빼고 호우 · 태풍, 가나다) · `_due`(주기 − 1분) · `_pages`(1000행씩, totalCount `int()`, body 가 dict · 글이면 열쇠 · 글자) · `parse_fcst` · `parse_pred` · `parse_res`
   (튜플 비교 · `float()` · `int()` · `// 24` · 72시간 · 오측 안내 글 지우기 · 200자) · 오류 글 `{코드} {errorMsg or resultMsg}` · `오늘 N건 — 내일까지 멈춤`.
 - 정답 시험: 파이썬 판 함수를 바로 불러 잰 74사례(`server/src/live/truth.py` → `truth.jsonl` — keymask 9 · strptime 16 · `//` 10 · `_dms` 10 · `_sigun` 7 · stage 8 · pick · rows · fld_state · ITS 이름 7 · parse · fcst · pred · res).

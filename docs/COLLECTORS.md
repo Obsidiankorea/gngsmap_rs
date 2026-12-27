@@ -37,6 +37,7 @@ tags: [gn-monitor-rs, rust, 수집기, 기상청]
 | 키 | `config.ORG_API_KEY` — 환경변수 또는 키 파일(`GISANG_KEYS` → `~/.gisang/api_keys.txt` → `config/api_keys.txt`). 부를 때마다 `authKey` 로 붙인다 |
 | 시간 · 재시도 | `HTTP_TIMEOUT=30`초, `HTTP_RETRY=1`(최대 2번, 사이 0.8초), redirect 따라감, `verify=VERIFY_SSL`(기본 끔) |
 | 거부당하면 쉰다(Rust 판만, 2026-12-27) | 401 · 403 · 429, 또는 본문이 인증 · 활용신청 오류면 재시도하지 않는다. 같은 경로가 잇달아 거부당하면 두 번째부터 1 · 2 · 4 · 8 · 15분(그 뒤 15분마다) 묻지 않고 `거부가 이어져 HH:MM까지 묻지 않는다 — {까닭}` 을 적는다. 한 번이라도 받으면 처음부터. 시간 초과 · 5xx 는 세지 않는다(`kma.rs` `Rests`, `/api/kma/pass` 도 같다) |
+| 닿지 않으면 매달리지 않는다(Rust 판만, 2026-12-27) | **연결조차 안 된 것**(연결 시간 초과 · 거절)이 자료를 가리지 않고 이어 세 번이면 1분 동안 묻지 않고 바로 실패로 답하고(`기상청에 닿지 않아 HH:MM까지 묻지 않는다 — {까닭}`), 1분마다 하나만 내보내 살핀다. 특보(`wrn_now_data`)는 자리가 따로라 다른 자료에 밀리지 않고 1분마다 묻는다. 답이 무엇이든 오면 푼다. 답이 늦은 것은 세지 않는다. 수집기와 `/api/kma/pass` 가 같은 셈을 나눠 쓴다(`kma.rs` `Reach`) — 끊긴 동안 하루 많아야 2,900번쯤 |
 | 오류로 보는 것 | HTTP 4xx/5xx, 그림이 아닌 응답 앞 400바이트(euc-kr)에 `활용신청이 필요한` · `인증키` · `SERVICE_KEY` · `등록되지 않은` · `ERROR CODE`, 빈 본문 |
 | 오류 글 | `"{path} 실패: {마지막 예외 글}"` — 키는 `***` 로 가린다. 이 글이 `collect_log.detail`(300자) · `/api/status` 로 나간다. **Rust 판은 까닭을 앞에 적는다**(2026-12-27) — 거부(4xx · 5xx)면 `기상청 답: {보낸 글 160자} — Client error '403 Forbidden' …`, 시간 초과면 빈 글 대신 `연결 시간 초과 …`(닿지 못함) · `응답 시간 초과 …`(닿았는데 답이 없음). 둘을 가리려고 연결 제한만 90%(27초)다 |
 | 원문 보관 | `RAW_PATHS`(nph-aws2_min · nph-dfs_vsrt_grd · sfc_aws_day.php)이고 앞 40줄에 숫자 든 자료 줄이 있으면 `kma_raw`(zlib 6)에 둔다. 열쇠 = `raw_key`(authKey · disp=0 · help=0 빼고 이름순). `at` 은 **실제 시계**, 그 분이 :07 이면 30시간 넘은 것을 지운다 |
@@ -49,12 +50,12 @@ tags: [gn-monitor-rs, rust, 수집기, 기상청]
 | kind | 주기 | 기상청 경로 | 한 번에 | 하루(평시) | 쓰는 곳 | 곁일 |
 |---|---|---|---|---|---|---|
 | `alerts` | 60초 | `typ01/url/wrn_now_data.php` fe=f tm= disp=1 help=0 | 1 | 1,440 | `snapshot('alerts', at)` · `alert_raw`(본문이 바뀔 때만, utf-8 로 읽힐 때만) · `collect_log` | 켤 때 `backfill_raw` — 72시간 × 10분 중 빠진 시각(최대 432회, 4개씩 동시) → `alert_raw_bf`. 실패하면 collect_log 를 **두 번**(수집기 + run_one) |
-| `rain` | 600초 | `typ01/url/awsh.php` tm help=0 · `typ01/cgi-bin/url/nph-aws2_min` tm2 stn=0 | awsh: 보관 깊이(설정 `rain_depth`, 기본 26 · 최대 200) 안에서 값 없는 정시마다 1 + 습도 메움 ≤6 · 매분 1(minute 이 이미 받았으면 0) | awsh 24~72 + 매분 ≤144. 깊이를 늘린 직후 ≤200 한 번 | `obs_hourly`(경남 56지점 × 정시, INSERT OR REPLACE) · `obs_minute` · `kma_raw`(매분) · `collect_log` | 6시간 안 빈 정시는 다시 묻는다. 그보다 오래된 빈 정시는 '결측'으로 굳힌다 |
+| `rain` | 600초 | `typ01/url/awsh.php` tm help=0 · `typ01/cgi-bin/url/nph-aws2_min` tm2 stn=0 | awsh: 보관 깊이(설정 `rain_depth`, 기본 26 · 최대 200) 안에서 값 없는 정시마다 1 + 습도 메움 ≤6 · 매분 1(minute 이 이미 받았으면 0) | awsh 24~72 + 매분 ≤144. 깊이를 늘린 직후 ≤200 한 번 | `obs_hourly`(경남 56지점 × 정시, INSERT OR REPLACE) · `obs_minute` · `kma_raw`(매분) · `collect_log` | 6시간 안 빈 정시는 다시 묻는다. 그보다 오래된 빈 정시는 '결측'으로 굳힌다. **Rust 판은**(2026-12-27) 깊이를 적어도 48시간으로 보고, 강수 · 기온이 온 곳이 40곳이 안 되는 정시도 6시간 안에는 다시 물으며(온 값만 덮어쓴다), 기온이 온 곳의 절반 넘게 정확히 0.0℃ 면 기온만 결측으로 둔다. 이어 세 번 못 받으면 그 바퀴는 그만 묻는다 |
 | `minute` | 60초 | `nph-aws2_min` | 0~2(지금−1분, 비면 −2분). **설정 `map.aws_live` 가 참일 때만** | 0 또는 1,440~2,880 | `obs_minute` · `kma_raw` · `collect_log` | 실패(KmaError)는 run_one 이 적는다(실제 시계) |
 | `forecast` | 600초 | `typ01/cgi-bin/url/nph-dfs_vsrt_grd` tmfc tmef vars=RN1 | 6(선행 1~6시간, 이 발표분에 없는 것만) + 빈 격자면 직전 발표분 1씩 더 | 864~1,728 | `fcst_rn1`(읍면동) · 격자 `cache/grid/vsrt/{tmfc}_{tmef}.u16.gz` · `kma_raw` · `collect_log` | vsrt 발표분 3개만 남긴다(gridstore.prune) |
 | `qpf` | 60초 | `typ03/cgi/dfs/nph-qpf_ana_img`(PNG 1835×1820) | 훑기: 가진 것 다음 10분 칸부터 지금까지(보통 1~2, 없으면 최대 10) + 새 발표분이면 프레임 36장(설정 qpf: step 10 · ahead 360), 실패 프레임 1번 더 | 훑기 1,440~2,880 + 프레임 5,184 | `cache/qpf/{tmfc}/{ef}.png`(경남 잘라 PIL 로 다시 누름) · `qpf_frame` · `qpf_publish` · 설정 `qpf_legend`(한 번) · `collect_log` | 발표분 3개만 남기고 폴더째 지운다. **가장 무겁다** |
-| `short` | 600초 | `typ01/cgi-bin/url/nph-dfs_shrt_grd` tmfc tmef vars=PCP | 새 발표분(하루 8번)마다 대상시각 수(오늘~모레 끝, 50~70) — 다 받은 발표분은 0 | ~480(+ 아직 없음이면 직전 발표분) | `fcst_short`(격자 칸 203) · `fcst_short_run` · 격자 `cache/grid/shrt/` · `collect_log` | 발표분 3개만 남긴다(DB · 파일) |
-| `grid` | 600초 | `typ01/url/sfc_grid_nc_down.php`(NetCDF 46~430KB) obs=rn_15m · rn_60m · rn_day · `nph-aws2_min` | NetCDF 3~6 + 정각 메움 ≤4 + 매분 0~3 | 432~864 + 매분 ≤144 | 격자 `cache/grid/obs15 · obs60 · obsday/` · `obs_minute` · `kma_raw` · `collect_log` | 일강수 00:00 · 00:05 는 받지 않는다. 격자 틀이 바뀌면 저장하지 않고 실패 |
+| `short` | 600초 | `typ01/cgi-bin/url/nph-dfs_shrt_grd` tmfc tmef vars=PCP | 새 발표분(하루 8번)마다 대상시각 수(오늘~모레 끝, 50~70) — 다 받은 발표분은 0 | ~480(+ 아직 없음이면 직전 발표분) | `fcst_short`(격자 칸 203) · `fcst_short_run` · 격자 `cache/grid/shrt/` · `collect_log` | 발표분 3개만 남긴다(DB · 파일). DB 는 칸이 있는 발표만 센다 — 받지 못한 발표가 받아 둔 예보를 밀어내지 않게(2026-12-27) |
+| `grid` | 600초 | `typ01/url/sfc_grid_nc_down.php`(NetCDF 46~430KB) obs=rn_15m · rn_60m · rn_day · `nph-aws2_min` | NetCDF 3~6 + 정각 메움 ≤4 + 매분 0~3 | 432~864 + 매분 ≤144 | 격자 `cache/grid/obs15 · obs60 · obsday/` · `obs_minute` · `kma_raw` · `collect_log` | 일강수 00:00 · 00:05 는 받지 않는다. 격자 틀이 바뀌면 저장하지 않고 실패. 정각 메움은 **Rust 판만**(2026-12-27) 지도 누적과 5일 가운데 긴 것까지 최근 것부터, 한 바퀴에 받은 것 4장 · 묻기 6번까지, 6시간 지난 '없음'은 한 시간에 한 번만 — 빈 정각이 없으면 0번, 하루 끊긴 뒤 돌아온 날 한 번 +15번쯤(다섯 날이면 +108번) |
 | `odam` | 600초 | `typ01/cgi-bin/url/nph-dfs_odam_grd` tmfc vars=RN1 · `nph-aws2_min` | 1~2 + 매분 0~1 | 144~290 + 매분 ≤144 | 격자 `cache/grid/odam/` · `obs_minute` · `collect_log` | |
 | `snow` | 600초 | `typ01/url/stn_snow.php`(하루 1) · `typ01/url/kma_snow1.php` sd=tot(늘) · 3hr · 24h · day(눈 · 대설특보 때) · `nph-dfs_odam_grd` vars=PTY(11~3월 또는 눈) | 1~6 | 144(평시) ~ 1,000 남짓(겨울 · 눈) | `snapshot('snow')` · 설정 `snow_stn` · `collect_log` | 특보 스냅숏(대설)을 읽는다 |
 | `prefetch` | 600초 | `typ01/url/sfc_aws_day.php` obs=ws_ins_max disp=0 help=0 | 2 | 288 | `kma_raw` · `collect_log` | 보고서 서버가 `/api/kma/raw` 로 가져간다 |
@@ -66,6 +67,8 @@ tags: [gn-monitor-rs, rust, 수집기, 기상청]
 
 ### 알림 · 텔레그램 · 지우기
 
+- 특보 수집이 끊긴 것은 서버의 수집 지킴이(`server/src/collectwatch.rs`, 스위치 `GN_COLLECT_ALERT=1` — **기본 꺼짐**)가 알린다: 5분마다 `collect_log` 를 보고 특보를 10분 넘게
+  받지 못하면 한 통, 돌아오면 한 통. 받는 곳은 다른 알림과 같은 `GN_TG_*`.
 - 수집기는 **텔레그램을 보내지 않는다.** 알림(aiwatch · rhwpwatch · lawwatch)은 별도 주기 일이고 DB(특보 스냅숏 · 관측)를 읽는다 —
   시험 수집기가 **다른 DB** 에 쓰는 동안은 알림이 따라 생기지 않는다. 같은 DB 에 쓰면 aiwatch 가 그 자료로 알림을 낼 수 있다.
 - 수집기가 지우는 것: forecast · short · grid · odam → `gridstore.prune`(제 층만), short → `fcst_short` · `fcst_short_run`(발표분 3개), qpf → `qpf_frame` + 폴더,

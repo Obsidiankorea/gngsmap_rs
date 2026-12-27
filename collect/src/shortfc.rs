@@ -192,21 +192,29 @@ async fn fill(cx: &Ctx<'_>, base: NaiveDateTime, at: &str) -> Result<Res, Fail> 
     })
 }
 
-/// shortfc._prune
+/// shortfc._prune — 발표분 3개만. **칸이 있는** 발표만 센다: 받기에 실패한 발표도 줄(`fcst_short_run`)은 남아서, 그것까지 세면
+/// 기상청이 9시간(발표 세 번) 끊긴 뒤 받아 둔 예보가 모두 지워졌다(2026-12-27). 끝까지 받은 가장 최근 발표도 남긴다.
 fn prune(cx: &Ctx<'_>) -> Result<(), Fail> {
     gridstore::prune_runs(cx.st, "shrt");
     let keep: Vec<String> = {
         let mut stmt = cx
             .st
             .con
-            .prepare("SELECT tmfc FROM fcst_short_run ORDER BY tmfc DESC LIMIT ?")?;
+            .prepare("SELECT DISTINCT tmfc FROM fcst_short ORDER BY tmfc DESC LIMIT ?")?;
         stmt.query_map([KEEP as i64], |r| r.get::<_, String>(0))?
             .collect::<Result<_, _>>()?
     };
     if keep.len() < KEEP {
         return Ok(());
     }
-    let last = &keep[keep.len() - 1];
+    let done: Option<String> = cx.st.con.query_row(
+        "SELECT MAX(r.tmfc) FROM fcst_short_run r WHERE r.complete = 1
+           AND EXISTS (SELECT 1 FROM fcst_short f WHERE f.tmfc = r.tmfc)",
+        [],
+        |r| r.get(0),
+    )?;
+    let third = &keep[keep.len() - 1];
+    let last = done.as_ref().map_or(third, |d| d.min(third));
     let tx = cx.st.con.unchecked_transaction()?;
     tx.execute("DELETE FROM fcst_short WHERE tmfc < ?", [last])?;
     tx.execute("DELETE FROM fcst_short_run WHERE tmfc < ?", [last])?;
@@ -265,5 +273,61 @@ mod tests {
         assert_eq!(p.first(), Some(&t("202612040000")));
         assert_eq!(p.last(), Some(&t("202612060000")));
         assert_eq!(p.len(), 49);
+    }
+
+    /// 칸이 있는 발표만 센다 — 끊긴 동안의 빈 발표가 받아 둔 예보를 밀어내지 않는다
+    #[tokio::test]
+    async fn 못_받은_발표는_세지_않는다() {
+        let b = crate::testkit::Bench::new(|_| None).await;
+        let run = |tmfc: &str, complete: bool, cells: bool| {
+            b.st.con
+                .execute(
+                    "INSERT INTO fcst_short_run VALUES(?,?,'x')",
+                    params![tmfc, complete],
+                )
+                .expect("발표");
+            if cells {
+                b.st.con
+                    .execute(
+                        "INSERT INTO fcst_short VALUES(?,'2026122800','PCP',1,1,0.0,'x')",
+                        [tmfc],
+                    )
+                    .expect("칸");
+            }
+        };
+        let left = |table: &str| -> Vec<String> {
+            let sql = format!("SELECT DISTINCT tmfc FROM {table} ORDER BY tmfc");
+            let mut q = b.st.con.prepare(&sql).expect("SQL");
+            let v = q.query_map([], |r| r.get(0)).expect("읽기");
+            v.collect::<Result<_, _>>().expect("줄")
+        };
+        let cx = b.at("202612271500");
+        // 정상 — 지금처럼 셋만 남긴다
+        for t in ["2026122602", "2026122605", "2026122608", "2026122611"] {
+            run(t, true, true);
+        }
+        prune(&cx).expect("정리");
+        let three = ["2026122605", "2026122608", "2026122611"];
+        assert_eq!(left("fcst_short"), three);
+        assert_eq!(left("fcst_short_run"), three);
+        // 기상청이 끊겨 네 발표를 내리 못 받았다 — 하나도 지우지 않는다
+        for t in ["2026122614", "2026122617", "2026122620", "2026122623"] {
+            run(t, false, false);
+            prune(&cx).expect("정리");
+        }
+        assert_eq!(left("fcst_short"), three);
+        // 돌아왔지만 덜 받은 발표만 셋 — 끝까지 받은 마지막 것은 남긴다
+        for t in ["2026122702", "2026122705", "2026122708"] {
+            run(t, false, true);
+        }
+        prune(&cx).expect("정리");
+        assert_eq!(left("fcst_short")[0], "2026122611");
+        // 다시 다 받으면 셋만
+        run("2026122711", true, true);
+        prune(&cx).expect("정리");
+        assert_eq!(
+            left("fcst_short"),
+            ["2026122705", "2026122708", "2026122711"]
+        );
     }
 }

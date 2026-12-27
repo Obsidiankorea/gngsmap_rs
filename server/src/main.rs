@@ -11,6 +11,7 @@ mod auth;
 mod cases;
 mod clear;
 mod clock;
+mod collectwatch;
 mod conf;
 mod contacts;
 /// 파이썬 `json.loads`(오류 글까지) · `str()` · `repr()` — 수집기(collect)와 같은 파일
@@ -263,6 +264,8 @@ async fn serve() -> anyhow::Result<()> {
     aiwatch::start(&state, writes.is_some())?;
     // 운영 수집 고리(GN_COLLECT_ALL=1, 최종 갈아타기 전용) — 꺼져 있으면(기본) 아무것도 하지 않는다(runner.rs)
     runner::start(&state, writes.is_some())?;
+    // 수집 지킴이(GN_COLLECT_ALERT=1) — 특보 수집이 끊기면 텔레그램 한 통. 꺼져 있으면(기본) 아무것도 하지 않는다(collectwatch.rs)
+    collectwatch::start(state.db.as_ref(), writes.is_some())?;
     // 파이썬 판 없이(GN_NO_PYTHON=1, 갈아타기 전용) — 꺼져 있으면(기본) 아무것도 하지 않는다(nopy.rs)
     nopy::start(&state, writes.is_some())?;
     let app = router(state, writes);

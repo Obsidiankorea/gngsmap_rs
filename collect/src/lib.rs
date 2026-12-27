@@ -24,6 +24,8 @@ pub mod safety;
 pub mod shortfc;
 pub mod snow;
 pub mod store;
+#[cfg(test)]
+pub(crate) mod testkit;
 pub mod text;
 
 use chrono::{Local, NaiveDateTime};
