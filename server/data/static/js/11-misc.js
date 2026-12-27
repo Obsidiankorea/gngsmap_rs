@@ -45,6 +45,7 @@ $("stage").addEventListener("contextmenu", ev => {
   if (CASE || !V || !GEO || ev.target.closest("#tl, #play, #legend, #layers, #rail, #bv, #pop, #stn-pop, #sw, #camgrab, #cambar, #tools, #aiw, #showdots")) return;
   const rc = $("stage").getBoundingClientRect();
   const mx = (ev.clientX - rc.left - MT.tx) / MT.sc, my = (ev.clientY - rc.top - MT.ty) / MT.sc;
+  if (snowIconAt(mx, my)) { ev.preventDefault(); stnPop(null); setSnowIcon(false); return; }      // 눈 내리는 구름 위 — 구름을 모두 숨긴다
   const st = stationAt(mx, my);
   if (st && st.key) { ev.preventDefault(); $("tip").hidden = true; stnMenu(ev, st); return; }
   // 지구 · 시군 위 — 상황판단 창으로(왼쪽 클릭은 시군 · 읍면동 고르기라 여기로 옮겼다)
@@ -89,6 +90,7 @@ function mapMenu(ev, dz, sg, pl) {
   const pop = $("stn-pop"), rc = $("stage").getBoundingClientRect();
   const nm = dz && dzName(dz);
   pop.innerHTML = kakaoBtns(pl.n, ...pl.ll, pl.q)
+    + (!SNOW_ICON && ORDER_GN().some(s => snowFall(s)) ? `<div class="g">눈</div><button data-a="sni">눈 그림 다시 보이기</button>` : "")
     + (dz || sg ? `<div class="g">상황판단 모드</div>` : "")
     + (dz ? `<button data-a="dz">이 지구 — ${escH(nm || dz.emd)} <small>${escH(dz.kind || dz.fam)}</small></button>` : "")
     + (sg ? `<button data-a="sg">${escH(sg)} 전체</button>` : "")
@@ -100,6 +102,7 @@ function mapMenu(ev, dz, sg, pl) {
   for (const b of pop.querySelectorAll("button:not([data-u])")) b.onclick = e => {
     e.stopPropagation(); stnPop(null);
     if (b.dataset.a === "fix") return dzDlg(true, dz.id);
+    if (b.dataset.a === "sni") return setSnowIcon(true);
     if (b.dataset.a === "dz") districtOpen(dz);
     else if (!window.open(`/map.html?sj=1&sig=${encodeURIComponent(sg)}`, "gn-judge", "popup=1,width=1680,height=1000")) toast("팝업이 막혔다 — 이 사이트의 팝업을 허용한다");
   };

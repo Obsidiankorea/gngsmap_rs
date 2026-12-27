@@ -54,9 +54,22 @@ function setSnowMove(v) {
   try { localStorage.setItem("gn-snow-move", SNOW_MOVE); } catch {}
   renderLayers(); drawSnow();
 }
+/* 이름 옆 눈 그림(움직이는 구름)을 보일지 — 열여덟 시군에 다 눈이 오면 움직이는 것이 너무 많다(사용자 12-28). 그림을 오른쪽 클릭하면 모두 숨는다.
+   되돌리기: 범례의 눈 줄(숨겨도 흐리게 남는다) 오른쪽 클릭 · 지도 오른쪽 클릭 메뉴 · 레이어 메뉴 · 설정. 이 브라우저에만 기억 */
+let SNOW_ICON = true, SNICON = [];                      // SNICON = 그림 자리(05 drawMarks — 지도 좌표)
+try { SNOW_ICON = localStorage.getItem("gn-snow-icon") !== "off"; } catch {}
+const SNOW_ICONS = [["on", "보이기", "지금 눈이 오는 시군 이름 옆에 눈 내리는 구름"], ["off", "숨기기", "구름을 모두 숨긴다 — 눈 오는 땅의 점무늬와 적설 숫자는 그대로"]];
+function setSnowIcon(on) {
+  SNOW_ICON = on;
+  try { on ? localStorage.removeItem("gn-snow-icon") : localStorage.setItem("gn-snow-icon", "off"); } catch {}
+  $("tip").hidden = true;
+  renderLayers(); if (drawMarks()) drawLabels();
+  toast(on ? "눈 그림을 다시 보인다" : "눈 그림을 숨겼다 — 범례의 눈이나 지도를 오른쪽 클릭하면 다시 보인다", on ? 2200 : 4500);
+}
+const snowIconAt = (mx, my) => SNICON.some(b => mx >= b.x0 && mx <= b.x1 && my >= b.y0 && my <= b.y1);
 const snowPaintRow = () => { const on = OV.has("snow"), row = (name, key, now, opts) => `<div class="ly-it sub ly-snp${on ? "" : " off"}"><span></span><b>${name}</b><span class="seg">${opts
   .map(([v, l, t]) => `<button type="button" data-${key}="${v}" aria-pressed="${now === v}" title="${t}"${on ? "" : " disabled"}>${l}</button>`).join("")}</span></div>`;
-  return row("점무늬", "snp", SNOW_PAINT, [["grid", "격자", "기상청 강수형태 5km 칸 그대로"], ["emd", "읍면동 전체", "읍면동마다 대표 칸 하나로 통째로"]]) + row("움직임", "snm", SNOW_MOVE, SNOW_MOVES); };
+  return row("이름 옆 그림", "sni", SNOW_ICON ? "on" : "off", SNOW_ICONS) + row("점무늬", "snp", SNOW_PAINT, [["grid", "격자", "기상청 강수형태 5km 칸 그대로"], ["emd", "읍면동 전체", "읍면동마다 대표 칸 하나로 통째로"]]) + row("움직임", "snm", SNOW_MOVE, SNOW_MOVES); };
 /* ── 내리는 눈 · 비/눈 — 지도(#gl)와 글자(#over) 사이의 얇은 층(#fall) ──
    ⚠️ SVG 무늬를 움직이면 매 장 지도 글자까지 다시 칠한다. 여기서는 반복 무늬를 깐 판을 한 번만 그려 두고, 눈 오는 땅 모양 창(clip-path) 안에서
    미끄러뜨리기만 한다(CSS transform — 다시 칠하지 않는다). 모두 80ms 걸음으로 맞춰 1초에 12장 남짓이면 된다(css .fl).

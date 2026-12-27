@@ -46,7 +46,7 @@ const TIPS = new Map([
     노란 동그라미 주의보 · 빨간 육각 경보 · 보라 육각 중대경보. 시군 둘레에도 같은 색 선(주의보 점선 · 경보 실선) — 같은 등급 이웃은 합쳐 바깥에만 긋는다.
     18개 시군이 모두 같은 특보면 지도 위에 크게 하나. 면은 칠하지 않는다 — 강수 청색 면과 섞이지 않게.
     바다 특보 · 예비특보 · 발효 예정은 왼쪽 특보 줄과 바다 위젯 [특보] 탭에. 재현 사례에서는 <b>산출</b> 특보.`],
-  ["ov-snow", `<b>눈 · 적설</b> — 지금 눈이 오는 시군은 이름 옆에 <b>눈 내리는 구름</b>(비/눈이면 눈송이 + 빗방울), 눈이 오는 땅에는 옅은 <b>점무늬</b>(비/눈은 점 + 빗금 — 밑의 '움직임'에서 천천히 내리게 할 수 있다).
+  ["ov-snow", `<b>눈 · 적설</b> — 지금 눈이 오는 시군은 이름 옆에 <b>눈 내리는 구름</b>(비/눈이면 눈송이 + 빗방울 — 오른쪽 클릭하면 모두 숨긴다), 눈이 오는 땅에는 옅은 <b>점무늬</b>(비/눈은 점 + 빗금 — 밑의 '움직임'에서 천천히 내리게 할 수 있다).
     색은 비와 같은 강수량 색이다(눈은 녹은 물 ㎜). 테두리가 없는 그림은 지금 날씨, 테두리가 있으면 특보다. 눈 쌓인 지점은 'cm' 딱지, 앞으로 3시간 안에 눈이 될 시군은 점선 칩.
     눈이 관측되거나 대설특보가 나면 저절로 켜진다. 강수형태는 기상청 동네예보 실황(5km 격자).`],
   ["ov-stations", `<b>관측소</b> — 경남 AWS 55곳의 실측을 지금 그린 격자와 <b>같은 시각</b>으로.
@@ -254,6 +254,7 @@ function renderLayers() {
   for (const c of $("ly-menu").querySelectorAll("input[data-ov]")) c.onchange = () => setOverlay(c.dataset.ov, c.checked);
   for (const b of $("ly-menu").querySelectorAll("button[data-snp]")) b.onclick = () => setSnowPaint(b.dataset.snp);
   for (const b of $("ly-menu").querySelectorAll("button[data-snm]")) b.onclick = () => setSnowMove(b.dataset.snm);
+  for (const b of $("ly-menu").querySelectorAll("button[data-sni]")) b.onclick = () => setSnowIcon(b.dataset.sni === "on");
   for (const c of $("ly-menu").querySelectorAll("input[data-gck]")) { c.indeterminate = !!c.dataset.mix; c.onchange = () => grpCycle(c.dataset.gck); }
   for (const b of $("ly-menu").querySelectorAll("button[data-grp]")) b.onclick = () => {
     const g = b.dataset.grp;
@@ -801,7 +802,7 @@ function drawMarks() {
   const g = $("wbadge");
   if (!g || ZA) return false;
   const out = [], f = FSN, m = MT, hide = selOn() && viewOut() === "hide";
-  ALERTBOX = [];
+  ALERTBOX = []; SNICON = [];
   if (V?.s && FEAT) {
     const B = markBoxes(), vis = { x0: (4 - m.tx) / m.sc, x1: (V.W - 4 - m.tx) / m.sc, y0: (4 - m.ty) / m.sc, y1: (V.H - 4 - m.ty) / m.sc };
     const gn = FEAT.filter(t => t.properties.kind !== "nb").map(({ properties: p }) => ({ s: p.sigun, x: V.toX(p.lx), y: V.toY(p.ly), hw: p.sigun.length * f * 0.52, al: sigAlerts(p.sigun) }));
@@ -855,9 +856,10 @@ function drawMarks() {
       out.push(`<g class="wxm${dim(n)}">` + list.map((a, i) => `<g class="wxb${fresh(n.s, a)}" style="--d:${late(n)}">${WX.badge(a.name, a.lv, wxAt(b.x0 + i * g1, b.y0, s))}</g>`).join("") + "</g>");
     }
     for (const n of seen) {
-      const k = snowFall(n.s);
+      const k = SNOW_ICON && snowFall(n.s);
       if (!k) continue;
       const s = f * 1.8, b = spot(n, s, s, ["l", "t", "b", "r"]);
+      SNICON.push(b);
       out.push(`<g class="wxm${dim(n)}">${WX.badge(k === "snow" ? "지금눈" : "지금눈비", "", wxAt(b.x0, b.y0, s))}</g>`);
     }
     // 바다 특보 — 왼쪽 특보 줄도 바다 위젯도 없을 때만 바다 위에(거제 동남쪽 트인 바다). 어느 바다인지 둘째 줄에
@@ -1354,9 +1356,9 @@ function alRows() {
 /* 지도 범례 맨 밑(결측 · 비 없음 줄이 있던 자리, 12-26) — 지도에 있는 것만 두 칸씩: 테두리(등급) · 구름(지금 눈). 종류 그림은 왼쪽 특보 줄과 위젯이 이름과 함께 보여 준다 */
 function markKeys() {
   const al = OV.has("alerts") && ALERTS && !ALERTS.err ? new Set(ALERTS.land.map(g => g.lv)) : new Set(), sn = new Set(FEAT ? ORDER_GN().map(s => snowFall(s)) : []);
-  const row = (tip, svg, t) => `<div title="${tip}">${svg}${t}</div>`;
+  const row = (tip, svg, t, at = "") => `<div title="${tip}"${at}>${svg}${t}</div>`;
   return (al.size ? ["watch", "warn", ...(al.has("severe") ? ["severe"] : [])].map(l => row("이름 옆 그림의 테두리와 시군 둘레 선 = 특보 등급. 그림 = 특보 종류", WX.ring(l), LVNAME[l])).join("") : "")
-    + (sn.has("snow") || sn.has("mix") ? [["지금눈", "눈"], ["지금눈비", "비/눈"]].map(([k, t]) => row("테두리 없는 구름 = 지금 내리는 눈 · 비/눈(동네예보 실황). 색은 비와 같은 강수량 색", WX.badge(k), t)).join("") : "");
+    + (sn.has("snow") || sn.has("mix") ? [["지금눈", "눈"], ["지금눈비", "비/눈"]].map(([k, t]) => row(`테두리 없는 구름 = 지금 내리는 눈 · 비/눈(동네예보 실황). 색은 비와 같은 강수량 색. 오른쪽 클릭 — 지도의 눈 그림을 ${SNOW_ICON ? "숨긴다" : "다시 보인다"}`, WX.badge(k), t + (SNOW_ICON ? "" : "<small>숨김</small>"), ` data-sni${SNOW_ICON ? "" : ' class="off"'}`)).join("") : "");
 }
 function renderAlertLegend() {
   const box = $("ly-alerts");

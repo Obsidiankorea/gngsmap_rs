@@ -94,6 +94,7 @@ function openPrefs() {
     <div class="row"><span class="k"></span><span class="note">경남 · 부산 · 울산 땅 밖(바다 · 그 너머) 칸을 옅게 — 땅 · 바다가 갈리게. 흐리게는 다가오는 비 띠가 보일 만큼(35%).</span></div>
     <div class="grid2">
     <div class="row"><span class="k">쌓인 눈 목록</span>${seg("snow_look", [["big", "1위 크게"], ["hill", "눈 언덕"]])}</div>
+    <div class="row"><span class="k">이름 옆 눈 그림</span><span class="seg">${SNOW_ICONS.map(([v, l, t]) => `<button data-sni="${v}" class="${SNOW_ICON === (v === "on") ? "on" : ""}" title="${t}">${l}</button>`).join("")}</span></div>
     <div class="row"><span class="k">눈 점무늬</span><span class="seg">${SNOW_MOVES.map(([v, l, t]) => `<button data-snm="${v}" class="${SNOW_MOVE === v ? "on" : ""}" title="${t}">${l}</button>`).join("")}</span></div>
     <div class="row"><span class="k">바다 위젯</span>${seg("sea_w", [["off", "끔"], ["fc", "예측 상위"], ["now", "지금 오는 비"], ["avg", "시군 평균"], ["alert", "특보"]])}</div>
     <div class="row"><span class="k">위젯 모양</span>${seg("sea_look", [["text", "글자만"], ["box", "판"]])}</div>
@@ -239,6 +240,7 @@ function openPrefs() {
     closePrefs(); camEdit(true);
   };
   for (const b of $("prefs").querySelectorAll("button[data-th]")) b.onclick = () => { setTheme(b.dataset.th); openPrefs(); };
+  for (const b of $("prefs").querySelectorAll("button[data-sni]")) b.onclick = () => { setSnowIcon(b.dataset.sni === "on"); openPrefs(); };
   for (const b of $("prefs").querySelectorAll("button[data-snm]")) b.onclick = () => { setSnowMove(b.dataset.snm); openPrefs(); };
   for (const b of $("prefs").querySelectorAll("button[data-tools]")) b.onclick = () => { setTools(b.dataset.tools); openPrefs(); };
   for (const b of $("prefs").querySelectorAll("button[data-ping]")) b.onclick = () => { setPing(b.dataset.ping, null); openPrefs(); pingDemo(); };
