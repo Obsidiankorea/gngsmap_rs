@@ -88,8 +88,10 @@ async function show(fade = false) {
     const col = META?.collect?.[COLLECT_OF[kind]];
     const fail = col && !col.ok;
     $("empty").className = fail ? "fail" : "";
-    $("empty").innerHTML = (fail ? "조회 실패" : "아직 받은 격자가 없다")
-      + `<small>${e.message}${col ? ` · 수집 ${col.tried_at ? col.tried_at.slice(11, 16) : "—"} ${col.detail || ""}` : ""}</small>`;
+    // 실패 글에는 기상청이 보낸 글이 들 수 있다 — HTML 로 넣지 않는다
+    const why = document.createElement("small");
+    why.textContent = `${e.message}${col ? ` · 수집 ${col.tried_at ? col.tried_at.slice(11, 16) : "—"} ${col.detail || ""}` : ""}`;
+    $("empty").replaceChildren(fail ? "조회 실패" : "아직 받은 격자가 없다", why);
     $("empty").hidden = false;
   }
   if (CASE && CASEM && CUR) {

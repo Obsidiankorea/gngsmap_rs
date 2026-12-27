@@ -7,7 +7,7 @@
 //! - `GN_KMA_PASS_URL` — 기상청 주소. **loopback 만**(`http://127.0.0.1:포트`, 경로 · 쿼리 없이).
 //!   진짜 기상청은 `GN_KMA_PASS_LIVE=1` 이고 글자 그대로 `https://apihub-pub.kma.go.kr` 일 때만.
 //! - `GN_KMA_PASS_KEY` — 기상청 키(파이썬 판 ORG_API_KEY). 응답 · 로그 · 오류 글에 내지 않는다 — 날것 · URL 인코딩 꼴 모두 `***`.
-//!   URL(키가 든다)도 로그에 찍지 않는다 — 로그에는 경로만.
+//!   URL(키가 든다)도 로그에 찍지 않는다 — 로그에는 경로와 까닭(기상청이 보낸 글 · 시간 초과)만.
 //!
 //! 호출 수: 파이썬 판과 같은 규칙(같은 요청은 1분 기억 · 동시 3개 · 실패면 한 번 더)이지만 **기억은 프로세스마다**다.
 //! 스위치를 켜면 Rust 로 오는 요청은 Rust 가 묻고(파이썬 판 키 · 기억을 거치지 않는다), `:8000` 으로 바로 가는 요청은 파이썬 판이 묻는다 —
@@ -30,6 +30,7 @@ use axum::{
     http::{Method, StatusCode, header},
     response::{IntoResponse, Response},
 };
+use gn_collect::kma::{connect_limit, refused as refused_text, stalled, timed_out};
 use reqwest::Url;
 
 use super::{RAW_PATHS, admitted, detail, media, plain_ctype};
@@ -118,7 +119,7 @@ impl Pass {
             .redirect(policy)
             .no_proxy()
             .pool_max_idle_per_host(0) // 파이썬 판은 부를 때마다 새 AsyncClient
-            .connect_timeout(Duration::from_secs(TIMEOUT))
+            .connect_timeout(connect_limit(Duration::from_secs(TIMEOUT)))
             .read_timeout(Duration::from_secs(TIMEOUT))
             .danger_accept_invalid_certs(!c.verify)
             .build()
@@ -161,7 +162,7 @@ impl Pass {
             if due.is_empty() {
                 continue;
             }
-            let (mut ok, mut bad) = (0, 0);
+            let (mut ok, mut bad, mut last) = (0, 0, String::new());
             for (key, path, q) in due.into_iter().take(40) {
                 let url = format!("{}{path}?{}", self.base, query_of(&q, &self.key));
                 let res = match self.sem.acquire().await {
@@ -173,13 +174,14 @@ impl Pass {
                         self.keep.put(key, &path, &q, ctype, body, false);
                         ok += 1;
                     }
-                    _ => {
+                    res => {
                         self.keep.later(&key);
                         bad += 1;
+                        last = res.map_or_else(|e| why(&path, &e).to_owned(), |_| String::new());
                     }
                 }
             }
-            tracing::info!(ok, bad, "기상청 예보 · 특보 미리 받아 둠");
+            tracing::info!(ok, bad, why = %last, "기상청 예보 · 특보 미리 받아 둠");
         }
     }
 
@@ -243,7 +245,7 @@ impl Pass {
     async fn once(&self, url: &str) -> Result<(String, Vec<u8>), String> {
         let mut res = self.cli.get(url).send().await.map_err(|e| {
             if e.is_timeout() {
-                String::new() // httpx.ReadTimeout · ConnectTimeout 의 str 은 빈 글
+                timed_out(&e) // httpx 는 빈 글 — 까닭이 남게 파이썬 판과 다르게 적는다(gn-collect kma.rs)
             } else if e.is_redirect() {
                 "Exceeded maximum allowed redirects.".into()
             } else if e.is_connect() {
@@ -272,7 +274,7 @@ impl Pass {
             match res.chunk().await {
                 Ok(Some(c)) => body.extend_from_slice(&c),
                 Ok(None) => break,
-                Err(e) if e.is_timeout() => return Err(String::new()),
+                Err(e) if e.is_timeout() => return Err(stalled(body.len())),
                 Err(_) => {
                     return Err(match expected {
                         Some(n) => format!(
@@ -285,7 +287,8 @@ impl Pass {
             }
         }
         if !(200..300).contains(&status) {
-            return Err(status_text(status, location.as_deref(), &at));
+            let err = status_text(status, location.as_deref(), &at);
+            return Err(refused_text(&body, |t| self.mask(t), err));
         }
         if !ctype.starts_with("image") {
             let head400 = ctext::euc_kr(&body[..body.len().min(400)]);
@@ -316,6 +319,15 @@ impl Pass {
         }
         Err(format!("{path} 실패: {}", self.mask(&last)))
     }
+}
+
+/// 로그에 적을 까닭 — 경로(따로 적는다)와 물은 주소는 뺀다
+fn why<'a>(path: &str, e: &'a str) -> &'a str {
+    let e = e
+        .strip_prefix(path)
+        .and_then(|e| e.strip_prefix(" 실패: "))
+        .unwrap_or(e);
+    head(e.split(" for url ").next().unwrap_or(e), 220)
 }
 
 /// 파이썬 판 kma.raw_key — 경로 + 인자(인증키 · disp=0 · help=0 빼고 이름순).
@@ -449,7 +461,7 @@ pub async fn handle(
     let res = match got {
         Ok((ctype, body)) => ([(header::CONTENT_TYPE, media(&ctype))], body).into_response(),
         Err(e) => {
-            tracing::warn!(%path, "기상청 대신 받기 실패(502)");
+            tracing::warn!(%path, why = why(&path, &e), "기상청 대신 받기 실패(502)");
             (
                 StatusCode::BAD_GATEWAY,
                 [
@@ -466,7 +478,7 @@ pub async fn handle(
 
 #[cfg(test)]
 mod tests {
-    use super::{Pass, asked, plain_path, query_of, raw_key, refused};
+    use super::{Pass, asked, plain_path, query_of, raw_key, refused, why};
 
     fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let m: std::collections::HashMap<String, String> = pairs
@@ -594,6 +606,60 @@ mod tests {
             "{m}"
         );
         assert_eq!(m, "url 'http://h/x?a=1&authKey=***' raw *** end");
+    }
+
+    /// 기상청이 거부하면 보낸 글이 보고서 앱에 가는 글 · 로그에 남는다 — 키는 어디에도 없다
+    #[tokio::test]
+    async fn 거부한_까닭을_전한다() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for c in l.incoming() {
+                let Ok(mut c) = c else { continue };
+                let mut buf = [0u8; 4096];
+                let n = c.read(&mut buf).unwrap_or(0);
+                // 물은 주소(키가 들었다)를 그대로 되돌려 준다
+                let asked = String::from_utf8_lossy(&buf[..n]);
+                let line = asked.lines().next().unwrap_or("");
+                let body = format!("{{\"status\":403,\"message\":\"한도 초과 {line}\"}}");
+                let _ = write!(
+                    c,
+                    "HTTP/1.1 403 Forbidden\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        let p = Pass::new(
+            env(&[
+                ("GN_KMA_PASS", "1"),
+                ("GN_KMA_PASS_URL", &base),
+                ("GN_KMA_PASS_KEY", "k+/=Ab~"),
+            ]),
+            true,
+        )
+        .unwrap()
+        .unwrap();
+        let path = "/api/typ01/url/awsh.php";
+        let url = format!(
+            "{base}{path}?{}",
+            query_of(&[("tm".into(), "1".into())], "k+/=Ab~")
+        );
+        let e = p.fetch(path, &url).await.unwrap_err();
+        let said = "기상청 답: status:403,message:한도 초과 GET /api/typ01/url/awsh.php?tm=1 authKey=*** HTTP/1.1";
+        assert!(
+            e.starts_with(&format!(
+                "{path} 실패: {said} — Client error '403 Forbidden' for url '"
+            )),
+            "{e}"
+        );
+        assert!(!e.contains("Ab~"), "{e}");
+        // 로그 — 경로와 물은 주소는 뺀 까닭만
+        assert_eq!(
+            why(path, &e),
+            format!("{said} — Client error '403 Forbidden'")
+        );
+        assert_eq!(why(path, "빈 응답"), "빈 응답");
     }
 
     #[test]

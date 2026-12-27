@@ -1006,6 +1006,8 @@ bjWatch();
 const COL_NAME = Object.fromEntries([...BOOT_SRC, ["bangjae", "스방 강우"], ["tide", "조위"], ["snow", "적설"]]);
 /* 당분간 서버 경유(사용자 2026-12-26) — 앱 · PC 대시보드가 기상청에 직접 묻지 않고 모두 gisang.day 를 거친다. 풀리면 빈 글로(서버 쪽 스위치는 via.rs) */
 const VIA_NOTE = "기상청 API 호출 한도를 넘겨, 당분간 앱과 PC 대시보드도 기상청에 직접 묻지 않고 모두 gisang.day 서버를 거쳐 받습니다.";
+/* 실패 글에서 까닭만 — 기상청 경로와 물은 주소는 걷는다(칸이 좁아 경로만 보이고 까닭이 잘렸다) */
+const colWhy = d => String(d ?? "").replace(/\/api\/\S+ 실패: /g, "").replace(/ for url [\s\S]*$/, "").slice(0, 200);
 async function colWatch() {
   if (CASE || test) return;
   const b = $("colwarn"), pop = $("colwarn-pop");
@@ -1023,7 +1025,7 @@ async function colWatch() {
     b.title = "제때 안 들어오는 자료 — 눌러서 보기";
     const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     pop.innerHTML = `<b>제때 안 들어오는 자료</b><ul>${late.map(x => `<li><b>${esc(COL_NAME[x.k])}</b> 마지막 정상 ${esc(x.ago < 1200 ? x.v.ok_at.slice(11) : x.v.ok_at.slice(5).replace("-", "."))}
-      (${x.ago < 90 ? `${Math.round(x.ago)}분` : x.ago < 2880 ? `${Math.round(x.ago / 60)}시간` : `${Math.round(x.ago / 1440)}일`} 전)${x.v.ok ? "" : `<small>${esc((x.v.detail || "").slice(0, 80))}</small>`}</li>`).join("")}</ul>
+      (${x.ago < 90 ? `${Math.round(x.ago)}분` : x.ago < 2880 ? `${Math.round(x.ago / 60)}시간` : `${Math.round(x.ago / 1440)}일`} 전)${x.v.ok ? "" : `<small>${esc(colWhy(x.v.detail))}</small>`}</li>`).join("")}</ul>
       ${VIA_NOTE ? `<small class="via">${esc(VIA_NOTE)}</small>` : ""}<small>지도의 그 자료는 마지막으로 받은 것입니다. 보통 기상청 쪽 지연이고, 다시 받으면 저절로 사라집니다.</small>`;
   };
   b.addEventListener("click", () => { pop.hidden = !pop.hidden; b.setAttribute("aria-expanded", String(!pop.hidden)); });

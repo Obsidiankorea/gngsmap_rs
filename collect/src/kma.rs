@@ -1,9 +1,12 @@
 //! 기상청 API 호출 한 곳 — 파이썬 판 app/kma.py(fetch_resp · fetch_text · raw_key · parse_rows · num).
 //!
 //! 오류 글은 파이썬 판(httpx 0.29)이 `collect_log.detail` 에 남기는 글과 같게 만든다:
-//! `"{path} 실패: {마지막 오류}"` — 상태 코드 오류는 httpx `raise_for_status` 글, 시간 초과는 빈 글,
+//! `"{path} 실패: {마지막 오류}"` — 상태 코드 오류는 httpx `raise_for_status` 글,
 //! 연결 거부는 `All connection attempts failed`, 응답 없이 끊김은 `Server disconnected without sending a response.`,
 //! 본문 도중 끊김은 `peer closed connection without sending complete message body (…)`. 키는 `***` 로 가린다.
+//!
+//! 파이썬 판과 **일부러 다른 둘**(사용자 2026-12-27 — 기상청이 막았는데 기록에 403 이라는 번호, 또는 빈칸만 남아 까닭을 몰랐다):
+//! 상태 코드 오류는 기상청이 보낸 글을 앞에 적고([`refused`]), 시간 초과는 빈 글 대신 어디서 멈췄는지 적는다([`timed_out`]).
 
 use std::{
     sync::{
@@ -225,7 +228,7 @@ impl Kma {
         };
         let http = reqwest::Client::builder()
             .no_proxy()
-            .connect_timeout(t)
+            .connect_timeout(connect_limit(t))
             .read_timeout(t)
             // 파이썬 판 verify=VERIFY_SSL(기본 끔 — config.DISABLE_SSL_VERIFICATION). guard.rs 머리말
             .danger_accept_invalid_certs(!cfg.verify_tls)
@@ -347,7 +350,7 @@ impl Kma {
             match resp.chunk().await {
                 Ok(Some(c)) => body.extend_from_slice(&c),
                 Ok(None) => break,
-                Err(e) if e.is_timeout() => return Err(String::new()),
+                Err(e) if e.is_timeout() => return Err(stalled(body.len())),
                 Err(_) => {
                     return Err(match expected {
                         Some(n) => format!(
@@ -368,7 +371,8 @@ impl Kma {
             }
         }
         if !status.is_success() {
-            return Err(status_error(status, &final_url));
+            let err = status_error(status, &final_url);
+            return Err(refused(&body, |t| self.mask(t), err));
         }
         if !ctype.starts_with("image") {
             let head = text::euc_kr(&body[..body.len().min(400)]);
@@ -423,7 +427,7 @@ fn header_text(resp: &reqwest::Response) -> String {
 
 fn send_error(e: &reqwest::Error) -> String {
     if e.is_timeout() {
-        return String::new(); // httpx ConnectTimeout · ReadTimeout 의 글은 비어 있다
+        return timed_out(e);
     }
     if e.is_redirect() {
         return "Exceeded maximum allowed redirects.".into();
@@ -446,6 +450,122 @@ fn send_error(e: &reqwest::Error) -> String {
     }
     // 그 밖은 파이썬 판과 글이 다를 수 있다(COLLECTORS.md '모르는 것')
     chain.trim_end_matches('|').to_string()
+}
+
+/// 연결에 쓰는 시간 제한 — 답을 기다리는 제한 `t` 보다 조금 짧게. reqwest 의 read_timeout 은 요청을 시작할 때부터 재서,
+/// 둘이 같으면 그것이 먼저 걸려 연결도 못 한 것이 '답이 없다'로 보인다([`timed_out`])
+pub fn connect_limit(t: Duration) -> Duration {
+    t.mul_f64(0.9)
+}
+
+/// 시간 초과(httpx 는 빈 글) — 닿지도 못한 것과, 닿았는데 답이 없는 것을 나눈다. 연결 제한은 [`connect_limit`] 이어야 한다
+pub fn timed_out(e: &reqwest::Error) -> String {
+    if e.is_connect() {
+        "연결 시간 초과 — 기상청 서버에 닿지 못했다".into()
+    } else {
+        "응답 시간 초과 — 연결은 됐는데 기상청이 답을 보내지 않았다".into()
+    }
+}
+
+/// 본문을 받다가 시간 초과
+pub fn stalled(got: usize) -> String {
+    format!("응답 시간 초과 — 받다가 멈췄다({got}바이트까지)")
+}
+
+/// 거부 답에서 읽는 앞부분(바이트) · 기록에 남기는 길이(글자)
+const ANSWER_BYTES: usize = 4096;
+const ANSWER_MAX: usize = 160;
+
+/// 상태 코드 오류 글 앞에 기상청이 보낸 글을 적는다 — `기상청 답: … — Client error '403 Forbidden' for url …`.
+/// 기록(`collect_log.detail`)은 300자에서 잘려 까닭이 앞이어야 남는다. 본문이 비었으면 `err` 그대로.
+pub fn refused(body: &[u8], mask: impl Fn(&str) -> String, err: String) -> String {
+    let said = answer(body, mask);
+    if said.is_empty() {
+        err
+    } else {
+        format!("기상청 답: {said} — {err}")
+    }
+}
+
+/// 거부 답 본문을 한 줄로. JSON(utf-8) · 글(euc-kr) · 방화벽 안내(HTML)가 섞여 온다.
+///
+/// 이 글은 DB · 로그 · 화면 · 보고서 앱까지 나간다 — 요청 주소를 되돌려 주는 답이 있으므로 키부터 가리고(자르기 **전에** —
+/// 반쯤 잘린 키가 남지 않게), 태그는 걷고, HTML 에 쓰이는 글자는 남기지 않는다.
+fn answer(body: &[u8], mask: impl Fn(&str) -> String) -> String {
+    let b = &body[..body.len().min(ANSWER_BYTES)];
+    let raw = match std::str::from_utf8(b) {
+        Ok(t) => t.to_owned(),
+        // 끝에서 글자 하나가 잘린 것뿐이면 utf-8 이 맞다
+        Err(e) if e.error_len().is_none() => {
+            String::from_utf8_lossy(&b[..e.valid_up_to()]).into_owned()
+        }
+        Err(_) => text::euc_kr(b),
+    };
+    let t = untag(&hide_key(&mask(&raw))).replace("&nbsp;", " ");
+    let t: String = t
+        .chars()
+        .filter(|c| !matches!(c, '"' | '\'' | '`' | '\u{fffd}'))
+        .map(|c| match c {
+            '{' | '}' | '[' | ']' | '<' | '>' | '&' | '\\' => ' ',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect();
+    let line = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    py::strip(py::head(&line, ANSWER_MAX)).to_owned()
+}
+
+/// `authKey=값`(대소문자 · `:` · `%3D` 도)의 값을 `***` 로 — 어떤 키든, 끝이 잘려 있어도
+fn hide_key(t: &str) -> String {
+    const NAME: &str = "authkey";
+    let low = t.to_ascii_lowercase(); // 바이트 자리는 그대로다
+    let (mut out, mut at) = (String::with_capacity(t.len()), 0);
+    while let Some(i) = low[at..].find(NAME) {
+        let from = at + i + NAME.len();
+        out.push_str(&t[at..from]);
+        at = from;
+        let tail = &low[from..];
+        let gap = tail.len() - tail.trim_start_matches(['"', '\'', ' ']).len();
+        let Some(sep) = ["=", ":", "%3d"]
+            .iter()
+            .find(|s| tail[gap..].starts_with(**s))
+        else {
+            continue; // '인증키(authKey)가 …' 같은 설명
+        };
+        let rest = &tail[gap + sep.len()..];
+        let quote = rest.len() - rest.trim_start_matches(['"', '\'', ' ']).len();
+        let val = rest[quote..]
+            .find(|c: char| !(c.is_ascii_alphanumeric() || "-_.~%+/=*".contains(c)))
+            .unwrap_or(rest.len() - quote);
+        out.push_str("=***");
+        at = from + gap + sep.len() + quote + val;
+    }
+    out.push_str(&t[at..]);
+    out
+}
+
+/// 태그를 걷는다(script · style 은 속까지). 닫히지 않은 태그 뒤는 버린다(앞부분만 읽어 잘린 것)
+fn untag(t: &str) -> String {
+    let (mut out, mut rest) = (String::with_capacity(t.len()), t);
+    while let Some(i) = rest.find('<') {
+        out.push_str(&rest[..i]);
+        out.push(' ');
+        let tag = &rest[i + 1..];
+        if !tag.starts_with(|c: char| c.is_ascii_alphabetic() || "/!?".contains(c)) {
+            rest = tag; // '3 < 5' — 태그가 아니다
+            continue;
+        }
+        let low = tag.to_ascii_lowercase();
+        let close = match ["script", "style"].iter().find(|n| low.starts_with(**n)) {
+            Some(n) => low.find(&format!("</{n}")),
+            None => Some(0),
+        };
+        rest = close
+            .and_then(|c| low[c..].find('>').map(|g| &tag[c + g + 1..]))
+            .unwrap_or("");
+    }
+    out.push_str(rest);
+    out
 }
 
 /// httpx `Response.raise_for_status()` 의 글
@@ -603,6 +723,169 @@ mod tests {
             status_error(StatusCode::from_u16(399).expect("399"), "http://h/p?a=1"),
             "Redirect response '399 ' for url 'http://h/p?a=1'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/399"
         );
+    }
+
+    /// 가짜 기상청 — 붙을 때마다 `reply` 를 그대로 보내고(비었으면 아무 말 없이) 연결은 닫지 않는다
+    async fn fake(reply: Vec<u8>) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let base = format!("http://{}", l.local_addr().expect("주소"));
+        tokio::spawn(async move {
+            let mut open = Vec::new();
+            while let Ok((mut s, _)) = l.accept().await {
+                let _ = s.read(&mut [0u8; 4096]).await;
+                let _ = s.write_all(&reply).await;
+                open.push(s);
+            }
+        });
+        base
+    }
+
+    fn http(status: &str, body: &[u8]) -> Vec<u8> {
+        let mut r = format!(
+            "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        r.extend_from_slice(body);
+        r
+    }
+
+    async fn fails_with(name: &str, reply: Vec<u8>) -> String {
+        fails_at(name, fake(reply).await).await
+    }
+
+    /// 특보 경로를 한 번 불러 본 오류 글(키는 `FAKE+KEY/1`, 시간 제한 1초)
+    async fn fails_at(name: &str, base: String) -> String {
+        let dir = std::env::temp_dir().join(format!("gn-kma-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("폴더");
+        let st = Store::open(&dir).expect("DB");
+        let kma = Kma::new(&Config {
+            state: dir.clone(),
+            kma_base: base.clone(),
+            kma_key: "FAKE+KEY/1".into(),
+            timeout: 1.0,
+            live: false,
+            verify_tls: false,
+        })
+        .expect("클라이언트");
+        let e = match kma
+            .fetch(
+                &st,
+                "/api/typ01/url/wrn_now_data.php",
+                &[("tm", String::new())],
+            )
+            .await
+        {
+            Ok(_) => panic!("실패해야 한다"),
+            Err(e) => e.0,
+        };
+        st.log_collect("alerts", false, "2026-12-27 00:00", &e)
+            .expect("기록");
+        let kept: String = st
+            .con
+            .query_row("SELECT detail FROM collect_log", [], |r| r.get(0))
+            .expect("읽기");
+        drop(st);
+        std::fs::remove_dir_all(&dir).ok();
+        kept.replace(&base, "http://h")
+    }
+
+    #[tokio::test]
+    async fn 거부한_까닭이_기록_앞에_남는다() {
+        let said = "{\"result\":{\"status\":403,\"message\":\"하루 호출 한도를 넘었습니다.\"}}";
+        let got = fails_with("json", http("403 Forbidden", said.as_bytes())).await;
+        assert!(
+            got.starts_with(
+                "/api/typ01/url/wrn_now_data.php 실패: 기상청 답: result: status:403,message:하루 호출 한도를 넘었습니다. — \
+                 Client error '403 Forbidden' for url 'http://h/api/typ01/url/wrn_now_data.php?tm=&authKey=***'"
+            ),
+            "{got}"
+        );
+        // 물은 주소를 되돌려 주는 답 — 키는 어느 꼴로도 남지 않는다
+        let echo = "<html><head><title>차단</title><script>var u='FAKE+KEY/1';</script></head><body>\
+                    /x?tm=&amp;authKey=FAKE%2BKEY%2F1 요청을 <b>차단</b>했습니다</body></html>";
+        let got = fails_with("echo", http("403 Forbidden", echo.as_bytes())).await;
+        assert!(
+            got.contains("기상청 답: 차단 /x?tm= amp;authKey=*** 요청을 차단 했습니다 — "),
+            "{got}"
+        );
+        assert!(!got.contains("FAKE"), "{got}");
+        // 본문이 없으면 전과 같다
+        let got = fails_with("empty", http("500 Internal Server Error", b"")).await;
+        assert!(
+            got.starts_with("/api/typ01/url/wrn_now_data.php 실패: Server error '500 Internal Server Error' for url"),
+            "{got}"
+        );
+    }
+
+    #[tokio::test]
+    async fn 시간_초과도_까닭을_적는다() {
+        assert_eq!(
+            fails_with("quiet", Vec::new()).await,
+            "/api/typ01/url/wrn_now_data.php 실패: 응답 시간 초과 — 연결은 됐는데 기상청이 답을 보내지 않았다"
+        );
+        // 머리는 왔는데 본문이 멈춘 것
+        let mut half = http("200 OK", b"0123456789");
+        half.truncate(half.len() - 4);
+        assert_eq!(
+            fails_with("half", half).await,
+            "/api/typ01/url/wrn_now_data.php 실패: 응답 시간 초과 — 받다가 멈췄다(6바이트까지)"
+        );
+    }
+
+    /// 방화벽이 막은 꼴 — 대기열이 찬 포트에는 새 연결이 맺어지지 않는다(리눅스는 SYN 을 버린다)
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn 닿지_못하면_그렇게_적는다() {
+        let s = tokio::net::TcpSocket::new_v4().expect("소켓");
+        s.bind("127.0.0.1:0".parse().expect("주소")).expect("bind");
+        let l = s.listen(0).expect("listen");
+        let at = l.local_addr().expect("주소");
+        let _held = tokio::net::TcpStream::connect(at).await.expect("첫 연결");
+        assert_eq!(
+            fails_at("dead", format!("http://{at}")).await,
+            "/api/typ01/url/wrn_now_data.php 실패: 연결 시간 초과 — 기상청 서버에 닿지 못했다"
+        );
+    }
+
+    #[test]
+    fn 거부_답을_한_줄로() {
+        let a = |b: &[u8]| answer(b, |t| t.replace("SECRET", "***"));
+        assert_eq!(a(b""), "");
+        assert_eq!(a(b" \r\n\t "), "");
+        // euc-kr 글
+        let (euc, _, _) = encoding_rs::EUC_KR.encode("유효한 인증키가 아닙니다.\n");
+        assert_eq!(a(&euc), "유효한 인증키가 아닙니다.");
+        // 태그 · script · style 은 걷고, 태그가 아닌 `<` 는 글만 남는다
+        assert_eq!(
+            a(b"<!DOCTYPE html><style>p{color:red}</style><SCRIPT>if(a>b){}</SCRIPT><h1>403&nbsp;Forbidden</h1>3 < 5"),
+            "403 Forbidden 3 5"
+        );
+        assert_eq!(a(b"<img src=x onerror=alert(1)"), "", "닫히지 않은 태그");
+        // 키 — 가리개가 모르는 키 · 다른 꼴 · 잘린 끝
+        assert_eq!(a(b"key SECRET"), "key ***");
+        for (q, want) in [
+            ("/x?AUTHKEY=abc-_9&b=2", "/x?AUTHKEY=*** b=2"),
+            ("/x?authKey%3Dabc%26b", "/x?authKey=***"),
+            ("{\"authKey\":\"abc\",\"b\":1}", "authKey=***,b:1"),
+            ("authKey=", "authKey=***"),
+            (
+                "인증키(authKey)가 유효하지 않습니다",
+                "인증키(authKey)가 유효하지 않습니다",
+            ),
+        ] {
+            assert_eq!(a(q.as_bytes()), want, "{q}");
+        }
+        // 4KB 에서 글자가 잘려도 utf-8 로 읽고, 길이는 넘지 않는다
+        let long = "가".repeat(3000);
+        let got = a(long.as_bytes());
+        assert_eq!(got, "가".repeat(ANSWER_MAX));
+        // 화면에 HTML 로 들어가도 무해하다
+        let bad = a(b"&lt;script&gt; \"'`<b onclick=x>y</b>");
+        assert!(!bad.contains(['<', '>', '"', '\'', '`', '&']), "{bad}");
     }
 
     #[test]
