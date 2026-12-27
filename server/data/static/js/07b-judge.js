@@ -44,9 +44,12 @@ function sjToggle(on = !SJ.open) {
   SJ.sg = SELS[0] || SJ.sg || "all";
   sjLoad();
 }
-/* keep — "auto"(5분마다 저절로) · "re"([다시 계산]): 받지 못해도 앞 판정을 남기고 머리에 까닭을 적는다 */
+/* keep — "auto"(5분마다 저절로) · "re"([다시 계산]): 받지 못해도 앞 판정을 남기고 머리에 까닭을 적는다.
+   저절로 받을 때는 목록을 흐리게 하지 않는다(읽는 사람에게는 5분마다 깜빡이는 셈이다) — 받는 중인지는 SJ.run 으로 안다 */
 async function sjLoad(onlyData, keep) {
   SJ.tried = Date.now();
+  const auto = keep === "auto", end = () => { SJ.run = false; $("sj").classList.remove("busy"); };
+  SJ.run = true;
   const my = ++SJ.seq, sg = SJ.sg, qs = new URLSearchParams({ sigun: sg, k: SJ.k, add_h: SJ.addH, add_24: SJ.add24, series: 1, sb: SJ.basis, min: SJ.min, ...(SJ.sel ? { r: SJ.sel } : {}), ...(SJ.fresh ? { fresh: 1 } : {}) });
   SJ.fresh = false;                                      // 서버는 2분 남짓 같은 계산을 준다 — [다시 계산] 만 건너뛴다   // r — 걸러져도 고른 지구는 받는다
   if (!onlyData) {   // 처음 모을 때는 수십 초 걸린다 — 멈춘 것처럼 보이지 않게 움직이는 줄 · 지난 초 · 자리 잡은 뼈대
@@ -54,23 +57,24 @@ async function sjLoad(onlyData, keep) {
       <small>강수 격자 · 지구별 대피 기준 · 판단 기록을 맞춰 본다 — 처음에는 수십 초 걸릴 수 있다 · <span class="sec">0</span>초째</small>${'<div class="sk"></div>'.repeat(6)}</div>`;
     const t0 = Date.now(), tick = setInterval(() => { const e = $("sj-c").querySelector(".sj-ld .sec"); if (e) e.textContent = Math.round((Date.now() - t0) / 1000); else clearInterval(tick); }, 1000);
   }
-  $("sj").classList.add("busy");
+  if (!auto) $("sj").classList.add("busy");
   try {
     const one = sg === "all" ? "" : `?sigun=${encodeURIComponent(sg)}`;
     const [d, lg, ct, rp] = await Promise.all([getJson(`/api/judge?${qs}`), getJson(`/api/ai/decisions${one}`),
       onlyData ? null : fetch(`/api/contacts?sigun=${encodeURIComponent(sg)}`, { headers: { "x-pin": sjPin() }, cache: "no-store" }),
-      onlyData && keep !== "auto" ? null : getJson(`/api/ai/report${one}`).catch(() => null)]);
+      onlyData && !auto ? null : getJson(`/api/ai/report${one}`).catch(() => null)]);
     if (my !== SJ.seq) return;
-    if (keep === "auto" && sjHold()) { $("sj").classList.remove("busy"); SJ.tried = 0; return; }   // 받는 사이 글을 적기 시작했다 — 다음 시계(30초)에 다시
-    Object.assign(SJ, { d, log: lg.rows, bad: "" });
     if (!onlyData || !SJ.lg) SJ.lg = await getJson("/api/ai/landslide-guide").catch(() => SJ.lg || null);   // 산사태 단계별 할 일(위키)
     SJ.geo = await getJson("/api/geocode").catch(() => null);
     if (ct) SJ.ct = await ctAnswer(ct);              // 잠금 번호 401 과 로그인 401 을 가른다(01-core)
     if (!SJ.ct?.pin && !SJ.ct?.err) await sjRpList();
+    if (my !== SJ.seq) return;
+    if (auto && sjHold()) { end(); SJ.tried = 0; return; }   // 받는 사이 글을 적거나 막대를 잡았다 — 그리기 바로 앞에서 본다. 다음 시계(30초)에 다시
+    Object.assign(SJ, { d, log: lg.rows, bad: "" });
     if (rp) Object.assign(SJ, { q: rp.questions || [], llm: rp.llm ?? null, rep: rp });
   } catch (e) {
     if (my !== SJ.seq) return;
-    $("sj").classList.remove("busy");
+    end();
     SJ.bad = `${new Date().toTimeString().slice(0, 5)} 새 판정을 받지 못함(${e.message})`;
     if (keep && SJ.d) return sjAgo();
     SJ.full ||= !onlyData;
@@ -78,14 +82,20 @@ async function sjLoad(onlyData, keep) {
     return;
   }
   if (!onlyData) SJ.full = false;
-  $("sj").classList.remove("busy");
+  end();
   if (!SJ.d.rows.some(r => r.id === SJ.sel)) SJ.sel = null;
-  if (keep === "auto") sjSame(); else sjRender();
+  if (auto) sjSame(); else sjRender();
 }
 /* 자동 갱신 — 창이 보이는 동안 5분마다 다시 받고(07e 와 같은 꼴, 만약에 값 그대로) 'N분 전' 은 30초마다 다시 적는다. 못 받았으면 1분마다.
-   글 칸에 커서가 있거나 적던 글이 남았을 때 · 위키 고치는 중 · 회신 문자 창 · 재생 중에는 미룬다 — 그동안에도 'N분 전' 은 흐른다 */
+   글 칸에 커서가 있거나 적던 글이 남았을 때 · 위키 고치는 중 · 회신 문자 창 · 재생 중 · 마우스(손가락)를 누른 동안(막대 끌기 · 긁기)에는 미룬다 — 그동안에도 'N분 전' 은 흐른다.
+   긁어 둔 글도 지키되 판정이 묵으면(10분) 놓고 받는다 — 긁어 둔 채 자리를 비울 수 있다 */
 const SJ_AUTO_MS = 5 * 60000, SJ_OLD_MIN = 10;
-const sjHold = () => !!(SJ_RP.rid || SJP.play || $("sj").querySelector(".wed")
+let SJ_DOWN = false;
+$("sj").addEventListener("pointerdown", () => { SJ_DOWN = true; }, true);
+for (const t of ["pointerup", "pointercancel"]) addEventListener(t, () => { SJ_DOWN = false; }, true);
+addEventListener("pointermove", ev => { if (SJ_DOWN && !ev.buttons) SJ_DOWN = false; }, true);   // 스크롤 막대 · 창 밖에서 뗀 것은 pointerup 이 오지 않는다
+const sjPicked = () => { const s = getSelection(); return !!s && !s.isCollapsed && $("sj").contains(s.anchorNode); };
+const sjHold = () => !!(SJ_DOWN || SJ_RP.rid || SJP.play || $("sj").querySelector(".wed") || (SJ.d && !sjOld() && sjPicked())
   || document.activeElement?.closest?.("#sj textarea, #sj select, #sj input:not([type=range]):not([type=checkbox])")
   || [...$("sj").querySelectorAll("#sj-note input, #sj-ask input, .sj-pin input")].some(i => i.value));
 const sjAgoTxt = () => `${Math.max(0, Math.round((Date.now() - new Date(SJ.d.computed_at)) / 60000))}분 전 계산${SJ.bad ? ` · ${SJ.bad} — 앞 판정` : ""}`;
@@ -99,17 +109,21 @@ function sjAgo() {                                        // 머리의 'N분 전
 function sjClock() {
   if (!SJ.open || document.hidden) return;
   sjAgo();
-  if ($("sj").classList.contains("busy") || Date.now() - SJ.tried < (SJ.bad ? 60000 : SJ_AUTO_MS) || sjHold()) return;
+  if (SJ.run || Date.now() - SJ.tried < (SJ.bad ? 60000 : SJ_AUTO_MS) || sjHold()) return;
   return SJ.full ? sjLoad() : sjLoad(true, "auto");         // 처음 모으기를 못 했으면 연락처까지 처음부터
 }
-/* 같은 화면을 새 값으로 다시 그릴 때 — 스크롤 · 상세에 펼쳐 둔 칸은 그대로. 왼쪽 판(매뉴얼 · 기록)은 늦게 채워져 다 그린 뒤에 되돌린다 */
+/* 같은 화면을 새 값으로 다시 그릴 때 — 스크롤 · 상세에 펼쳐 둔 칸 · 글쇠 초점은 그대로. 왼쪽 판(매뉴얼 · 기록)은 늦게 채워져 다 그린 뒤에 되돌린다 */
 function sjSame() {
+  const box = ["sj-top", "sj-c", "sj-d"].find(i => $(i)?.contains(document.activeElement));
+  const keys = () => (box ? [...$(box).querySelectorAll("button, summary, input, select, textarea, a[href], [tabindex]")] : []), ks = keys(), at = ks.indexOf(document.activeElement);
   const q = () => [...$("sj-d").querySelectorAll("details")], op = q().map(d => d.open), ys = ["sj-c", "sj-d", "sj-msgs"].map(i => [i, $(i)?.scrollTop || 0]);
   const bd = () => $("sj-l").querySelector(".mbd"), by = bd()?.scrollTop || 0, tab = SJ.tab;
   sjRender();
   SJ.tabP?.then(() => { if (by && SJ.tab === tab && bd()) bd().scrollTop = by; });
   const now = q();
   if (now.length === op.length) now.forEach((d, i) => { d.open = op[i]; });
+  const nk = keys();
+  if (at >= 0 && nk.length === ks.length) nk[at].focus({ preventScroll: true });
   for (const [i, y] of ys) if ($(i)) $(i).scrollTop = y;
 }
 setInterval(sjClock, 30000);
