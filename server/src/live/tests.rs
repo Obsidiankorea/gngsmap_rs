@@ -11,7 +11,10 @@ use axum::{Router, extract::Request, routing::any};
 use chrono::{NaiveDate, NaiveDateTime};
 use rusqlite::Connection;
 
-use super::{conf, floordiv, hide, hoou, key, setting_dict, setting_val, slide_why, strptime_dash};
+use super::{
+    conf, floordiv, hide, hoou, key, setting_dict, setting_val, slide_after, slide_why,
+    strptime_dash,
+};
 use crate::{
     AppState,
     cpyjson::{self, Val},
@@ -286,6 +289,42 @@ fn settings_and_alerts_like_python() {
         Ok(None)
     );
     assert_eq!(why(r#"{"groups": []}"#, Some("[1]")), Err(()));
+}
+
+/// 특보가 풀린 뒤 48시간은 산사태를 더 받는다 — 바다 · 예비특보만 있던 때는 아니다
+#[test]
+fn 특보가_풀려도_이틀은_받는다() {
+    let con = db_with(&[], None);
+    let put = |t: &str, p: &str| {
+        con.execute(
+            "INSERT INTO snapshot VALUES ('alerts', ?1, 'f', ?2)",
+            [t, p],
+        )
+        .unwrap();
+    };
+    let at = |t: &str| {
+        let t = NaiveDateTime::parse_from_str(t, "%Y-%m-%d %H:%M").unwrap();
+        slide_after(&con, t).unwrap()
+    };
+    put(
+        "2026-07-01 09:00",
+        r#"{"groups": [{"name": "호우경보"}, {"name": "호우주의보"}], "pending": []}"#,
+    );
+    put(
+        "2026-07-02 10:00",
+        r#"{"groups": [{"name": "호우주의보"}], "pending": []}"#,
+    );
+    put(
+        "2026-07-02 10:01",
+        r#"{"groups": [{"name": "태풍주의보", "sea": true}], "pending": [{"name": "호우 예비"}]}"#,
+    );
+    put("2026-07-02 10:02", "호우 — 못 읽는 글");
+    put("2026-07-02 10:03", r#"{"groups": [], "pending": []}"#);
+    let why = Some("호우주의보 해제 뒤 48시간(한 시간마다)".to_owned());
+    assert_eq!(slide_why(&con).unwrap(), None, "지금은 특보가 없다");
+    assert_eq!(at("2026-07-02 10:03"), why);
+    assert_eq!(at("2026-07-04 10:00"), why);
+    assert_eq!(at("2026-07-04 10:01"), None, "48시간이 지났다");
 }
 
 // ── 스위치 꺼짐 — 경로 · 쓰기 문 · 시험 문 모두 파이썬 판으로, 바깥 요청 0 · state 그대로 ──

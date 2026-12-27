@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::NaiveDateTime;
 
-use super::{Station, dms, fld_state, near, pick, row, sigun, stage};
+use super::{Station, aged, dms, fld_state, near, pick, row, sigun, stage};
 use crate::{
     cpyjson::Val,
     gridnum::hr_xy,
@@ -122,6 +122,25 @@ fn rows_like_python() {
         .map(|st| row(st, live.get(&st.id), &hist, clock).unwrap())
         .collect();
     assert_eq!(Val::List(got), want);
+}
+
+/// 받을 때 새것이던 값도 90분이 지나면 '오래된 값' — 받기가 멈춰도 붙는다
+#[test]
+fn 내줄_때_다시_오래됨을_정한다() {
+    let (sts, _) = picked();
+    let st = sts.iter().find(|s| s.wl).unwrap();
+    let t = |s: &str| NaiveDateTime::parse_from_str(s, "%Y%m%d%H%M").unwrap();
+    let raw =
+        crate::cpyjson::loads(r#"{"ymdhm": "202612061000", "wl": "1.5", "fw": "3"}"#).unwrap();
+    let r = row(st, Some(&raw), &HashMap::new(), t("202612061005")).unwrap();
+    assert_eq!(r.get("stale"), Some(&Val::Bool(false)));
+    assert_eq!(aged(&r, t("202612061130")), r, "90분까지는 그대로");
+    let old = aged(&r, t("202612061131"));
+    assert_eq!(old.get("stale"), Some(&Val::Bool(true)));
+    assert_eq!(old.get("v"), r.get("v"), "값은 그대로");
+    // 받은 값이 없는 곳에는 붙이지 않는다
+    let none = row(st, None, &HashMap::new(), t("202612061005")).unwrap();
+    assert_eq!(aged(&none, t("202612071005")), none);
 }
 
 #[test]

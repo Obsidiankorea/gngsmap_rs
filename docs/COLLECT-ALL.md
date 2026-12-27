@@ -30,6 +30,7 @@ tags: [gn-monitor-rs, rust, 수집기, 갈아타기, 기상청]
 | 파이썬 판 | `state/runtime.json` 이 90초 안에 쓰였고 `collecting` 이 `false` 가 아니면 거절(깨진 · 칸 없는 새 파일도 거절). 그리고 `collect_log.tried_at` 최댓값이 3분 안인데 이 고리의 상태 파일(`gn-collect-all.json` 의 `at_local`)이 그보다 오래면 거절 — runtime.json 을 안 쓰는 옛 파이썬 판 · 다른 수집기 |
 | 둘 | `state/.gn-collect-all.lock` 을 flock — 같은 state 에 고리 둘(다른 컨테이너도) 거절 |
 | 주기 설정 | `intervals` · `api_saver` 를 읽지 못하면(파이썬 판도 켤 때 멈출 꼴) 거절 |
+| 끊김 알림 | `GN_COLLECT_ALERT=1`(기본 꺼짐) — 특보를 10분 넘게 받지 못하면 텔레그램 한 통, 돌아오면 한 통(`collectwatch.rs`). 받는 곳은 `GN_TG_*` 그대로. 나스에서는 `secret/final.env` 에 이 줄을 넣고 다시 띄운다 |
 | 고르기 | `GN_COLLECT_SKIP=a,b`(수집기 이름 · `maint`) — 파이썬 판 SKIP_COLLECT 처럼 주기 · 켤 때 한 번만 뺀다(수동 조회 · rain 채우기는 돈다). 모르는 이름은 거절 |
 
 도는 동안: 칸마다 · 수동 조회마다 runtime.json 을 다시 본다 — 파이썬 판 스케줄러가 나타나면 **그동안 쉰다**(로그 `운영 수집 고리 쉼`, 수동 조회는 `ok: false`).
@@ -99,7 +100,7 @@ rhwpwatch · river · safety · sansatai · its)을 받는다 · `state/runtime.
 
 > [!important] 당분간 서버 경유(2026-12-26, 사용자) — 기상청 API 호출 한도를 넘겼다
 > PC 앱이 '자체 API'로 띄운 대시보드(`GN_COLLECT_LIVE=1` · `GN_KEYS_FILE` · 127.0.0.1)는 수집하지 않고 gisang.day 자료를 보여 준다 — `server/src/via.rs`, 모양은 `GN_ORIGIN` 과 같다(스방은 그대로 이 PC 가 모음).
-> 열쇠(`GN_SERVER_KEY`)가 없으면 까닭을 적고 뜨지 않는다. 언레이드 서버는 걸리지 않는다. **풀 때**: `via.rs` 의 `ON` 을 false, `data/static/js/11-misc.js` 의 `VIA_NOTE` 를 빈 글로. 보고서 앱 쪽 스위치는 jaenan_rs `core/src/source.rs` `VIA_SERVER`.
+> 열쇠(`GN_SERVER_KEY`)가 없으면 까닭을 적고 뜨지 않는다. 언레이드 서버는 걸리지 않는다. 앱이 `GN_SELF_OK=1` 을 붙여 띄우면 막지 않는다(2026-12-27 — 서버가 죽었을 때 내 키로 직접 받기). **풀 때**: `via.rs` 의 `ON` 을 false, `data/static/js/11-misc.js` 의 `VIA_NOTE` 를 빈 글로. 보고서 앱 쪽 스위치는 jaenan_rs `core/src/source.rs` `VIA_SERVER`.
 
 ## 남은 것 · 확인 못 한 것
 

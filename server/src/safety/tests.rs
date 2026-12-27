@@ -2,7 +2,7 @@
 
 use chrono::NaiveDateTime;
 
-use super::{parse_fcst, parse_pred, parse_res, py_int};
+use super::{FCST_KEEP_H, parse_fcst, parse_pred, parse_res, py_int, still};
 use crate::{
     cpyjson::{self, Val},
     live::tests::{cases, s},
@@ -23,6 +23,29 @@ fn parse_like_python() {
     run("fcst", parse_fcst);
     run("pred", parse_pred);
     run("res", parse_res);
+}
+
+/// 받을 때 '발령 중'이던 것도 사흘이 지나면 아니다 — 새로 받지 않아도
+#[test]
+fn 발령_중은_내줄_때_다시_센다() {
+    let t = |s: &str| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();
+    let rows = cpyjson::loads(
+        r#"[{"sigun": "산청", "at": "2026-07-01 10:00", "on": true}, {"sigun": "하동", "at": "2026-07-03 10:00", "on": true}, {"sigun": "진주", "at": "2026-07-03 10:00", "on": false}]"#,
+    )
+    .unwrap();
+    let Val::List(rows) = rows else { panic!() };
+    let on = |now: &str| -> Vec<bool> {
+        let Val::List(l) = still(&rows, FCST_KEEP_H, t(now)) else {
+            panic!()
+        };
+        l.iter().map(|r| r.get("on").unwrap().truthy()).collect()
+    };
+    assert_eq!(
+        on("2026-07-04 10:00"),
+        [true, true, false],
+        "사흘까지는 그대로"
+    );
+    assert_eq!(on("2026-07-04 10:01"), [false, true, false]);
 }
 
 #[test]

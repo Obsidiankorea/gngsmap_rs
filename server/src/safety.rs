@@ -190,7 +190,15 @@ impl Safety {
     async fn run_locked(&self) {
         let now = live::now();
         let db = self.db.clone();
-        let slide = tokio::task::spawn_blocking(move || live::slide_why(&db.open()?)).await;
+        // 산사태 둘을 몇 분마다 — 특보 · '늘 받기' 때는 제 주기(0), 특보가 풀린 뒤 48시간은 한 시간마다, 그 밖에는 받지 않는다
+        let slide = tokio::task::spawn_blocking(move || -> anyhow::Result<Option<i64>> {
+            let con = db.open()?;
+            if live::slide_why(&con)?.is_some() {
+                return Ok(Some(0));
+            }
+            Ok(slide_after(&con, now).map(|_| live::SLIDE_AFTER_EVERY))
+        })
+        .await;
         let slide = match slide {
             Ok(Ok(s)) => s,
             // 파이썬 판 run 은 slide_why() 예외로 통째로 끝난다 — 아무것도 바꾸지 않는다
@@ -209,7 +217,12 @@ impl Safety {
         };
         for (i, (name, api, every)) in SETS.iter().enumerate() {
             let Some(key) = &self.keys[i] else { continue };
-            if (*name != "res" && slide.is_none()) || !self.due(name, *every, now) {
+            let every = match (*name, slide) {
+                ("res", _) => *every,
+                (_, Some(slow)) => slow.max(*every),
+                (_, None) => continue,
+            };
+            if !self.due(name, every, now) {
                 continue;
             }
             match self
@@ -343,8 +356,9 @@ impl Safety {
             .collect();
         let on = keys.iter().any(|(_, v)| v.truthy());
         let mode = live::slide_mode(con)?;
-        let why = live::slide_why(con)?;
-        let ymd = live::now().format("%Y%m%d").to_string();
+        let now = live::now();
+        let why = live::slide_why(con)?.or_else(|| slide_after(con, now));
+        let ymd = now.format("%Y%m%d").to_string();
         let mut calls = Vec::new();
         for n in ALL {
             calls.push((
@@ -384,8 +398,8 @@ impl Safety {
                     ("why", why.map_or(Val::Null, Val::Str)),
                 ]),
             ),
-            ("fcst", Val::List(l.fcst.clone())),
-            ("pred", Val::List(l.pred.clone())),
+            ("fcst", still(&l.fcst, FCST_KEEP_H, now)),
+            ("pred", still(&l.pred, PRED_KEEP_H, now)),
             ("res", Val::List(l.res.clone())),
             ("calls", Val::Obj(calls)),
             ("flood", Val::Bool(flood)),
@@ -540,6 +554,33 @@ fn sigun_of_code(code: Option<&Val>) -> Option<&'static str> {
 
 fn age_h(now: NaiveDateTime, t: NaiveDateTime) -> f64 {
     live::secs(now, t) / 3600.0
+}
+
+/// 특보가 풀린 지 48시간 안인가([`live::slide_after`]) — 못 읽으면 아닌 것으로(받는 까닭 하나 더일 뿐이다)
+fn slide_after(con: &rusqlite::Connection, now: NaiveDateTime) -> Option<String> {
+    live::slide_after(con, now).unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "지난 특보를 읽지 못했다 — 산사태를 더 받지 않는다");
+        None
+    })
+}
+
+/// 내줄 때 `on`(발령 중 · 하루 안 분석)을 발표 시각으로 다시 센다 — 받을 때 정한 것만 두면 받기를 멈춘 뒤 며칠이 지나도 '발령 중'이었다
+fn still(rows: &[Val], keep_h: f64, now: NaiveDateTime) -> Val {
+    let one = |r: &Val| {
+        let mut r = r.clone();
+        let old = match r.get("at") {
+            Some(Val::Str(at)) => live::strptime_dash(at).is_some_and(|t| age_h(now, t) > keep_h),
+            _ => false,
+        };
+        if old
+            && let Val::Obj(o) = &mut r
+            && let Some((_, v)) = o.iter_mut().find(|(k, _)| k == "on")
+        {
+            *v = Val::Bool(false);
+        }
+        r
+    };
+    Val::List(rows.iter().map(one).collect())
 }
 
 /// 비교에 쓰는 글 — `x.get(k) or ""` 가 글이 아니면(파이썬 판 TypeError) Err

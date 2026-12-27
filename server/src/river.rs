@@ -480,7 +480,10 @@ impl River {
             ("demo", Val::Bool(false)),
             ("at", opt(&st.at)),
             ("err", opt(&st.err)),
-            ("rows", Val::List(st.rows.clone())),
+            (
+                "rows",
+                Val::List(st.rows.iter().map(|r| aged(r, live::now())).collect()),
+            ),
             ("fld", Val::List(st.fld.clone())),
             ("nfld", Val::Int(st.nfld.to_string())),
             ("high", Val::Int(high.to_string())),
@@ -665,6 +668,22 @@ fn row(
         );
     }
     Ok(Val::Obj(o))
+}
+
+/// 내줄 때 '오래된 값'을 다시 정한다 — 받을 때 정한 것만 두면 수집이 멈춘 뒤에는 몇 시간이 지나도 붙지 않았다(2026-12-27)
+fn aged(r: &Val, now: NaiveDateTime) -> Val {
+    let mut r = r.clone();
+    let late = match r.get("t") {
+        Some(Val::Str(t)) => strptime(t).is_ok_and(|t| live::secs(now, t) > STALE_MIN * 60.0),
+        _ => false,
+    };
+    if late
+        && let Val::Obj(o) = &mut r
+        && let Some((_, v)) = o.iter_mut().find(|(k, _)| k == "stale")
+    {
+        *v = Val::Bool(true);
+    }
+    r
 }
 
 /// `{k.lower(): v for k, v in d.items()}` — 같은 열쇠가 되면 처음 자리에 마지막 값.

@@ -663,6 +663,49 @@ pub fn slide_why_auto(con: &Connection) -> anyhow::Result<Option<String>> {
     Ok((!hit.is_empty()).then(|| format!("{} 중", hit.join(" · "))))
 }
 
+/// 특보가 풀린 뒤에도 산사태를 받는 동안(시간) — 산사태는 비가 그친 뒤 하루 이틀 사이에도 난다. 이때는 한 시간에 한 번
+pub const SLIDE_AFTER_H: i64 = 48;
+pub const SLIDE_AFTER_EVERY: i64 = 60;
+
+/// 호우 · 태풍 특보가 풀린 지 48시간 안이면 그 까닭 — 1분마다 남는 특보 스냅숏에서 찾는다. 지금 걸려 있으면 [`slide_why_auto`] 가 먼저다
+pub fn slide_after(con: &Connection, now: NaiveDateTime) -> anyhow::Result<Option<String>> {
+    let cut = (now - chrono::Duration::hours(SLIDE_AFTER_H))
+        .format("%Y-%m-%d %H:%M")
+        .to_string();
+    let mut st = con.prepare(
+        "SELECT payload, MAX(base_time) AS t FROM snapshot
+           WHERE kind='alerts' AND base_time >= ? AND (payload LIKE '%호우%' OR payload LIKE '%태풍%')
+           GROUP BY payload ORDER BY t DESC",
+    )?;
+    let rows = st
+        .query_map([cut], |r| r.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for p in rows {
+        // 예비특보 · 바다 특보만 든 것은 건너뛴다. 못 읽는 것도(까닭 하나 때문에 받기를 멈추지 않는다)
+        let Ok(data) = cpyjson::loads(&p) else {
+            continue;
+        };
+        let Some(Val::List(groups)) = data.get("groups") else {
+            continue;
+        };
+        let mut hit: Vec<&str> = groups
+            .iter()
+            .filter(|g| !g.get("sea").is_some_and(Val::truthy))
+            .filter_map(|g| gname(g).ok())
+            .filter(|n| n.starts_with("호우") || n.starts_with("태풍"))
+            .collect();
+        hit.sort_unstable();
+        hit.dedup();
+        if !hit.is_empty() {
+            return Ok(Some(format!(
+                "{} 해제 뒤 {SLIDE_AFTER_H}시간(한 시간마다)",
+                hit.join(" · ")
+            )));
+        }
+    }
+    Ok(None)
+}
+
 /// `content` 목록의 dict 들 — 파이썬 판 river._rows.
 pub fn content_rows(body: &Val) -> Vec<Val> {
     match body.get("content") {
