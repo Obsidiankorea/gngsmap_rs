@@ -55,9 +55,21 @@ Rust 판이 **파이썬 판 없이**(`GN_NO_PYTHON=1`) 수집 · 저장 · 표�
 
 > [!note] `--env-file` 의 값은 `docker inspect gn-monitor-rs` 에 보인다 — 도커를 쓸 수 있는 사람은 키를 볼 수 있다(파이썬 판의 키 파일 붙이기와 같은 범위).
 
+### 1-2. 설정 화면에서 바꾸기 — `$D/keys/`
+
+보통은 이 파일을 고치지 않고 **대시보드 설정 › 시스템 › API 키**의 [저장]으로 바꾼다(관리자, gisang.day 에서 — 서버 자료를 받아 보는 PC 화면에서는 저장되지 않는다).
+
+- 저장한 값은 `$D/keys/keys.txt`(폴더 700 · 파일 600, 컨테이너 사용자 65534)에 `화면 이름=값` 으로 남고 **final.env 를 이긴다**(처방의 `GN_KEYS_WIN=1` · `GN_KEYS_FILE=/keys/keys.txt`). 저장하면 서버가 스스로 끝나고 도커가 다시 띄워 10초쯤 뒤부터 새 값으로 돈다. 만들고 있는 보고서가 있으면 끝난 뒤에(20분까지).
+- [지우기] = 화면 값을 없애 final.env 값으로 돌아가기. final.env 에 돌아갈 값이 없는 꼭 필요한 키는 지워지지 않는다.
+- **기상청 키는 주소도 같이 정해진다** — 저장할 때 새 키로 두 주소(기관용 `apihub-pub` · 일반 `apihub`)에 특보 자료를 한 번씩 물어 받아 주는 쪽을 `ORG_API_BASE` 줄에 적는다. 둘 다 거부하면 저장하지 않고, 둘 다 닿지 않으면 쓰던 주소로 저장하고 알린다. 이 주소는 화면에서 넣은 기상청 키가 쓰일 때만 `$D/kma_host` 를 이긴다.
+- 꼴이 틀린 값은 저장되지 않는다. 그래도 화면 값 때문에 못 뜨면 그 값을 빼고(`keys.txt.skip`) final.env 값으로 뜨고, 화면의 그 키 줄에 까닭이 보인다. 까닭 없이 세 번 이어 죽어도(`keys.txt.boot`) 화면 값을 모두 빼고 켜 본다.
+- 앞 판(이미지 이름표 `gn.keys-win=1` 이 없는 것)으로 되돌리면 처방이 이 폴더를 붙이지 않는다 — final.env 키로 뜬다. 파일은 그대로 있어 새 판이 오면 다시 쓰인다.
+- 화면을 못 쓸 때: `bash $D/repo/deploy/unraid/set-kma-key.sh` — 기상청 키를 final.env 에 넣고, 이겨 버릴 `keys.txt` 의 기상청 줄을 지우고, 다시 올린다.
+- 모두 손으로 물리려면 `rm $D/keys/keys.txt*` 뒤 `docker restart gn-monitor-rs`.
+
 ## 2. 단 하나의 docker run 처방(Python-free Rust 컨테이너)
 
-`final-cutover.sh` 의 `run_final` 이 원본이다(apply 와, 갈아탄 뒤의 deploy.sh · 1분 갱신 updater.sh 가 모두 이것을 쓴다 — 표지 `$D/final.on`). 기상청 주소는 계정에 따라 고른다 — 일반 계정 `apihub`(기본, 2026-12-28), 기관 계정이면 `echo apihub-pub > $D/kma_host` 뒤 deploy.sh. 키와 주소가 어긋나면 기상청이 받아 주지 않는다. 이름표 `gn.kma-hosts=2` 가 없는 앞 판에는 늘 `apihub-pub` 을 준다.
+`final-cutover.sh` 의 `run_final` 이 원본이다(apply 와, 갈아탄 뒤의 deploy.sh · 1분 갱신 updater.sh 가 모두 이것을 쓴다 — 표지 `$D/final.on`). 기상청 주소는 계정에 따라 고른다 — 일반 계정 `apihub`(기본, 2026-12-28), 기관 계정이면 `echo apihub-pub > $D/kma_host` 뒤 deploy.sh. 키와 주소가 어긋나면 기상청이 받아 주지 않는다. 이름표 `gn.kma-hosts=2` 가 없는 앞 판에는 늘 `apihub-pub` 을 준다. 키 폴더(`-v $D/keys:/keys` 와 `GN_KEYS_*`)는 이름표 `gn.keys-win=1` 이 있는 판에만 붙는다(1-2).
 풀어 쓰면:
 
 ```sh
@@ -85,6 +97,7 @@ docker run -d --name gn-monitor-rs --restart always --memory 1g -p 8002:8002 \
   -v /mnt/user/appdata/gn-monitor/state:/state \
   -v /mnt/user/appdata/hermes-agent/knowledge/재난:/wiki:ro -e GN_WIKI=/wiki -e GN_WIKI_DEFAULT=/root/obsidian/재난 \
   -v /mnt/user/appdata/gn-monitor/terrain:/terrain:ro -e GN_TERRAIN=/terrain \
+  -v /mnt/user/appdata/gn-monitor-rs/keys:/keys -e GN_KEYS_FILE=/keys/keys.txt -e GN_KEYS_WIN=1 \
   gn-monitor-rs:latest
 ```
 

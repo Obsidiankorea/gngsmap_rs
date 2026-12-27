@@ -119,7 +119,10 @@ fn main() -> anyhow::Result<()> {
     }
     // 키 파일(GN_KEYS_FILE) → 비어 있는 환경변수 — 런타임(스레드)을 만들기 전에(keys.rs)
     keys::preload();
-    serve()
+    // 화면에서 넣은 키 때문에 못 떴으면 다음에는 빼고 켜게 적어 둔다(keys/win.rs — GN_KEYS_WIN=1 일 때만)
+    let end = serve();
+    keys::win::ended(&end);
+    end
 }
 
 #[tokio::main]
@@ -273,6 +276,7 @@ async fn serve() -> anyhow::Result<()> {
 
     tracing::info!(%bind, %upstream, "gn-server 시작 — 안 옮긴 경로는 파이썬 판으로 넘긴다");
     let listener = tokio::net::TcpListener::bind(bind).await?;
+    keys::win::up();
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),

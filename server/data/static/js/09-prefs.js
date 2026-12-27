@@ -155,8 +155,7 @@ function openPrefs() {
     <div class="row"><span class="k"></span><span class="note">특보는 발표 리듬이 없고 늦으면 안 되므로 기본은 늦추지 않는다.</span></div>
     <div class="row"><span class="note" id="pf-sv-st">읽는 중…</span></div>
     <h4>API 키</h4>
-    <div class="row"><span class="note">서버의 <code>config/api_keys.txt</code> 에 쓰고 바로 쓴다(재시작 불필요) — 저장소(git)에는 올라가지 않는다. 값은 다시 보여 주지 않고 끝 네 글자만 보인다.
-      비우고 저장하면 그 키를 지운다. 시연 서버에서는 바꾸지 못한다.</span></div>
+    <div class="row"><span class="note" id="pf-keys-how">값은 다시 보여 주지 않고 끝 네 글자만 보인다.</span></div>
     <div id="pf-keys"><div class="row"><span class="note">읽는 중…</span></div></div>
     <h4>PC 판</h4>
     <div class="row"><span class="note">기상재난관리 PC 앱(보고서 만들기 · 지도) 설치 파일 — 기상 서버(NAS)가 GitHub 릴리즈를 받아 둔 것이라 행망에서도 받는다.
@@ -495,7 +494,7 @@ function alertPaint(msg) {
   $("pf-al-on")?.classList.toggle("on", !!ALERT.on);
   $("pf-al-off")?.classList.toggle("on", !ALERT.on);
   const l = ALERT.last || {};
-  st.innerHTML = msg || [ALERT.ready ? "" : `<span class="warnx">텔레그램 키가 없다 — config/api_keys.txt 의 TELEGRAM_BOT_TOKEN · TELEGRAM_CHAT_ID</span>`,
+  st.innerHTML = msg || [ALERT.ready ? "" : `<span class="warnx">텔레그램 키가 없다 — 설정 › 시스템 › API 키의 텔레그램 봇 토큰 · 채팅 번호</span>`,
     ALERT.on ? `<b>켜 둠</b>${l.at ? ` — 마지막 확인 ${l.at} · 본 것 ${l.seen}건 · 보낸 것 ${l.sent}건` : " — 아직 한 번도 안 돌았다(5분 안에)"}` : "꺼 둠",
     l.err ? `<span class="warnx">마지막 오류: ${escH(l.err)}</span>` : ""].filter(Boolean).join(" · ");
 }
@@ -626,42 +625,106 @@ $("prefs").addEventListener("click", async ev => {
   } catch (e) { wikiPaint(null, `<span class="warnx">저장하지 않았다 — ${escH(e.message)}</span>`); }
   b.disabled = false;
 });
-/* API 키 — 서버 config/api_keys.txt 를 고친다. 값은 받아 오지 않고 설정 여부 · 끝 네 글자만 */
+/* API 키 — 값은 받아 오지 않고 설정 여부 · 끝 네 글자만. 두 가지다(server/src/keys.rs):
+   운영 서버(나스, j.win) = 여기서 넣은 값이 배포 설정을 이기고, 저장하면 서버가 스스로 다시 켜진다 · PC 자체 수집 = 그 PC 의 키 파일에 쓰고 다시 켤 때 반영 */
+let KEYS_WORK = false;   // 저장 · 다시 켜기를 기다리는 동안 — 단추를 잠근다
+const keysHow = j => j.win
+  ? `나스의 키 폴더(<code>gn-monitor-rs/keys</code>)에 저장하고, 서버가 스스로 다시 켜져(10초쯤) 새 값을 쓴다. 여기서 넣은 값이 배포 설정(<code>final.env</code>)을 이긴다.
+      [지우기]는 여기서 넣은 값을 없애 배포 설정 값으로 돌아간다. 값은 다시 보여 주지 않고 끝 네 글자만 보인다.`
+  : `이 서버의 키 파일에 저장하고, 서버를 다시 켤 때부터 쓴다. 배포 설정에 있는 키는 그 값이 이긴다. 값은 다시 보여 주지 않고 끝 네 글자만 보인다.`;
 /* 줄 아래 한 줄 — 만료 · 상태 · 발급처 · 정리 문서(docs/api/*.md 맨 위 칸에서 읽어 온 것) */
-function keyInfo(k) {
+function keyInfo(k, win) {
   const d = k.dday, ex = k.expire
     ? (d == null ? escH(k.expire) : `<span${d <= 30 ? ' class="warnx"' : ""}>만료 ${escH(k.expire)} (${d >= 0 ? `D-${d}` : `${-d}일 지남`})</span>`)
     : '<span class="warnx">만료일 미기재</span>';
-  return [ex, k.state && escH(k.state), k.acct && `계정 ${escH(k.acct)}`,
+  return [k.host && `<b>${escH(k.host)}</b> 주소`, win && k.set && (k.screen ? "여기서 넣은 값" : "배포 설정 값"), ex, k.state && escH(k.state), k.acct && `계정 ${escH(k.acct)}`,
     /^https:\/\//.test(k.site) && `<a href="${escH(k.site)}" target="_blank" rel="noopener">발급처 ↗</a>`,
     `<a href="/api/keydoc/${escH(k.doc)}" target="_blank" rel="noopener">정리 문서 ↗</a>`].filter(Boolean).join(" · ");
 }
-function keysPaint(j, msg = "") {
-  const box = $("pf-keys");
+const keysMsg = msg => `<div class="row" id="pf-keys-msg"${msg ? "" : " hidden"}><span class="k" style="width:190px"></span><span class="note" role="status">${msg}</span></div>`;
+/* msg 는 누른 키(name) 바로 아래, 없으면 맨 아래 */
+function keysPaint(j, msg = "", name = "") {
+  const box = $("pf-keys"), how = $("pf-keys-how");
   if (!box) return;
+  const say = keysMsg(msg);
+  if (how && j) how.innerHTML = keysHow(j) + (j.trouble ? ` <span class="warnx">${escH(j.trouble)}</span>` : "");
   box.innerHTML = (j?.keys || []).map(k => `<div class="row" data-key="${k.name}"><span class="k" style="width:190px" title="${escH(k.use)}">${escH(k.label)}</span>
       <span class="note" style="width:84px">${k.set ? `설정됨${k.tail ? ` ···${escH(k.tail)}` : ""}` : "없음"}</span>
       <input type="password" autocomplete="off" spellcheck="false" placeholder="새 값" style="flex:1;min-width:0;font:inherit"${j.demo ? " disabled" : ""}>
-      <button type="button" data-ks="save"${j.demo ? " disabled" : ""}>저장</button>${k.set ? `<button type="button" data-ks="del"${j.demo ? " disabled" : ""}>지우기</button>` : ""}</div>
-      <div class="row"><span class="k" style="width:190px"></span><span class="note">${keyInfo(k)}</span></div>`).join("")
-    + (msg ? `<div class="row"><span class="note">${msg}</span></div>` : "");
+      <button type="button" data-ks="save"${j.demo ? " disabled" : ""}>저장</button>${k.set || k.note ? `<button type="button" data-ks="del"${j.demo ? " disabled" : ""}>지우기</button>` : ""}</div>
+      <div class="row"><span class="k" style="width:190px"></span><span class="note">${keyInfo(k, j.win)}${k.note ? ` · <span class="warnx">${escH(k.note)}</span>` : ""}</span></div>${k.name === name ? say : ""}`).join("")
+    + ((j?.keys || []).some(k => k.name === name) ? "" : say);
+  if (KEYS_WORK) keysLock(true);
+}
+function keysLock(on) {
+  KEYS_WORK = on;
+  document.querySelectorAll("#pf-keys button, #pf-keys input").forEach(b => { b.disabled = on; });
+}
+function keysSay(msg) {
+  const m = $("pf-keys-msg");
+  if (m) { m.hidden = !msg; m.lastElementChild.innerHTML = msg; }
+}
+/* 서버가 다시 켜질 때까지 본다 — 켠 표지(boot)가 바뀌면 다시 켜진 것이다. 보고서를 만들고 있으면 그것이 끝난 뒤라 1분을 세지 않는다 */
+async function keysWait(was, name, del, tail, more) {
+  let t0 = Date.now();
+  const end = t0 + 40 * 60e3;
+  while (Date.now() < end) {
+    await new Promise(ok => setTimeout(ok, 1500));
+    const j = await fetch("/api/keys", { cache: "no-store" }).then(r => r.ok ? r.json() : null).catch(() => null);
+    if (j && j.boot !== was) {
+      const k = j.keys.find(x => x.name === name) || {}, now = k.tail ? ` — 끝 네 글자 ···${escH(k.tail)}` : "";
+      keysLock(false);
+      keysPaint(j, del ? (k.screen ? `<span class="warnx">지웠는데 아직 쓰이고 있다</span>` : k.set ? `지웠다 — 이제 배포 설정 값을 쓴다${now}` : "지웠다 — 이제 이 키는 없다")
+        : k.screen && k.tail === tail ? `적용됐다${now}${k.host ? ` · ${escH(k.host)} 주소` : ""}.${more}`
+        : `<span class="warnx">저장했지만 쓰이지 않는다${k.note ? "" : now}</span>`, name);
+      return;
+    }
+    if (j?.waiting) { t0 = Date.now(); keysSay(`${del ? "지웠다" : "저장했다"} — 만들고 있는 보고서가 끝나면 서버를 다시 켠다. 그때까지는 앞의 값을 쓴다`); }
+    else if (Date.now() - t0 > 60e3) keysSay(`<span class="warnx">${j ? "1분이 지나도 서버가 다시 켜지지 않아 아직 앞의 값을 쓴다" : "1분이 지나도 서버가 다시 뜨지 않는다"}</span>
+      — 까닭은 나스에서 <code>docker logs --tail 50 gn-monitor-rs</code>. 새 값 때문이면 서버가 스스로 배포 설정 값으로 돌아온다. 계속 보고 있다…`);
+  }
+  keysLock(false);
 }
 async function loadKeys() {
-  try { keysPaint(await getJson("/api/keys")); } catch (e) { keysPaint(null, `<span class="warnx">못 읽었다 — ${escH(e.message)}</span>`); }
+  try {
+    const j = await getJson("/api/keys");
+    keysPaint(j, j.restarting ? "바꾼 키로 서버를 다시 켜려고 기다리는 중이다…" : "");
+  } catch (e) { keysPaint(null, `<span class="warnx">못 읽었다 — ${escH(e.message)}</span>`); }
 }
 $("prefs").addEventListener("click", async ev => {
   const b = ev.target.closest?.("button[data-ks]");
   if (!b) return;
   const row = b.closest("[data-key]"), name = row.dataset.key, del = b.dataset.ks === "del";
   const value = del ? "" : row.querySelector("input").value.trim();
-  if (!del && !value) { keysPaint(await getJson("/api/keys"), "새 값을 넣고 저장한다(지우려면 '지우기')."); return; }
-  b.disabled = true;
+  if (KEYS_WORK) return;
+  if (!del && !value) { keysPaint(await getJson("/api/keys").catch(() => null), "새 값을 넣고 저장한다(지우려면 '지우기').", name); return; }
+  keysLock(true);
+  // 누른 줄 아래에 진행을 적는다(목록은 그대로 두고)
+  $("pf-keys-msg")?.remove();
+  row.nextElementSibling.insertAdjacentHTML("afterend", keysMsg(""));
+  keysSay(name === "ORG_API_KEY" && !del ? "기상청에 이 키를 물어보는 중이다(10초쯤)…" : del ? "지우는 중이다…" : "저장하는 중이다…");
   try {
-    const res = await fetch("/api/keys", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, value }) });
-    const j = await res.json();
+    const res = await fetch("/api/keys", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, value }) })
+      .catch(() => { throw new Error("서버에 닿지 않는다"); });
+    // 서버 자료를 받아 보는 PC 화면은 읽기만 넘긴다(origin.rs) — 그 PC 의 키 파일을 대신 바꾸지 않는다
+    if (res.status === 405) throw new Error("이 PC 화면에서는 바꾸지 못한다. 나스 화면(gisang.day)에서 바꾼다");
+    const j = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(j.detail || res.status);
-    keysPaint(j, del ? "지웠다." : "저장했다 — 바로 쓰인다.");
-  } catch (e) { b.disabled = false; keysPaint(await getJson("/api/keys").catch(() => null), `<span class="warnx">저장하지 않았다 — ${escH(e.message)}</span>`); }
+    const more = j.msg ? ` ${escH(j.msg)}.` : "";
+    if (j.win && (j.restart || j.restarting)) {
+      row.querySelector("input").value = "";
+      keysSay(`${del ? "지웠다" : "저장했다"} — 서버를 다시 켜는 중(10초쯤)…${more}`);
+      await keysWait(j.boot, name, del, j.tail, more);
+      return;
+    }
+    keysLock(false);
+    const note = j.keys.find(k => k.name === name)?.note;   // 저장했지만 쓰지 않는 까닭(짝이 없음 …)
+    keysPaint(j, j.win ? (del ? "지웠다 — 쓰던 값은 그대로다." : note ? escH(note) : "저장했다 — 이미 쓰고 있는 값이다.") + (note ? "" : more)
+      : del ? "지웠다 — 서버를 다시 켤 때부터 빠진다." : "저장했다 — 서버를 다시 켤 때부터 쓰인다.", name);
+  } catch (e) {
+    keysLock(false);
+    keysSay(`<span class="warnx">${del ? "지우지" : "저장하지"} 않았다 — ${escH(e.message)}</span>`);
+  }
 });
 $("prefs").addEventListener("click", ev => { const b = ev.target.closest?.("button[data-upd]"); if (b && !b.disabled) updAct(b.dataset.upd); });
 

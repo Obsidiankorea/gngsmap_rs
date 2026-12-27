@@ -6,6 +6,7 @@
 //!   200 이면 0, 아니면 1 로 끝난다. 바깥은 부르지 않는다.
 //! - 로그 — 색 글자는 터미널일 때만(`docker logs` 에 이스케이프가 섞이던 것). 거르기는 `RUST_LOG`(기본 info).
 //! - 끄기 신호 — SIGINT(Ctrl+C) 와 **SIGTERM**(`docker stop`)을 같이 받아 받던 요청을 마치고 끝난다(전에는 SIGINT 만 — 도커는 10초 뒤 SIGKILL).
+//!   설정 화면에서 키를 바꾸면 스스로도 이 길로 끝난다([`finish`]) — 도커가 다시 띄운다.
 //! - 파이썬 판 없이(`GN_NO_PYTHON=1`) 꼭 있어야 할 쿼리가 빠진 요청 — FastAPI 처럼 422(`missing`). 옮긴 읽기는 그 꼴을 파이썬 판에 넘겼으므로
 //!   넘길 곳이 없으면 503 이 되던 것(nopy.rs `refuse` 가 여기를 먼저 본다).
 
@@ -123,7 +124,22 @@ pub fn ansi() -> bool {
     std::env::var_os("NO_COLOR").is_none() && std::io::stdout().is_terminal()
 }
 
-/// SIGINT · SIGTERM 중 먼저 온 것
+/// 스스로 끝내기 — 키를 바꾼 뒤(keys/win.rs)
+static FINISH: tokio::sync::Notify = tokio::sync::Notify::const_new();
+/// 받던 요청을 기다리는 한도 — `docker stop` 이 SIGKILL 까지 주는 10초보다 짧게
+const FINISH_MAX: Duration = Duration::from_secs(8);
+
+/// `docker stop` 과 같은 끝내기를 스스로 건다: 받던 요청 · 쓰던 DB 를 마치고 끝난다. 긴 요청이 매달려 있어도 [`FINISH_MAX`] 뒤에는 끝난다.
+pub fn finish() {
+    std::thread::spawn(|| {
+        std::thread::sleep(FINISH_MAX);
+        tracing::warn!("받던 요청이 다 끝나지 않았다 — 그대로 끝낸다");
+        std::process::exit(0);
+    });
+    FINISH.notify_one();
+}
+
+/// SIGINT · SIGTERM · 스스로 끝내기([`finish`]) 중 먼저 온 것
 pub async fn shutdown_signal() {
     let int = async {
         let _ = tokio::signal::ctrl_c().await;
@@ -145,6 +161,7 @@ pub async fn shutdown_signal() {
     tokio::select! {
         () = int => tracing::info!("SIGINT — 받던 요청을 마치고 끝낸다"),
         () = term => tracing::info!("SIGTERM — 받던 요청을 마치고 끝낸다"),
+        () = FINISH.notified() => tracing::info!("스스로 끝내기 — 받던 요청을 마치고 끝낸다"),
     }
 }
 
@@ -201,7 +218,9 @@ pub fn missing_query(method: &Method, path: &str, query: Option<&str>) -> Option
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use std::collections::HashMap;
+
     use super::{missing, status_of};
 
     #[test]
@@ -256,11 +275,8 @@ mod tests {
         );
     }
 
-    /// deploy/unraid/final-cutover.sh 의 처방(run_final)이 정한 스위치 · 진짜 주소 + 가짜 키로 각 스위치의 설정 읽기가 **받아들이나**
-    /// (켜기 · 스케줄러 · 바깥 호출은 하지 않는다 — 생성자만). 처방에 거절될 이름(예: 없는 `GN_GEOCODE_CUTOVER`)이 끼면 여기서 깨진다.
-    #[test]
-    fn final_recipe_switches_parse() {
-        use std::collections::HashMap;
+    /// deploy/unraid/final-cutover.sh 의 처방(run_final)이 정한 스위치 · 진짜 주소 + 가짜 키(keys/win.rs 시험도 쓴다)
+    pub(crate) fn recipe_env() -> HashMap<String, String> {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let sh = std::fs::read_to_string(root.join("../deploy/unraid/final-cutover.sh"))
             .expect("스크립트");
@@ -308,6 +324,23 @@ mod tests {
         for k in ["GN_REPORT_URL", "GN_RHWP_REPORT_URL"] {
             env.insert(k.into(), "http://100.106.116.92:8765".into());
         }
+        env
+    }
+
+    /// 그 처방으로 각 스위치의 설정 읽기가 **받아들이나**(켜기 · 스케줄러 · 바깥 호출은 하지 않는다 — 생성자만).
+    /// 처방에 거절될 이름(예: 없는 `GN_GEOCODE_CUTOVER`)이 끼면 여기서 깨진다.
+    #[test]
+    fn final_recipe_switches_parse() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let sh = std::fs::read_to_string(root.join("../deploy/unraid/final-cutover.sh"))
+            .expect("스크립트");
+        let mut env = recipe_env();
+        // 설정 화면에서 넣은 키가 이기는 스위치 — 파일 자리와 같이
+        assert_eq!(env.get("GN_KEYS_WIN").map(String::as_str), Some("1"));
+        assert_eq!(
+            env.get("GN_KEYS_FILE").map(String::as_str),
+            Some("/keys/keys.txt")
+        );
         // GN_RIVER_ALERT=1 은 River::new 가 전역 텔레그램 설정(watch::TG)을 채운다 — 다른 시험을 흔들지 않게 빼고 읽고, 텔레그램은 Tg::from_get 으로 따로 본다
         assert_eq!(env.get("GN_RIVER_ALERT").map(String::as_str), Some("1"));
         env.remove("GN_RIVER_ALERT");
@@ -405,6 +438,7 @@ mod tests {
         }
         let docker = std::fs::read_to_string(root.join("../Dockerfile")).expect("Dockerfile");
         assert!(docker.lines().any(|l| l == "LABEL gn.kma-hosts=2"));
+        assert!(docker.lines().any(|l| l == "LABEL gn.keys-win=1"));
         // 보고서 서버용 날씨누리 그림 수집기(docs/REPORT-DATA.md) — 진짜 날씨누리로 켜진다
         // 보고서 서버용 브이월드 타일(요청 때만, 키는 GN_GEOCODE_KEY) — 진짜 주소로 켜진다
         let vw = crate::reportdata::vworld::Vworld::new(&get)

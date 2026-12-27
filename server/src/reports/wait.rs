@@ -32,6 +32,11 @@ use crate::{
 static WL: Mutex<()> = Mutex::new(());
 /// 파이썬 판 reports._TICK — 한 번에 한 바퀴
 static TICK: AtomicBool = AtomicBool::new(false);
+/// 지금 한 바퀴를 돌고 있나 — 보고서를 받아 파일 · 텔레그램 · 상태를 쓰는 동안(서버를 끝내기 전에 본다)
+pub(super) fn ticking() -> bool {
+    TICK.load(Ordering::SeqCst)
+}
+
 /// 이때까지 17시 발표가 안 나오면 그만둔다
 const CUTOFF: (u32, u32) = (18, 30);
 const KEEP_S: i64 = 86400;

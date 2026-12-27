@@ -6,10 +6,17 @@
 //!   **배포 설정이 이긴다** — 그 환경변수(또는 `…_FILE`)가 이미 있으면 넣지 않는다(파이썬 판 `config._load_keys` 처럼).
 //! - `PUT` 은 그 파일에 쓴다(제자리 쓰기 — 도커가 파일 하나만 붙였을 때 바꿔치기하면 끊긴다). 돌고 있는 서버의 키는 바뀌지 않는다 —
 //!   **다시 켤 때 반영**(응답 `restart: true`). 파이썬 판은 그 자리에서 바꿨다(Rust 의 각 수집은 켤 때 키를 읽는다).
+//!
+//! 위는 PC 앱이 띄우는 자체 수집(`GN_KEYS_FILE` = 그 PC 의 키 파일)의 규칙이다. **운영 서버(나스)는 다르다** — 처방이 `GN_KEYS_WIN=1` 을 같이 줘서
+//! 화면에서 넣은 값이 배포 설정(final.env)을 이기고, 저장하면 서버가 스스로 다시 켜져 바로 쓰인다([`win`], docs/CUTOVER.md 1-2).
+//!
 //! - 값은 응답 · 로그 · 오류 글에 내지 않는다(끝 네 글자 — 8글자 넘고 `_PW` 가 아닐 때만, 파이썬 판 그대로).
 //! - 문서: `GN_DOCS`(저장소 docs 폴더) 의 `api/<slug>.md` 머리말(관리URL · 계정 · 만료 · 상태)과 `/api/keydoc/<slug>` 글.
 //!
 //! 뺀 것: `JAENAN_URL`(Rust 는 `GN_REPORT_URL` 배포 설정 — 주소 검사가 켤 때 돈다) · `GN_SERVER_KEY`(받는 곳 mix — Rust 판에 없다, PORTING.md).
+
+pub mod probe;
+pub mod win;
 
 use std::{
     collections::HashSet,
@@ -33,7 +40,7 @@ type Entry = (
 pub const EDITABLE: [Entry; 15] = [
     (
         "ORG_API_KEY",
-        "기상청 API허브(기관용)",
+        "기상청 API허브",
         "특보 · 격자 · 관측 수집 전부",
         "kma-apihub",
         &["GN_COLLECT_KMA_KEY", "GN_KMA_PASS_KEY"],
@@ -208,6 +215,9 @@ fn env_set(var: &str) -> bool {
 
 /// 켤 때 — **런타임(스레드)을 만들기 전에** 부른다(`main`). 키 파일의 값을 비어 있는 Rust 환경변수로 넣는다.
 pub fn preload() {
+    if win::on() {
+        return win::preload();
+    }
     let deploy: HashSet<&'static str> = EDITABLE
         .iter()
         .filter(|e| e.4.iter().any(|v| env_set(v)))
@@ -241,6 +251,9 @@ pub fn preload() {
 
 /// tracing 을 켠 뒤 — 파일에서 넣은 키 이름만 적는다(값은 적지 않는다)
 pub fn announce() {
+    if win::on() {
+        return win::announce();
+    }
     if let Some(p) = file() {
         let names = LOADED.get().map(|v| v.join(",")).unwrap_or_default();
         tracing::info!(file = %p.display(), loaded = %names, "키 파일(GN_KEYS_FILE) — 비어 있던 환경변수에 넣은 키 이름");
@@ -318,19 +331,27 @@ pub fn status(keyfile: Option<&Path>, docs: Option<&Path>, today: NaiveDate) -> 
         .iter()
         .map(|e| {
             let env = deploy_set(e.0);
-            let v = value(e, &file_vals, env);
-            let n = v.chars().count();
-            let tail: String = if n > 8 && !e.0.ends_with("_PW") {
-                v.chars().skip(n - 4).collect()
-            } else {
-                String::new()
-            };
-            let f = front(docs, e.3);
-            json!({"name": e.0, "label": e.1, "use": e.2, "set": !v.is_empty(), "tail": tail,
-                   "env": env, "doc": e.3, "site": get(&f, "관리URL"), "acct": get(&f, "계정"),
-                   "expire": get(&f, "만료"), "dday": dday(get(&f, "만료"), today), "state": get(&f, "상태")})
+            item(e, &value(e, &file_vals, env), env, docs, today)
         })
         .collect()
+}
+
+/// 끝 네 글자 — 8글자 넘고 비밀번호가 아닐 때만
+fn tail(name: &str, v: &str) -> String {
+    let n = v.chars().count();
+    if n > 8 && !name.ends_with("_PW") {
+        v.chars().skip(n - 4).collect()
+    } else {
+        String::new()
+    }
+}
+
+/// 목록의 한 줄(값은 끝 네 글자만)
+fn item(e: &Entry, v: &str, env: bool, docs: Option<&Path>, today: NaiveDate) -> Value {
+    let f = front(docs, e.3);
+    json!({"name": e.0, "label": e.1, "use": e.2, "set": !v.is_empty(), "tail": tail(e.0, v),
+           "env": env, "doc": e.3, "site": get(&f, "관리URL"), "acct": get(&f, "계정"),
+           "expire": get(&f, "만료"), "dday": dday(get(&f, "만료"), today), "state": get(&f, "상태")})
 }
 
 /// PUT 의 실패
@@ -395,6 +416,9 @@ pub fn save(keyfile: Option<&Path>, name: &str, value: &str) -> Result<(), SaveE
 
 /// GET /api/keys 본문
 pub fn body() -> Value {
+    if win::on() {
+        return win::body();
+    }
     json!({"keys": status(file().as_deref(), docs().as_deref(), Local::now().date_naive()),
            "demo": false, "file": file().is_some()})
 }

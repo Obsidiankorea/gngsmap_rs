@@ -15,7 +15,10 @@
 use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
-    sync::LazyLock,
+    sync::{
+        LazyLock,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Instant,
 };
 
@@ -1663,6 +1666,42 @@ fn file_url(base: &str, full: &str) -> Result<reqwest::Url, Fail> {
     Ok(u)
 }
 
+/// 지금 [`fetch`] 로 만들고 있는 보고서 수
+static MAKING: AtomicUsize = AtomicUsize::new(0);
+
+struct Making;
+impl Making {
+    fn start() -> Self {
+        MAKING.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+impl Drop for Making {
+    fn drop(&mut self) {
+        MAKING.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// 이 서버가 보고서를 만들고 있나 — 키를 바꿔 스스로 끝내기 전에 본다(keys/win.rs)
+pub(crate) fn busy() -> bool {
+    MAKING.load(Ordering::SeqCst) > 0 || wait::ticking()
+}
+
+/// 보고서 서버가 만들고 있다고 하나(4초 안에 답이 없으면 아니라고 본다) — 만드는 동안 이 서버의 자료를 읽는다
+pub(crate) async fn making(out: &Outbound) -> bool {
+    let rb = out
+        .quick
+        .get(url(out, "/api/progress"))
+        .header(header::AUTHORIZATION, out.bearer());
+    match send(rb).await {
+        Ok(g) if g.status == 200 => loads_bytes(&g.body)
+            .ok()
+            .and_then(|j| progress_of(&j))
+            .is_some_and(|v| v["running"] == true),
+        _ => false,
+    }
+}
+
 /// `post` = 작성 창 보고서의 (본문 JSON, 이번 요청에 넣은 우리 자료 시각) — 있으면 POST.
 async fn fetch(
     out: &Outbound,
@@ -1670,6 +1709,7 @@ async fn fetch(
     q: &[(String, String)],
     post: Option<(String, Vec<Val>)>,
 ) -> Result<Fetched, Fail> {
+    let _making = Making::start();
     let conn = |t: String| Fail::Runtime(out.mask(&format!("보고서 서버에 연결하지 못했다 — {t}")));
     let run_url = url(out, &format!("/api/run/{}", r.job));
     let (mut rb, local) = match post {

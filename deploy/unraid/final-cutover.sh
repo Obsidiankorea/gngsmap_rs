@@ -12,6 +12,7 @@
 # 폴더:
 #   $D/secret/final.env  키 · 주소(이름=값, 한 줄에 하나). **사람이 만든다**(root 600). 이 스크립트는 값을 찍지 않고 이름만 센다.
 #   $D/final/            갈아타기 기록(prev.env) · DB 백업(backup-<시각>/) · cloudflared 설정 사본
+#   $D/keys/             설정 화면에서 넣은 키(컨테이너 사용자 65534 만 읽는다, 700). final.env 를 이긴다 — 화면의 [지우기]가 줄을 지운다
 #   $D/final.on          표지 — 있으면 deploy.sh(1분 갱신 updater.sh 포함)가 이 처방으로 띄운다
 # 지키는 것:
 # - 키 파일(api_keys.txt)은 읽지 않는다. final.env 의 값은 화면 · 로그에 내지 않는다(docker inspect 에는 보인다 — 도커 권한을 좁힌다).
@@ -47,7 +48,7 @@ SAFETY=(GN_SAFETY_FCST_KEY GN_SAFETY_PRED_KEY GN_SAFETY_RES_KEY)
 # 있으면 쓰는 것(없으면 그 기능만 꺼진 채 — 행망 PC 자가 점검 보고 받기 · 법령 감시 OC · 산림청 계정 · 침수흔적도 · TLS 검증)
 OPT=(GN_PC_REPORT_KEY GN_TG_TOKEN GN_TG_CHAT GN_LAW_OC GN_SANSATAI_ID GN_SANSATAI_PW GN_SAFETY_FLOOD_KEY DISABLE_SSL_VERIFICATION "${SAFETY[@]}")
 # 처방이 정하는 이름 — final.env 에 있으면 헷갈린다(뒤에 오는 -e 가 이긴다)
-FIXED=(GN_NO_PYTHON GN_WRITE GN_STATE GN_BIND GN_WIKI GN_AI_WIKI GN_COLLECT_ALL GN_COLLECT_LIVE GN_COLLECT_KMA_BASE)
+FIXED=(GN_NO_PYTHON GN_WRITE GN_STATE GN_BIND GN_WIKI GN_AI_WIKI GN_COLLECT_ALL GN_COLLECT_LIVE GN_COLLECT_KMA_BASE GN_KEYS_FILE GN_KEYS_WIN)
 
 say() { echo "[final] $*"; }
 warn() { echo "[final] ⚠ $*" >&2; }
@@ -76,16 +77,27 @@ kma_base() {
   echo "https://$h.kma.go.kr"
 }
 
+# ── 설정 화면에서 넣은 키($D/keys → /keys) ──
+# state 에 두지 않는다(사본을 자주 뜬다). 화면 값이 이기는 길을 아는 판(이미지 이름표 gn.keys-win=1)에만 붙인다 — 앞 판은 오늘처럼 final.env 로만 뜬다.
+# 폴더를 못 만들거나 주인을 못 맞추면 붙이지 않고 띄운다(키 저장만 안 될 뿐 서버는 떠야 한다)
+keys_dir() {
+  [ "$($DOCKER image inspect -f '{{index .Config.Labels "gn.keys-win"}}' "$1" 2>/dev/null || true)" = 1 ] || return 1
+  mkdir -p "$D/keys" && chmod 700 "$D/keys" && $CHOWN -R "$UID_:$UID_" "$D/keys" && return 0
+  warn "$D/keys 를 준비하지 못했다 — 설정 화면에서 넣은 키 없이 final.env 값으로 띄운다"
+  return 1
+}
+
 # ── 단 하나의 docker run 처방 ─────────────────────────────────────────
 # 스위치 · 진짜 주소는 여기(비밀 아님), 키 · 보고서 서버 주소 · 기계 열쇠는 final.env. state 는 쓰기로, 위키 · 지형은 읽기 전용.
 run_final() {
-  local img=$1 wiki=() terrain=() tg=() kma
+  local img=$1 wiki=() terrain=() tg=() keys=() kma
   kma=$(kma_base "$img")
-  say "기상청 주소 $kma"
+  say "기상청 주소 $kma (설정 화면에서 넣은 기상청 키가 있으면 그 키의 주소가 이긴다)"
   # 텔레그램은 골라서(토큰 · 채팅이 둘 다 있을 때만 — 없으면 알림 · 보내기만 꺼진 채)
   if has_name GN_TG_TOKEN && has_name GN_TG_CHAT; then tg=(-e GN_TG_LIVE=1 -e GN_TG_API=https://api.telegram.org -e GN_RIVER_ALERT=1); fi
   [ -d "$PY_WIKI" ] && wiki=(-v "$PY_WIKI:/wiki:ro" -e GN_WIKI=/wiki -e "GN_WIKI_DEFAULT=/root/obsidian/재난")
   [ -d "$PY/terrain" ] && terrain=(-v "$PY/terrain:/terrain:ro" -e GN_TERRAIN=/terrain)
+  if keys_dir "$img"; then keys=(-v "$D/keys:/keys" -e GN_KEYS_FILE=/keys/keys.txt -e GN_KEYS_WIN=1); fi
   $DOCKER rm -f "$NAME" >/dev/null 2>&1 || true
   # MALLOC_ARENA_MAX=2: glibc 가 스레드마다 64MB 구역을 새로 잡아 메모리를 붙잡아 두면서 1GiB 에서 OOM 으로 죽던 것을 막는다(2026-12-09 확인: 50분 최고 478MB, OOM 0)
   $DOCKER run -d --name "$NAME" --restart always --memory 1g -p "$PORT:8002" \
@@ -110,7 +122,7 @@ run_final() {
     -e GN_LAW=1 -e GN_LAW_LIVE=1 -e GN_LAW_URL=https://www.law.go.kr/DRF/lawSearch.do \
     -e GN_RHWP=1 -e GN_RHWP_LIVE=1 -e GN_RHWP_URL=https://api.github.com/repos/edwardkim/rhwp/releases/latest \
     -e GN_SANSATAI=1 -e GN_SANSATAI_LIVE=1 -e GN_SANSATAI_URL=https://sansatai.forest.go.kr \
-    -v "$PY/state:/state" "${wiki[@]+"${wiki[@]}"}" "${terrain[@]+"${terrain[@]}"}" \
+    -v "$PY/state:/state" "${wiki[@]+"${wiki[@]}"}" "${terrain[@]+"${terrain[@]}"}" "${keys[@]+"${keys[@]}"}" \
     -l net.unraid.docker.webui="http://[IP]:[PORT:8002]/" \
     "$img" >/dev/null
 }
