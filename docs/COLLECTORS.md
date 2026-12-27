@@ -36,6 +36,7 @@ tags: [gn-monitor-rs, rust, 수집기, 기상청]
 | 호스트 | `config.KMA_HOST = https://apihub-pub.kma.go.kr`(코드에 박혀 있다) |
 | 키 | `config.ORG_API_KEY` — 환경변수 또는 키 파일(`GISANG_KEYS` → `~/.gisang/api_keys.txt` → `config/api_keys.txt`). 부를 때마다 `authKey` 로 붙인다 |
 | 시간 · 재시도 | `HTTP_TIMEOUT=30`초, `HTTP_RETRY=1`(최대 2번, 사이 0.8초), redirect 따라감, `verify=VERIFY_SSL`(기본 끔) |
+| 거부당하면 쉰다(Rust 판만, 2026-12-27) | 401 · 403 · 429, 또는 본문이 인증 · 활용신청 오류면 재시도하지 않는다. 같은 경로가 잇달아 거부당하면 두 번째부터 1 · 2 · 4 · 8 · 15분(그 뒤 15분마다) 묻지 않고 `거부가 이어져 HH:MM까지 묻지 않는다 — {까닭}` 을 적는다. 한 번이라도 받으면 처음부터. 시간 초과 · 5xx 는 세지 않는다(`kma.rs` `Rests`, `/api/kma/pass` 도 같다) |
 | 오류로 보는 것 | HTTP 4xx/5xx, 그림이 아닌 응답 앞 400바이트(euc-kr)에 `활용신청이 필요한` · `인증키` · `SERVICE_KEY` · `등록되지 않은` · `ERROR CODE`, 빈 본문 |
 | 오류 글 | `"{path} 실패: {마지막 예외 글}"` — 키는 `***` 로 가린다. 이 글이 `collect_log.detail`(300자) · `/api/status` 로 나간다. **Rust 판은 까닭을 앞에 적는다**(2026-12-27) — 거부(4xx · 5xx)면 `기상청 답: {보낸 글 160자} — Client error '403 Forbidden' …`, 시간 초과면 빈 글 대신 `연결 시간 초과 …`(닿지 못함) · `응답 시간 초과 …`(닿았는데 답이 없음). 둘을 가리려고 연결 제한만 90%(27초)다 |
 | 원문 보관 | `RAW_PATHS`(nph-aws2_min · nph-dfs_vsrt_grd · sfc_aws_day.php)이고 앞 40줄에 숫자 든 자료 줄이 있으면 `kma_raw`(zlib 6)에 둔다. 열쇠 = `raw_key`(authKey · disp=0 · help=0 빼고 이름순). `at` 은 **실제 시계**, 그 분이 :07 이면 30시간 넘은 것을 지운다 |

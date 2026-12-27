@@ -30,7 +30,9 @@ use axum::{
     http::{Method, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use gn_collect::kma::{connect_limit, refused as refused_text, stalled, timed_out};
+use gn_collect::kma::{
+    Fault, Rests, connect_limit, denied, denied_text, refused as refused_text, stalled, timed_out,
+};
 use reqwest::Url;
 
 use super::{RAW_PATHS, admitted, detail, media, plain_ctype};
@@ -86,6 +88,8 @@ pub struct Pass {
     cache: Mutex<Cache>,
     /// 예보 · 특보 받아 두기(keep.rs) — 발표가 바뀔 때까지 · 3분, 스스로 다시 받는다
     pub keep: super::keep::Keep,
+    /// 잇달아 거부당한 자료는 쉰다 — 수집기와 같은 규칙(gn-collect kma.rs)
+    rests: Rests,
 }
 
 impl Pass {
@@ -132,6 +136,7 @@ impl Pass {
             sem: tokio::sync::Semaphore::new(3),
             cache: Mutex::new(Cache::default()),
             keep: super::keep::Keep::new(None),
+            rests: Rests::default(),
         })))
     }
 
@@ -154,7 +159,7 @@ impl Pass {
         Ok(())
     }
 
-    /// 발표가 지난 예보(36시간 안에 물은 것) · 3분 지난 특보(1시간 안에 물은 것)를 스스로 다시 받아 둔다 — 1분마다
+    /// 발표가 지난 예보(7일 안에 물은 것) · 3분 지난 특보(36시간 안에 물은 것)를 스스로 다시 받아 둔다 — 1분마다
     async fn warm(self: Arc<Self>) {
         loop {
             tokio::time::sleep(Duration::from_secs(60)).await;
@@ -242,8 +247,8 @@ impl Pass {
     }
 
     /// 한 번 묻기 — (content-type, 본문). Err 는 파이썬 판 예외의 str(키는 아직 안 가림).
-    async fn once(&self, url: &str) -> Result<(String, Vec<u8>), String> {
-        let mut res = self.cli.get(url).send().await.map_err(|e| {
+    async fn once(&self, url: &str) -> Result<(String, Vec<u8>), Fault> {
+        let mut res = self.cli.get(url).send().await.map_err(|e| -> String {
             if e.is_timeout() {
                 timed_out(&e) // httpx 는 빈 글 — 까닭이 남게 파이썬 판과 다르게 적는다(gn-collect kma.rs)
             } else if e.is_redirect() {
@@ -274,29 +279,33 @@ impl Pass {
             match res.chunk().await {
                 Ok(Some(c)) => body.extend_from_slice(&c),
                 Ok(None) => break,
-                Err(e) if e.is_timeout() => return Err(stalled(body.len())),
+                Err(e) if e.is_timeout() => return Err(stalled(body.len()).into()),
                 Err(_) => {
                     return Err(match expected {
                         Some(n) => format!(
                             "peer closed connection without sending complete message body (received {} bytes, expected {n})",
                             body.len()
                         ),
-                        None => "peer closed connection without sending complete message body (incomplete chunked read)".into(),
-                    });
+                        None => "peer closed connection without sending complete message body (incomplete chunked read)".to_owned(),
+                    }
+                    .into());
                 }
             }
         }
         if !(200..300).contains(&status) {
             let err = status_text(status, location.as_deref(), &at);
-            return Err(refused_text(&body, |t| self.mask(t), err));
+            return Err(Fault {
+                text: refused_text(&body, |t| self.mask(t), err),
+                denied: denied(status),
+            });
         }
         if !ctype.starts_with("image") {
             let head400 = ctext::euc_kr(&body[..body.len().min(400)]);
             if ERROR_MARKS.iter().any(|m| head400.contains(m)) {
-                return Err(format!(
-                    "응답 본문이 오류다: {}",
-                    head(strip(&head400), 120)
-                ));
+                return Err(Fault {
+                    text: format!("응답 본문이 오류다: {}", head(strip(&head400), 120)),
+                    denied: denied_text(&head400),
+                });
             }
         }
         if body.is_empty() {
@@ -306,12 +315,26 @@ impl Pass {
     }
 
     /// 파이썬 판 fetch_resp — 실패면 0.8초 뒤 한 번 더, 둘 다 실패면 `{path} 실패: …`(키 가림).
+    /// 거부당하면 바로 그만두고, 이어지면 쉬는 동안 묻지 않는다([`Rests`]).
     async fn fetch(&self, path: &str, url: &str) -> Result<(String, Vec<u8>), String> {
         let mut last = String::new();
         for i in 0..TRIES {
+            if let Some(why) = self.rests.resting(path) {
+                last = why;
+                break;
+            }
             match self.once(url).await {
-                Ok(x) => return Ok(x),
-                Err(e) => last = e,
+                Ok(x) => {
+                    self.rests.ok(path);
+                    return Ok(x);
+                }
+                Err(e) => {
+                    last = e.text;
+                    if e.denied {
+                        self.rests.denied(path, &self.mask(&last));
+                        break;
+                    }
+                }
             }
             if i + 1 < TRIES {
                 tokio::time::sleep(Duration::from_millis(800)).await;
@@ -606,6 +629,67 @@ mod tests {
             "{m}"
         );
         assert_eq!(m, "url 'http://h/x?a=1&authKey=***' raw *** end");
+    }
+
+    /// 거부가 이어지면 기상청에 묻지 않는다 — 스무 번 불러도 두 번만 나간다
+    #[tokio::test]
+    async fn 거부가_이어지면_쉰다() {
+        use std::{
+            io::{Read, Write},
+            sync::{
+                Arc,
+                atomic::{AtomicU64, Ordering},
+            },
+        };
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        let n = Arc::new(AtomicU64::new(0));
+        let seen = n.clone();
+        std::thread::spawn(move || {
+            for c in l.incoming() {
+                let Ok(mut c) = c else { continue };
+                let _ = c.read(&mut [0u8; 4096]);
+                seen.fetch_add(1, Ordering::SeqCst);
+                let _ = c.write_all(
+                    b"HTTP/1.1 403 Forbidden\r\ncontent-length: 5\r\nconnection: close\r\n\r\nlimit",
+                );
+            }
+        });
+        let p = Pass::new(
+            env(&[
+                ("GN_KMA_PASS", "1"),
+                ("GN_KMA_PASS_URL", &base),
+                ("GN_KMA_PASS_KEY", "k+/=Ab~"),
+            ]),
+            true,
+        )
+        .unwrap()
+        .unwrap();
+        let path = "/api/typ01/url/fct_afs_wc.php";
+        let mut last = String::new();
+        for i in 0..20 {
+            let url = format!(
+                "{base}{path}?{}",
+                query_of(&[("reg".into(), i.to_string())], "k+/=Ab~")
+            );
+            last = p.fetch(path, &url).await.unwrap_err();
+        }
+        assert_eq!(n.load(Ordering::SeqCst), 2);
+        assert!(
+            why(path, &last).starts_with("거부가 이어져 ")
+                && last.ends_with(
+                    "까지 묻지 않는다 — 기상청 답: limit — Client error '403 Forbidden'"
+                ),
+            "{last}"
+        );
+        // 다른 자료는 그대로 묻는다
+        let _ = p
+            .fetch(
+                "/api/typ01/url/awsh.php",
+                &format!("{base}/api/typ01/url/awsh.php"),
+            )
+            .await;
+        assert_eq!(n.load(Ordering::SeqCst), 3);
     }
 
     /// 기상청이 거부하면 보낸 글이 보고서 앱에 가는 글 · 로그에 남는다 — 키는 어디에도 없다

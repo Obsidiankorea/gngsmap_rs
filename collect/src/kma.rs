@@ -7,16 +7,18 @@
 //!
 //! 파이썬 판과 **일부러 다른 둘**(사용자 2026-12-27 — 기상청이 막았는데 기록에 403 이라는 번호, 또는 빈칸만 남아 까닭을 몰랐다):
 //! 상태 코드 오류는 기상청이 보낸 글을 앞에 적고([`refused`]), 시간 초과는 빈 글 대신 어디서 멈췄는지 적는다([`timed_out`]).
+//! 하나 더: 권한 · 한도로 **거부당하면 바로 다시 묻지 않고**, 잇달아 거부당한 자료는 쉰다([`Rests`]).
 
 use std::{
+    collections::HashMap,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use chrono::{Local, NaiveDate};
+use chrono::{FixedOffset, Local, NaiveDate, Utc};
 use reqwest::{StatusCode, header::CONTENT_TYPE, redirect};
 
 use crate::{guard::Config, py, store::Store, text};
@@ -53,6 +55,97 @@ impl std::error::Error for KmaError {}
 
 pub type Params<'a> = [(&'a str, String)];
 
+/// 한 번 묻기의 실패 — `denied` 는 기상청이 권한 · 한도로 거부한 것([`denied`]). 다시 물어도 같다
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fault {
+    pub text: String,
+    pub denied: bool,
+}
+
+impl<T: Into<String>> From<T> for Fault {
+    fn from(text: T) -> Self {
+        Self {
+            text: text.into(),
+            denied: false,
+        }
+    }
+}
+
+/// 권한 · 한도로 거부한 상태 코드인가
+pub fn denied(status: u16) -> bool {
+    matches!(status, 401 | 403 | 429)
+}
+
+/// HTTP 200 으로 온 거부 글인가 — 오류 표지 가운데 인증 · 활용신청 쪽(`ERROR CODE` 는 인자가 틀려도 온다)
+pub fn denied_text(head: &str) -> bool {
+    ERROR_MARKS[..4].iter().any(|m| head.contains(m))
+}
+
+/// 거부가 이어질 때 쉬는 사이(분) — 두 번째 거부부터
+const REST_MIN: [u64; 5] = [1, 2, 4, 8, 15];
+
+/// 잇달아 거부당한 자료는 쉬었다 묻는다 — 두 번째 거부부터 1 · 2 · 4 · 8 · 15분(그 뒤로 15분마다), 한 번이라도 받으면 처음부터.
+/// 2026-12-27 자정에 기상청이 모두 403 으로 답한 한 시간 동안 2천 번 넘게 다시 물었고, 그 뒤 연결까지 막혔다.
+/// 경로마다 따로 센다 — 활용신청을 안 한 자료 하나가 거부당해도 나머지는 받아야 한다.
+/// 시간 초과 · 서버 오류(5xx)는 세지 않는다.
+#[derive(Debug, Default)]
+pub struct Rests(Mutex<HashMap<String, Rest>>);
+
+#[derive(Debug)]
+struct Rest {
+    times: usize,
+    until: Instant,
+    why: String,
+}
+
+impl Rests {
+    fn map(&self) -> MutexGuard<'_, HashMap<String, Rest>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// 쉬는 중이면 그 까닭 — 묻지 않는다
+    pub fn resting(&self, path: &str) -> Option<String> {
+        self.resting_at(path, Instant::now())
+    }
+
+    fn resting_at(&self, path: &str, now: Instant) -> Option<String> {
+        let m = self.map();
+        let r = m.get(path).filter(|r| r.until > now)?;
+        let at = (Utc::now() + (r.until - now))
+            .with_timezone(&FixedOffset::east_opt(9 * 3600).expect("+9"))
+            .format("%H:%M");
+        Some(format!("거부가 이어져 {at}까지 묻지 않는다 — {}", r.why))
+    }
+
+    /// 거부당했다 — `why` 는 키를 가린 글
+    pub fn denied(&self, path: &str, why: &str) {
+        self.denied_at(path, why, Instant::now());
+    }
+
+    fn denied_at(&self, path: &str, why: &str, now: Instant) {
+        let mut m = self.map();
+        let r = m.entry(path.to_owned()).or_insert_with(|| Rest {
+            times: 0,
+            until: now,
+            why: String::new(),
+        });
+        if r.until > now {
+            return; // 쉬기 전에 같이 나간 것 — 더 늘리지 않는다
+        }
+        r.times += 1;
+        r.why = why.split(" for url ").next().unwrap_or(why).to_owned();
+        if let Some(i) = r.times.checked_sub(2) {
+            // 매분 도는 수집이 한 바퀴를 더 거르지 않게 10초 모자라게
+            r.until = now + Duration::from_secs(REST_MIN[i.min(REST_MIN.len() - 1)] * 60 - 10);
+        }
+    }
+
+    /// 받았다 — 처음부터
+    pub fn ok(&self, path: &str) {
+        self.map().remove(path);
+    }
+}
+
 pub struct Kma {
     http: reqwest::Client,
     base: String,
@@ -60,6 +153,7 @@ pub struct Kma {
     /// 쿼리에 실린 꼴의 키(httpx 인코딩) — 오류 글에서 이것도 가린다
     key_enc: String,
     meter: Arc<Meter>,
+    rests: Rests,
     /// 이 클라이언트가 끝낸 fetch 수 — 성공 · 실패 · 멈춤으로 못 보냄. 나란히 시험 고리가 한 번 돈 결과를 본다.
     fetch_ok: AtomicU64,
     fetch_fail: AtomicU64,
@@ -190,7 +284,7 @@ pub fn stop_worthy(status: u16, head: &str, short: bool) -> Option<String> {
     const QUOTA: [&str; 7] = [
         "초과", "한도", "quota", "exceed", "limit", "too many", "throttl",
     ];
-    if matches!(status, 401 | 403 | 429) {
+    if denied(status) {
         return Some(format!("HTTP {status} — 인증 · 권한 · 한도 꼴"));
     }
     if let Some(m) = ERROR_MARKS.iter().find(|m| head.contains(*m)) {
@@ -249,6 +343,7 @@ impl Kma {
             key: cfg.kma_key.clone(),
             key_enc: encode(&[("k", cfg.kma_key.clone())])[2..].to_string(),
             meter,
+            rests: Rests::default(),
             fetch_ok: AtomicU64::new(0),
             fetch_fail: AtomicU64::new(0),
             fetch_refused: AtomicU64::new(0),
@@ -290,7 +385,7 @@ impl Kma {
         })
     }
 
-    /// kma.fetch_resp — 검사 · 재시도(1번, 사이 0.8초) · 원문 보관.
+    /// kma.fetch_resp — 검사 · 재시도(1번, 사이 0.8초) · 원문 보관. 거부당하면 재시도하지 않고, 이어지면 쉰다([`Rests`]).
     pub async fn fetch(
         &self,
         st: &Store,
@@ -303,6 +398,10 @@ impl Kma {
         let mut last = String::new();
         let mut refused = false;
         for attempt in 0..=HTTP_RETRY {
+            if let Some(why) = self.rests.resting(path) {
+                last = why;
+                break;
+            }
             if let Err(why) = self.meter.admit() {
                 last = why;
                 refused = true;
@@ -314,10 +413,17 @@ impl Kma {
                         // 보관 실패는 수집을 막지 않는다
                         let _ = st.put_kma_raw(&raw_key(path, params), &r.ctype, &r.body);
                     }
+                    self.rests.ok(path);
                     self.fetch_ok.fetch_add(1, Ordering::SeqCst);
                     return Ok(r);
                 }
-                Err(e) => last = e,
+                Err(e) => {
+                    last = e.text;
+                    if e.denied {
+                        self.rests.denied(path, &self.mask(&last));
+                        break;
+                    }
+                }
             }
             if attempt < HTTP_RETRY {
                 tokio::time::sleep(Duration::from_millis(800)).await;
@@ -332,7 +438,7 @@ impl Kma {
     }
 
     /// 한 번 — 오류는 파이썬 판 `str(예외)` 글
-    async fn once(&self, path: &str, url: &str) -> Result<Resp, String> {
+    async fn once(&self, path: &str, url: &str) -> Result<Resp, Fault> {
         let resp = self
             .http
             .get(url)
@@ -350,15 +456,16 @@ impl Kma {
             match resp.chunk().await {
                 Ok(Some(c)) => body.extend_from_slice(&c),
                 Ok(None) => break,
-                Err(e) if e.is_timeout() => return Err(stalled(body.len())),
+                Err(e) if e.is_timeout() => return Err(stalled(body.len()).into()),
                 Err(_) => {
                     return Err(match expected {
                         Some(n) => format!(
                             "peer closed connection without sending complete message body (received {} bytes, expected {n})",
                             body.len()
                         ),
-                        None => "peer closed connection without sending complete message body (incomplete chunked read)".into(),
-                    });
+                        None => "peer closed connection without sending complete message body (incomplete chunked read)".to_owned(),
+                    }
+                    .into());
                 }
             }
         }
@@ -372,15 +479,18 @@ impl Kma {
         }
         if !status.is_success() {
             let err = status_error(status, &final_url);
-            return Err(refused(&body, |t| self.mask(t), err));
+            return Err(Fault {
+                text: refused(&body, |t| self.mask(t), err),
+                denied: denied(status.as_u16()),
+            });
         }
         if !ctype.starts_with("image") {
             let head = text::euc_kr(&body[..body.len().min(400)]);
             if ERROR_MARKS.iter().any(|m| head.contains(m)) {
-                return Err(format!(
-                    "응답 본문이 오류다: {}",
-                    py::head(py::strip(&head), 120)
-                ));
+                return Err(Fault {
+                    text: format!("응답 본문이 오류다: {}", py::head(py::strip(&head), 120)),
+                    denied: denied_text(&head),
+                });
             }
         }
         if body.is_empty() {
@@ -819,6 +929,119 @@ mod tests {
             got.starts_with("/api/typ01/url/wrn_now_data.php 실패: Server error '500 Internal Server Error' for url"),
             "{got}"
         );
+    }
+
+    /// 쉬는 사이 — 두 번째 거부부터 1 · 2 · 4 · 8 · 15 · 15분, 받으면 처음부터, 자료마다 따로
+    #[test]
+    fn 거부가_이어지면_쉰다() {
+        let (r, t0) = (Rests::default(), Instant::now());
+        let (a, b) = ("/api/a.php", "/api/b.php");
+        let why = "기상청 답: 한도 — Client error '403 Forbidden' for url 'http://h/x'";
+        r.denied_at(a, why, t0);
+        assert_eq!(r.resting_at(a, t0), None, "한 번은 쉬지 않는다");
+        let mut t = t0;
+        for m in [1, 2, 4, 8, 15, 15] {
+            r.denied_at(a, why, t);
+            r.denied_at(a, why, t); // 같이 나가 있던 요청 — 더 늘지 않는다
+            let end = t + Duration::from_secs(m * 60 - 10);
+            let said = r
+                .resting_at(a, end - Duration::from_secs(1))
+                .expect("쉬는 중");
+            assert!(said.starts_with("거부가 이어져 "), "{said}");
+            assert!(
+                said.ends_with("까지 묻지 않는다 — 기상청 답: 한도 — Client error '403 Forbidden'"),
+                "{said}"
+            );
+            assert_eq!(r.resting_at(a, end), None, "{m}분");
+            assert_eq!(r.resting_at(b, t), None, "다른 자료는 그대로");
+            t = end;
+        }
+        r.ok(a);
+        r.denied_at(a, why, t);
+        assert_eq!(r.resting_at(a, t), None, "받은 뒤에는 처음부터");
+    }
+
+    /// 받은 요청 수를 세는 가짜 기상청 — 앞의 `bad` 번은 403, 그 뒤는 자료
+    async fn counted(bad: usize) -> (String, Arc<AtomicU64>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let base = format!("http://{}", l.local_addr().expect("주소"));
+        let n = Arc::new(AtomicU64::new(0));
+        let seen = n.clone();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                let _ = s.read(&mut [0u8; 4096]).await;
+                let i = seen.fetch_add(1, Ordering::SeqCst) as usize;
+                let _ = s
+                    .write_all(&if i < bad {
+                        http("403 Forbidden", b"limit")
+                    } else {
+                        http("200 OK", b"data")
+                    })
+                    .await;
+            }
+        });
+        (base, n)
+    }
+
+    #[tokio::test]
+    async fn 거부당하면_덜_묻는다() {
+        let (base, n) = counted(usize::MAX).await;
+        let dir = std::env::temp_dir().join(format!("gn-kma-{}-rest", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("폴더");
+        let st = Store::open(&dir).expect("DB");
+        let conf = |base: String| Config {
+            state: dir.clone(),
+            kma_base: base,
+            kma_key: "FAKE".into(),
+            timeout: 1.0,
+            live: false,
+            verify_tls: false,
+        };
+        let path = "/api/typ01/url/wrn_now_data.php";
+        let kma = Kma::new(&conf(base)).expect("클라이언트");
+        let mut said = Vec::new();
+        for _ in 0..20 {
+            said.push(match kma.fetch(&st, path, &[]).await {
+                Ok(_) => panic!("거부여야 한다"),
+                Err(e) => e.0,
+            });
+        }
+        assert_eq!(n.load(Ordering::SeqCst), 2, "스무 번 불러도 두 번만 나간다");
+        assert!(
+            said[1].contains("기상청 답: limit — Client error '403"),
+            "{}",
+            said[1]
+        );
+        assert!(
+            said[19].contains("까지 묻지 않는다 — 기상청 답: limit"),
+            "{}",
+            said[19]
+        );
+        assert!(!said[19].contains("http"), "{}", said[19]);
+        // 다른 자료는 그대로 묻는다
+        let _ = kma.fetch(&st, "/api/typ01/url/kma_snow1.php", &[]).await;
+        assert_eq!(n.load(Ordering::SeqCst), 3);
+        // 한 번만 거부되고 다시 되면 쉬지 않는다
+        let (base, n) = counted(1).await;
+        let kma = Kma::new(&conf(base)).expect("클라이언트");
+        assert!(kma.fetch(&st, path, &[]).await.is_err());
+        for _ in 0..3 {
+            assert!(kma.fetch(&st, path, &[]).await.is_ok());
+        }
+        assert_eq!(n.load(Ordering::SeqCst), 4);
+        drop(st);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn 거부_글을_가린다() {
+        assert!(denied(403) && denied(401) && denied(429));
+        assert!(!denied(500) && !denied(404) && !denied(200));
+        assert!(denied_text("활용신청이 필요한 API 입니다"));
+        assert!(!denied_text("ERROR CODE : 10"));
     }
 
     #[tokio::test]

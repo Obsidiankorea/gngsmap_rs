@@ -3,6 +3,8 @@
 //! - **예보**(단기 `fct_afs_*` · 기상개황 `VilageFcstMsgService` · 중기 `MidFcstInfoService` · 단기 `VilageFcstInfoService`):
 //!   다음 발표(02·05·06·08·11·14·17·18·20·23시) + 12분까지 같은 답 — 발표가 바뀌기 전에는 내용이 같다.
 //!   발표 직후 20분은 늦게 올라올 수 있어 3분만. 7일 안에 물은 주소는 발표가 지나면 **스스로 다시 받아** 둔다.
+//!   **지난 발표만 물은 주소**(`tmfc2` 가 6시간 넘게 지난 것)는 답이 다시 바뀌지 않는다 — 하루 그대로 두고 스스로 다시 받지 않는다.
+//!   중기예보에 이 규칙이 빠져 있어, 날마다 만든 보고서의 지난 주소가 7일치 쌓여 하루 4천 번쯤 헛되이 물었다(2026-12-27).
 //!   기상개황 통보문 · 육상 단기(`LATE_PATHS`)는 05 · 11 · 17시 **정각부터** 새 발표가 보일 때까지 1분마다 —
 //!   12분을 채우면 17:05 에 나온 발표를 PC 앱 [17시 대기] · [05시 대기]가 17:12 에야 봤다(사용자 2026-12-22).
 //!   `GN_STATE/kma_keep.sqlite` 에 써서 다시 떠도 남는다.
@@ -356,9 +358,7 @@ impl Keep {
         let until = match class {
             Class::Forecast if late(path, q, &body, now) => now + LATE_HOLD,
             // 지난 발표만 물은 것 — 하루 그대로(발표 정각마다 옛것 수십 개를 다시 받느라 새 발표가 밀리지 않게)
-            Class::Forecast
-                if next_late(path, now).is_some_and(|_| past_issue(q, &before_text(now, 6))) =>
-            {
+            Class::Forecast if past_issue(q, &before_text(now, 6)) => {
                 now + Duration::from_secs(86400)
             }
             Class::Forecast => {
@@ -425,14 +425,17 @@ impl Keep {
         }
     }
 
-    /// 스스로 다시 받을 것 [(열쇠, 경로, 인자)] — 지난 것 중 요즘 물은 것만
+    /// 스스로 다시 받을 것 [(열쇠, 경로, 인자)] — 기한이 지난 것 중 요즘 물은 것만. 지난 발표만 물은 예보는 뺀다(답이 그대로다 —
+    /// 사람이 다시 물으면 그때 한 번 받는다)
     pub fn due(&self) -> Vec<Due> {
         let now = SystemTime::now();
+        let slot = before_text(now, 6);
         let Ok(m) = self.map.lock() else {
             return vec![];
         };
         m.iter()
             .filter(|(_, it)| it.until <= now)
+            .filter(|(_, it)| it.class != Class::Forecast || !past_issue(&it.q, &slot))
             .filter(|(_, it)| {
                 let warm = if it.class == Class::Forecast {
                     WARM_FORECAST
@@ -540,6 +543,46 @@ mod tests {
             .until
             .duration_since(SystemTime::now());
         assert!(left.unwrap() > Duration::from_secs(80_000));
+    }
+
+    /// 지난 발표만 물은 주소는 스스로 다시 받지 않는다 — 중기(`wc` · `wl`)도, 파일에서 읽은 것도
+    #[test]
+    fn 지난_발표는_다시_받지_않는다() {
+        let k = Keep::new(None);
+        let now = SystemTime::now();
+        let ask = |h: i64| vec![("tmfc2".to_string(), before_text(now, h)[..10].to_string())];
+        let w = "/api/typ01/url/fct_afs_wc.php";
+        for (key, path, q) in [
+            ("지난 중기", w, ask(30)),
+            ("지난 육상", "/api/typ01/url/fct_afs_wl.php", ask(24 * 6)),
+            ("지난 단기", "/api/typ01/url/fct_afs_dl2.php", ask(30)),
+            ("오늘 중기", w, ask(0)),
+            (
+                "통보문",
+                "/api/typ02/openApi/VilageFcstMsgService/getWthrSituation",
+                vec![],
+            ),
+        ] {
+            k.put(
+                key.into(),
+                path,
+                &q,
+                "text/plain".into(),
+                b"x".to_vec(),
+                true,
+            );
+        }
+        // 지난 것은 하루 그대로 둔다
+        let left = k.map.lock().unwrap()["지난 중기"].until.duration_since(now);
+        assert!(left.unwrap() > Duration::from_secs(80_000));
+        // 기한이 모두 지났을 때(예전 판이 발표 시각까지로 적어 둔 것도 이렇다) 다시 받을 것은 살아 있는 둘뿐
+        for it in k.map.lock().unwrap().values_mut() {
+            it.until = now - Duration::from_secs(1);
+        }
+        let mut due: Vec<String> = k.due().into_iter().map(|d| d.0).collect();
+        due.sort();
+        assert_eq!(due, ["오늘 중기", "통보문"]);
+        assert!(k.get("지난 중기").is_none(), "사람이 물으면 그때 받는다");
     }
 
     #[test]
