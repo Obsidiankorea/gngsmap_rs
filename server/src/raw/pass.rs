@@ -27,15 +27,20 @@ use std::{
 use anyhow::{Context, bail};
 use axum::{
     extract::{ConnectInfo, Request, State},
-    http::{Method, StatusCode, header},
+    http::{HeaderValue, Method, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use gn_collect::kma::{
-    Fault, Rests, connect_limit, denied, denied_text, refused as refused_text, stalled, timed_out,
+    Fault, Reach, Rests, connect_limit, denied, denied_text, reach, refused as refused_text,
+    stalled, timed_out,
 };
 use reqwest::Url;
 
-use super::{RAW_PATHS, admitted, detail, media, plain_ctype};
+use super::{
+    RAW_PATHS, admitted, detail,
+    keep::{Class, Got, class},
+    media, plain_ctype,
+};
 use crate::{
     AppState, ctext, live, ported, proxy,
     pyjson::{head, strip},
@@ -90,6 +95,8 @@ pub struct Pass {
     pub keep: super::keep::Keep,
     /// 잇달아 거부당한 자료는 쉰다 — 수집기와 같은 규칙(gn-collect kma.rs)
     rests: Rests,
+    /// 닿지도 못하는 동안은 매달리지 않는다 — 수집기와 나눠 쓴다
+    reach: Arc<Reach>,
 }
 
 impl Pass {
@@ -129,6 +136,7 @@ impl Pass {
             .build()
             .context("HTTP 연결을 만들지 못했다")?;
         Ok(Some(Arc::new(Self {
+            reach: reach(&base),
             base,
             key,
             live: c.live,
@@ -180,9 +188,12 @@ impl Pass {
                         ok += 1;
                     }
                     res => {
-                        self.keep.later(&key);
+                        let e = res.err().unwrap_or_else(|| {
+                            format!("{path} 실패: 응답의 종류(content-type)를 읽지 못했다")
+                        });
+                        self.keep.later(&key, &e);
                         bad += 1;
-                        last = res.map_or_else(|e| why(&path, &e).to_owned(), |_| String::new());
+                        last = why(&path, &e).to_owned();
                     }
                 }
             }
@@ -248,8 +259,8 @@ impl Pass {
 
     /// 한 번 묻기 — (content-type, 본문). Err 는 파이썬 판 예외의 str(키는 아직 안 가림).
     async fn once(&self, url: &str) -> Result<(String, Vec<u8>), Fault> {
-        let mut res = self.cli.get(url).send().await.map_err(|e| -> String {
-            if e.is_timeout() {
+        let mut res = self.cli.get(url).send().await.map_err(|e| {
+            let text = if e.is_timeout() {
                 timed_out(&e) // httpx 는 빈 글 — 까닭이 남게 파이썬 판과 다르게 적는다(gn-collect kma.rs)
             } else if e.is_redirect() {
                 "Exceeded maximum allowed redirects.".into()
@@ -257,6 +268,10 @@ impl Pass {
                 "All connection attempts failed".into()
             } else {
                 "Server disconnected without sending a response.".into()
+            };
+            Fault {
+                unreached: e.is_connect(),
+                ..text.into()
             }
         })?;
         let status = res.status().as_u16();
@@ -297,6 +312,7 @@ impl Pass {
             return Err(Fault {
                 text: refused_text(&body, |t| self.mask(t), err),
                 denied: denied(status),
+                unreached: false,
             });
         }
         if !ctype.starts_with("image") {
@@ -305,6 +321,7 @@ impl Pass {
                 return Err(Fault {
                     text: format!("응답 본문이 오류다: {}", head(strip(&head400), 120)),
                     denied: denied_text(&head400),
+                    unreached: false,
                 });
             }
         }
@@ -315,7 +332,8 @@ impl Pass {
     }
 
     /// 파이썬 판 fetch_resp — 실패면 0.8초 뒤 한 번 더, 둘 다 실패면 `{path} 실패: …`(키 가림).
-    /// 거부당하면 바로 그만두고, 이어지면 쉬는 동안 묻지 않는다([`Rests`]).
+    /// 거부당하면 바로 그만두고, 이어지면 쉬는 동안 묻지 않는다([`Rests`]). 닿지도 못하는 동안도 바로 실패로 답한다([`Reach`]) —
+    /// 한 건에 55초씩 매달려 보고서 하나가 14분 걸렸다(2026-12-27).
     async fn fetch(&self, path: &str, url: &str) -> Result<(String, Vec<u8>), String> {
         let mut last = String::new();
         for i in 0..TRIES {
@@ -323,13 +341,25 @@ impl Pass {
                 last = why;
                 break;
             }
+            if let Err(why) = self.reach.ask(path) {
+                if last.is_empty() {
+                    last = why; // 방금 물어본 것이면 그 까닭을 그대로
+                }
+                break;
+            }
             match self.once(url).await {
                 Ok(x) => {
                     self.rests.ok(path);
+                    self.reach.reached();
                     return Ok(x);
                 }
                 Err(e) => {
                     last = e.text;
+                    if e.unreached {
+                        self.reach.missed(&last);
+                    } else {
+                        self.reach.reached();
+                    }
                     if e.denied {
                         self.rests.denied(path, &self.mask(&last));
                         break;
@@ -425,6 +455,11 @@ fn plain_path(path: &str) -> bool {
         .all(|b| b.is_ascii_alphanumeric() || b"/_.-".contains(&b))
 }
 
+/// 요청 머리 — 새 보고서 앱 · 서버가 늘 붙인다. 있으면 기한 지난 특보를 주지 않고 실패(502)로 답한다
+const STRICT: &str = "x-gn-strict";
+/// 답 머리 — 기한 지난 답에만, 실제로 받은 때(한국 시각 `2026-12-26T18:40`)
+const GOT_AT: &str = "x-gn-got-at";
+
 /// `GET /api/kma/pass?path=…&…` — 스위치가 켜졌을 때만 경로 표에 붙는다.
 pub async fn handle(
     State(app): State<AppState>,
@@ -449,14 +484,24 @@ pub async fn handle(
         return ported::stamp(detail(StatusCode::BAD_REQUEST, "받아 주지 않는 경로"));
     }
     let key = raw_key(&path, &q);
-    let kept = super::keep::class(&path) != super::keep::Class::Other;
-    let got = match if kept {
-        p.keep.get(&key)
+    let class = class(&path);
+    let kept = class != Class::Other;
+    let strict = req.headers().get(STRICT).is_some_and(|v| v == "1");
+    let hit = if kept {
+        p.keep.get(&key, strict)
     } else {
         p.cached(&key)
-    } {
-        Some(hit) => Ok(hit),
-        None => {
+            .map_or(Got::None, |(ctype, body)| Got::Fresh(ctype, body))
+    };
+    let mut old = None;
+    let got = match hit {
+        Got::Fresh(ctype, body) => Ok((ctype, body)),
+        Got::Old(ctype, body, at) => {
+            old = Some(at);
+            Ok((ctype, body))
+        }
+        Got::Fail(e) => Err(e),
+        Got::None => {
             let at = Instant::now();
             let url = format!("{}{path}?{}", p.base, query_of(&q, &p.key));
             let res = match p.sem.acquire().await {
@@ -477,12 +522,23 @@ pub async fn handle(
                     tracing::warn!(%path, "기상청 content-type 이 머리에 못 싣는 꼴 — 파이썬 판으로 넘긴다");
                     return proxy::send(&app.up, peer, req).await;
                 }
-                Err(e) => Err(e),
+                Err(e) => {
+                    if strict {
+                        p.keep.failed(&key, &e);
+                    }
+                    Err(e)
+                }
             }
         }
     };
     let res = match got {
-        Ok((ctype, body)) => ([(header::CONTENT_TYPE, media(&ctype))], body).into_response(),
+        Ok((ctype, body)) => {
+            let mut r = ([(header::CONTENT_TYPE, media(&ctype))], body).into_response();
+            if let Some(v) = old.and_then(|t| HeaderValue::from_str(&t).ok()) {
+                r.headers_mut().insert(GOT_AT, v);
+            }
+            r
+        }
         Err(e) => {
             tracing::warn!(%path, why = why(&path, &e), "기상청 대신 받기 실패(502)");
             (

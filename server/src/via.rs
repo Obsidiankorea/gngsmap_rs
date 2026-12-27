@@ -8,6 +8,8 @@
 //! 서버(언레이드)는 걸리지 않는다 — PC 앱의 '자체 API'만 셋이 다 맞는다: `GN_BIND` 가 이 컴퓨터(127.0.0.1) · `GN_KEYS_FILE`(PC 키 파일) ·
 //! `GN_COLLECT_LIVE=1`(진짜 기상청). 서버는 0.0.0.0 에 열고 키 파일이 없다.
 //!
+//! 예외 하나 — `GN_SELF_OK=1` 이면 막지 않는다. 새 판 앱이 '서버가 죽었을 때 내 키로 직접 받기'를 켜고 띄운 것이다(옛 판은 이 이름을 모른다).
+//!
 //! 풀 때는 [`ON`] 을 false 로(화면 글은 `data/static/js/11-misc.js` 의 `VIA_NOTE`).
 
 use std::net::SocketAddr;
@@ -39,10 +41,11 @@ pub fn from_env() -> Option<anyhow::Result<(String, String)>> {
     })
 }
 
-/// PC 앱의 '자체 API' 켜기인가(dashlocal.rs 가 넣는 환경변수)
+/// PC 앱의 '자체 API' 켜기인가(dashlocal.rs 가 넣는 환경변수). 비상 허락(`GN_SELF_OK=1`)이 붙었으면 아니다
 fn pc_self_api(env: impl Fn(&str) -> Option<String>) -> bool {
     let set = |k: &str| env(k).filter(|v| !v.trim().is_empty());
-    set("GN_COLLECT_LIVE").as_deref() == Some("1")
+    set("GN_SELF_OK").as_deref() != Some("1")
+        && set("GN_COLLECT_LIVE").as_deref() == Some("1")
         && set("GN_KEYS_FILE").is_some()
         && set("GN_BIND")
             .and_then(|b| b.parse::<SocketAddr>().ok())
@@ -101,6 +104,22 @@ mod tests {
             ("GN_KEYS_FILE", "/keys.txt"),
         ])));
         assert!(!pc_self_api(env(&[])));
+    }
+
+    #[test]
+    fn 비상_허락이_있으면_막지_않는다() {
+        let pc = |ok: &'static str| {
+            pc_self_api(env(&[
+                ("GN_BIND", "127.0.0.1:8012"),
+                ("GN_KEYS_FILE", "/keys.txt"),
+                ("GN_COLLECT_LIVE", "1"),
+                ("GN_SELF_OK", ok),
+            ]))
+        };
+        assert!(!pc("1"), "앱이 허락하고 띄운 것 — 그대로 뜬다");
+        for no in ["", "0", "true"] {
+            assert!(pc(no), "{no:?} — 지금처럼 서버 경유");
+        }
     }
 
     #[test]

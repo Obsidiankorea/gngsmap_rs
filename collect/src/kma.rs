@@ -8,9 +8,10 @@
 //! 파이썬 판과 **일부러 다른 둘**(사용자 2026-12-27 — 기상청이 막았는데 기록에 403 이라는 번호, 또는 빈칸만 남아 까닭을 몰랐다):
 //! 상태 코드 오류는 기상청이 보낸 글을 앞에 적고([`refused`]), 시간 초과는 빈 글 대신 어디서 멈췄는지 적는다([`timed_out`]).
 //! 하나 더: 권한 · 한도로 **거부당하면 바로 다시 묻지 않고**, 잇달아 거부당한 자료는 쉰다([`Rests`]).
+//! 기상청에 **닿지도 못하는** 동안은 자료를 가리지 않고 1분에 한 번만 묻는다([`Reach`]).
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     sync::{
         Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -55,11 +56,13 @@ impl std::error::Error for KmaError {}
 
 pub type Params<'a> = [(&'a str, String)];
 
-/// 한 번 묻기의 실패 — `denied` 는 기상청이 권한 · 한도로 거부한 것([`denied`]). 다시 물어도 같다
+/// 한 번 묻기의 실패 — `denied` 는 기상청이 권한 · 한도로 거부한 것([`denied`]). 다시 물어도 같다.
+/// `unreached` 는 연결조차 안 된 것(시간 초과 · 거절) — 답이 늦은 것은 아니다
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fault {
     pub text: String,
     pub denied: bool,
+    pub unreached: bool,
 }
 
 impl<T: Into<String>> From<T> for Fault {
@@ -67,6 +70,7 @@ impl<T: Into<String>> From<T> for Fault {
         Self {
             text: text.into(),
             denied: false,
+            unreached: false,
         }
     }
 }
@@ -111,10 +115,11 @@ impl Rests {
     fn resting_at(&self, path: &str, now: Instant) -> Option<String> {
         let m = self.map();
         let r = m.get(path).filter(|r| r.until > now)?;
-        let at = (Utc::now() + (r.until - now))
-            .with_timezone(&FixedOffset::east_opt(9 * 3600).expect("+9"))
-            .format("%H:%M");
-        Some(format!("거부가 이어져 {at}까지 묻지 않는다 — {}", r.why))
+        Some(format!(
+            "거부가 이어져 {}까지 묻지 않는다 — {}",
+            hhmm(r.until - now),
+            r.why
+        ))
     }
 
     /// 거부당했다 — `why` 는 키를 가린 글
@@ -146,6 +151,104 @@ impl Rests {
     }
 }
 
+/// 이만큼 뒤의 시각 `HH:MM`(한국)
+fn hhmm(after: Duration) -> String {
+    (Utc::now() + after)
+        .with_timezone(&FixedOffset::east_opt(9 * 3600).expect("+9"))
+        .format("%H:%M")
+        .to_string()
+}
+
+/// 지금 특보 — 닿지 않는 동안에도 1분에 한 번은 이것으로 살핀다([`Reach`])
+const ALERT_NOW: &str = "/api/typ01/url/wrn_now_data.php";
+/// 연결조차 안 된 것이 이만큼 이어지면 닿지 않는 것으로 본다
+const DOWN_AFTER: usize = 3;
+/// 닿지 않는 동안 묻지 않는 사이 — 매분 도는 수집이 한 바퀴를 더 거르지 않게 1분에서 10초 모자라게
+const DOWN_REST: Duration = Duration::from_secs(50);
+
+/// 기상청에 닿지 않는 동안은 매달리지 않는다 — 연결조차 안 된 것이 이어 세 번이면 1분 동안 묻지 않고 바로 실패로 답하고,
+/// 1분마다 **하나만** 내보내 살핀다. 답이 무엇이든 오면(거부 · 5xx · 늦음도) 바로 푼다.
+/// 특보는 제 자리가 따로 있어 다른 자료에 밀리지 않고 1분마다 한 번은 묻는다.
+/// 2026-12-26 저녁 기상청이 연결을 받지 않는 동안 요청마다 27초씩 두 번 매달려, 특보가 1분마다 돌지 못하고 보고서 하나에 14분이 걸렸다.
+#[derive(Debug, Default)]
+pub struct Reach(Mutex<Down>);
+
+#[derive(Debug, Default)]
+struct Down {
+    /// 이어서 닿지 못한 수
+    times: usize,
+    /// 이때까지 묻지 않는다 — 특보 · 그 밖
+    alert: Option<Instant>,
+    other: Option<Instant>,
+    why: String,
+}
+
+impl Reach {
+    fn down(&self) -> MutexGuard<'_, Down> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// 물어도 되나 — 안 되면 그 까닭. 살필 차례면 그 자리를 잡는다(같이 온 나머지는 바로 실패)
+    pub fn ask(&self, path: &str) -> Result<(), String> {
+        self.ask_at(path, Instant::now())
+    }
+
+    fn ask_at(&self, path: &str, now: Instant) -> Result<(), String> {
+        let mut d = self.down();
+        if d.times < DOWN_AFTER {
+            return Ok(());
+        }
+        let slot = if path == ALERT_NOW {
+            &mut d.alert
+        } else {
+            &mut d.other
+        };
+        match *slot {
+            Some(t) if t > now => Err(format!(
+                "기상청에 닿지 않아 {}까지 묻지 않는다 — {}",
+                hhmm(t - now),
+                d.why
+            )),
+            _ => {
+                *slot = Some(now + DOWN_REST);
+                Ok(())
+            }
+        }
+    }
+
+    /// 연결조차 안 됐다
+    pub fn missed(&self, why: &str) {
+        self.missed_at(why, Instant::now());
+    }
+
+    fn missed_at(&self, why: &str, now: Instant) {
+        let mut d = self.down();
+        d.times += 1;
+        why.clone_into(&mut d.why);
+        if d.times == DOWN_AFTER {
+            d.alert = Some(now + DOWN_REST);
+        }
+        if d.times >= DOWN_AFTER {
+            d.other = Some(now + DOWN_REST);
+        }
+    }
+
+    /// 답이 왔다(거부 · 오류라도) — 닿는다
+    pub fn reached(&self) {
+        *self.down() = Down::default();
+    }
+}
+
+/// 같은 기상청 주소를 묻는 곳(수집기 · `/api/kma/pass`)이 나눠 쓴다 — 한쪽이 안 것을 다른 쪽이 다시 매달려 알아내지 않게
+pub fn reach(base: &str) -> Arc<Reach> {
+    static ALL: Mutex<BTreeMap<String, Arc<Reach>>> = Mutex::new(BTreeMap::new());
+    ALL.lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .entry(base.trim_end_matches('/').to_owned())
+        .or_default()
+        .clone()
+}
+
 pub struct Kma {
     http: reqwest::Client,
     base: String,
@@ -154,6 +257,7 @@ pub struct Kma {
     key_enc: String,
     meter: Arc<Meter>,
     rests: Rests,
+    reach: Arc<Reach>,
     /// 이 클라이언트가 끝낸 fetch 수 — 성공 · 실패 · 멈춤으로 못 보냄. 나란히 시험 고리가 한 번 돈 결과를 본다.
     fetch_ok: AtomicU64,
     fetch_fail: AtomicU64,
@@ -344,6 +448,7 @@ impl Kma {
             key_enc: encode(&[("k", cfg.kma_key.clone())])[2..].to_string(),
             meter,
             rests: Rests::default(),
+            reach: reach(&cfg.kma_base),
             fetch_ok: AtomicU64::new(0),
             fetch_fail: AtomicU64::new(0),
             fetch_refused: AtomicU64::new(0),
@@ -386,6 +491,7 @@ impl Kma {
     }
 
     /// kma.fetch_resp — 검사 · 재시도(1번, 사이 0.8초) · 원문 보관. 거부당하면 재시도하지 않고, 이어지면 쉰다([`Rests`]).
+    /// 닿지도 못하는 동안은 1분에 한 번만 묻는다([`Reach`]).
     pub async fn fetch(
         &self,
         st: &Store,
@@ -402,6 +508,12 @@ impl Kma {
                 last = why;
                 break;
             }
+            if let Err(why) = self.reach.ask(path) {
+                if last.is_empty() {
+                    last = why; // 방금 물어본 것이면 그 까닭을 그대로 남긴다
+                }
+                break;
+            }
             if let Err(why) = self.meter.admit() {
                 last = why;
                 refused = true;
@@ -414,11 +526,17 @@ impl Kma {
                         let _ = st.put_kma_raw(&raw_key(path, params), &r.ctype, &r.body);
                     }
                     self.rests.ok(path);
+                    self.reach.reached();
                     self.fetch_ok.fetch_add(1, Ordering::SeqCst);
                     return Ok(r);
                 }
                 Err(e) => {
                     last = e.text;
+                    if e.unreached {
+                        self.reach.missed(&last);
+                    } else {
+                        self.reach.reached();
+                    }
                     if e.denied {
                         self.rests.denied(path, &self.mask(&last));
                         break;
@@ -439,12 +557,10 @@ impl Kma {
 
     /// 한 번 — 오류는 파이썬 판 `str(예외)` 글
     async fn once(&self, path: &str, url: &str) -> Result<Resp, Fault> {
-        let resp = self
-            .http
-            .get(url)
-            .send()
-            .await
-            .map_err(|e| send_error(&e))?;
+        let resp = self.http.get(url).send().await.map_err(|e| Fault {
+            unreached: e.is_connect(),
+            ..send_error(&e).into()
+        })?;
         let status = resp.status();
         let final_url = resp.url().to_string();
         let ctype = header_text(&resp);
@@ -482,6 +598,7 @@ impl Kma {
             return Err(Fault {
                 text: refused(&body, |t| self.mask(t), err),
                 denied: denied(status.as_u16()),
+                unreached: false,
             });
         }
         if !ctype.starts_with("image") {
@@ -490,6 +607,7 @@ impl Kma {
                 return Err(Fault {
                     text: format!("응답 본문이 오류다: {}", py::head(py::strip(&head), 120)),
                     denied: denied_text(&head),
+                    unreached: false,
                 });
             }
         }
@@ -959,6 +1077,103 @@ mod tests {
         r.ok(a);
         r.denied_at(a, why, t);
         assert_eq!(r.resting_at(a, t), None, "받은 뒤에는 처음부터");
+    }
+
+    /// 연결이 이어 세 번 안 되면 1분에 하나만 내보낸다 — 특보는 제 자리가 따로, 답이 오면 바로 푼다
+    #[test]
+    fn 닿지_않는_동안은_매달리지_않는다() {
+        let (r, t0) = (Reach::default(), Instant::now());
+        let s = |n: u64| t0 + Duration::from_secs(n);
+        let rain = "/api/typ01/url/awsh.php";
+        let why = "연결 시간 초과 — 기상청 서버에 닿지 못했다";
+        for _ in 0..2 {
+            assert!(r.ask_at(rain, t0).is_ok());
+            r.missed_at(why, t0);
+        }
+        assert!(r.ask_at(rain, t0).is_ok(), "두 번까지는 지금처럼 묻는다");
+        r.missed_at(why, t0);
+        for path in [rain, ALERT_NOW] {
+            let said = r.ask_at(path, s(1)).expect_err("바로 실패");
+            assert!(said.starts_with("기상청에 닿지 않아 "), "{said}");
+            assert!(
+                said.ends_with(&format!("까지 묻지 않는다 — {why}")),
+                "{said}"
+            );
+        }
+        // 1분마다 하나 — 특보와 그 밖이 따로
+        assert!(r.ask_at(rain, s(50)).is_ok(), "하나는 살핀다");
+        assert!(r.ask_at(rain, s(50)).is_err(), "같이 온 것은 바로 실패");
+        assert!(r.ask_at(ALERT_NOW, s(50)).is_ok(), "특보는 밀리지 않는다");
+        r.missed_at(why, s(77));
+        assert!(r.ask_at(rain, s(126)).is_err());
+        assert!(
+            r.ask_at(ALERT_NOW, s(110)).is_ok(),
+            "다른 자료가 못 닿아도 특보는 제때 묻는다"
+        );
+        // 답이 하나라도 오면 모두 푼다
+        r.reached();
+        for path in [rain, ALERT_NOW] {
+            assert!(r.ask_at(path, s(111)).is_ok());
+        }
+        // 이어지지 않은 실패는 세지 않는다
+        for _ in 0..5 {
+            r.missed_at(why, t0);
+            r.missed_at(why, t0);
+            r.reached();
+        }
+        assert!(r.ask_at(rain, t0).is_ok());
+    }
+
+    #[tokio::test]
+    async fn 닿지_않으면_덜_묻고_늦은_답은_세지_않는다() {
+        let dir = std::env::temp_dir().join(format!("gn-kma-{}-reach", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("폴더");
+        let st = Store::open(&dir).expect("DB");
+        let conf = |base: String| Config {
+            state: dir.clone(),
+            kma_base: base,
+            kma_key: "FAKE".into(),
+            timeout: 0.3,
+            live: false,
+            verify_tls: false,
+        };
+        // 아무도 듣지 않는 포트 — 바로 거절당한다
+        let l = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let base = format!("http://{}", l.local_addr().expect("주소"));
+        drop(l);
+        let kma = Kma::new(&conf(base.clone())).expect("클라이언트");
+        let mut said = Vec::new();
+        for _ in 0..5 {
+            match kma.fetch(&st, "/api/typ01/url/awsh.php", &[]).await {
+                Ok(_) => panic!("실패해야 한다"),
+                Err(e) => said.push(e.0),
+            }
+        }
+        assert!(
+            !said[1].contains("묻지 않는다"),
+            "세 번째까지는 실제 까닭: {}",
+            said[1]
+        );
+        assert!(
+            said[4].starts_with("/api/typ01/url/awsh.php 실패: 기상청에 닿지 않아 "),
+            "{}",
+            said[4]
+        );
+        assert_eq!(kma.meter.total(), 3, "다섯 번 불러도 세 번만 나간다");
+        // 같은 주소를 묻는 다른 클라이언트도 안다
+        assert!(reach(&format!("{base}/")).ask("/api/x").is_err());
+        // 연결은 되는데 답이 없는 것 — 세지 않는다
+        let kma = Kma::new(&conf(fake(Vec::new()).await)).expect("클라이언트");
+        for _ in 0..3 {
+            assert!(
+                kma.fetch(&st, "/api/typ01/url/awsh.php", &[])
+                    .await
+                    .is_err()
+            );
+        }
+        assert_eq!(kma.meter.total(), 6, "지금처럼 두 번씩 묻는다");
+        drop(st);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// 받은 요청 수를 세는 가짜 기상청 — 앞의 `bad` 번은 403, 그 뒤는 자료
