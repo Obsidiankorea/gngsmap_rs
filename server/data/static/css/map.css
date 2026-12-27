@@ -183,6 +183,17 @@ button { font-family: inherit; }
   cursor: pointer; text-shadow: none; box-shadow: 0 0 0 2px color-mix(in oklab, #E5484D 35%, transparent); }
 #acct-dot[hidden] { display: none; }
 #acct-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* 서버와 끊김 · 로그인 끊김 — 노란 바탕 없이 글자와 옅은 테두리만 */
+#colwarn.off { color: var(--lv-fail); background: color-mix(in oklab, var(--panel) 70%, transparent); border: 1px solid color-mix(in oklab, var(--lv-fail) 55%, var(--line)); }
+#colwarn-pop > b { display: block; color: var(--ink); } #colwarn-pop > b + small { margin: 4px 0; }
+#relogin { display: inline-block; margin-left: 8px; padding: 3px 10px; font: 700 12px/1.5 var(--sans); color: var(--lv-fail); text-decoration: none; text-shadow: none; white-space: nowrap;
+  background: color-mix(in oklab, var(--panel) 70%, transparent); border: 1px solid color-mix(in oklab, var(--lv-fail) 55%, var(--line)); border-radius: 999px; }
+#relogin.solo { position: fixed; left: 50%; bottom: 14px; z-index: 45; margin: 0; transform: translateX(-50%); background: var(--panel); }
+#relogin:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* 묵은 자료 — 시각은 지연 색 글자로, 값은 흐리게 */
+.oldt { color: var(--lv-fail) !important; }
+.ch:has(> .oldt):has(.mlg) .sub { display: none; } .ch:has(> .oldt) > span:has(> .mlg) { flex: none; }   /* 날짜가 붙어 긴 시각에 눈금이 눌리지 않게 출처 글을 접는다 */
+.oldv :is(.mr, .fr, .nw, .swa .r), #ly-alerts.old .al { opacity: .45; }
 #colwarn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #colwarn-pop { margin-top: 6px; max-width: 340px; padding: 10px 12px; font: 13px/1.5 var(--sans); color: var(--ink-2); text-shadow: none;
   background: var(--panel); border: 1px solid #8a5a12; border-radius: 10px; }
@@ -585,6 +596,7 @@ body.tl-on.panel-cards .card { transform: none; opacity: 1; }
 .ch .src .gsw.lock b { cursor: default; }
 .ch .src .gsw.lock b:hover { background: none; }
 .ch .live { width: 7px; height: 7px; border-radius: 50%; background: var(--lv-ok); flex: none; animation: pulse 2.4s infinite; }
+.ch.fail .live { background: var(--ink-3); animation: none; }
 @keyframes pulse {
   0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--lv-ok) 55%, transparent); }
   70% { box-shadow: 0 0 0 8px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
@@ -800,6 +812,9 @@ body.tl-on.panel-cards .card { transform: none; opacity: 1; }
 .ly-ic.risk.ct { background: #b7860f; border-color: #f0cf6a; }                 /* 통제 — 노랑(주의) */
 .ly-ic.risk.ev.mid { background: #d4561f; border-color: #ff9d6e; }             /* 대피 — 사전대피만이면 주황빨강, 긴급대피가 있으면 진한 빨강 */
 .ly-ic.risk[aria-expanded="true"] { filter: brightness(1.15); }
+/* 위험 목록을 못 받았다 — 회색 물음표와 그 옆 작은 글(위험이 없는 것과 다르다) */
+#ly-risk-x { color: var(--ink-3); font: 700 16px/1 var(--sans); }
+#ly-risk-x .tx { position: absolute; left: calc(100% + 6px); top: 50%; transform: translateY(-50%); font: 600 11.5px var(--sans); white-space: nowrap; color: var(--ink-2); text-shadow: 0 0 3px var(--halo), 0 0 6px var(--halo), 0 0 10px var(--halo); pointer-events: none; }
 .ly-ic.risk .bd { background: #fff; color: #5a1a0e; border-color: currentColor; }
 @keyframes riskpulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,120,70,.65), 0 8px 24px rgba(0,0,0,.25); }
   50% { box-shadow: 0 0 0 9px rgba(255,120,70,0), 0 8px 24px rgba(0,0,0,.25); } }
@@ -1034,6 +1049,7 @@ body.sm-idle #layers > .ly-ic, body.sm-idle #ly-act { opacity: 0; pointer-events
 #over .td rect { fill: color-mix(in oklab, var(--panel) 90%, transparent); stroke-width: 1.5; }
 #over .td text { fill: var(--ink); font-family: var(--sans); text-anchor: middle; dominant-baseline: central; }
 #over .td .n { fill: var(--ink-2); font-weight: 600; }
+#over .td.old rect { stroke-dasharray: 3 2; } #over .td.old .v { fill: var(--ink-3); } #over .td .n .o { fill: var(--ink-3); font-family: var(--mono); font-size: .86em; }
 #over .td .v { font-family: var(--mono); font-weight: 700; }
 #td-pop { position: absolute; z-index: 9; width: 340px; padding: 12px 16px 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line);
   box-shadow: 0 16px 40px rgba(0,0,0,.4); color: var(--ink-2); font-size: 13px; }
@@ -1068,6 +1084,7 @@ body.sm-idle #layers > .ly-ic, body.sm-idle #ly-act { opacity: 0; pointer-events
 #ly-tide .t1 small { font: 500 11px var(--sans); color: var(--ink-3); }
 #ly-tide .t1 em { font: 600 12px var(--mono); font-style: normal; color: var(--ink-2); }
 #ly-tide .t1 i { font: 700 10.5px var(--sans); font-style: normal; padding: 0 5px; border-radius: 4px; color: #14181f; }
+#ly-tide .t1 i.o { font-weight: 600; padding: 0; color: var(--ink-3); }
 #ly-tide .t2 { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--ink-2); }
 #ly-tide .t2 .d { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 #ly-tide .t2 em { margin-left: auto; font-style: normal; color: var(--ink-3); }
@@ -1082,6 +1099,8 @@ body.sm-idle #layers > .ly-ic, body.sm-idle #ly-act { opacity: 0; pointer-events
 #over .rv.nt { opacity: .55; }
 #over .rv.nt .bx { stroke: var(--ink-3); stroke-dasharray: 2 2; }
 #over .rv.up .bx { stroke-dasharray: 3 2; }
+#over .rv.old .bx { stroke: var(--ink-3); stroke-dasharray: 2 2; } #over .rv.old .fl { opacity: .5; } #over .rv.old:not(.bo, .dam) .bx { fill: none; }   /* 묵은 값 — 회색 점선 */
+#over .rv.old:is(.bo, .dam) .bx { fill-opacity: .35; } #over .rvl .o { fill: var(--ink-2); font-weight: 600; }
 #over .rv .wv { fill: none; stroke: var(--ink); stroke-width: 1.3; stroke-linecap: round; opacity: .85; }
 #over .rv.dim { opacity: .22; }
 #over .rvf { fill: color-mix(in oklab, var(--panel) 62%, transparent); stroke-width: 2.4; pointer-events: none; }
@@ -1660,6 +1679,9 @@ body.heat #ht-sub { display: flex; align-items: center; gap: 8px; flex-wrap: wra
 #ht-mark { padding: 2px 8px; border-radius: 6px; text-shadow: none; color: #1A1400; background: var(--lv-watch); }
 #ht-mark[hidden] { display: none; }
 body.heat :is(.ttl-wrap, .hud-sub, #lsrc, #legend, #play, #sw, #ghost, #ly-alerts, #rail > .card:not(.hc, .cc)) { display: none !important; }
+/* 폭염 화면에서도 서버 · 로그인이 끊긴 것은 알린다(자료 시각 줄은 접혀 있다) */
+body.heat .hud-sub:has(#colwarn.off:not([hidden]), #relogin) { display: flex !important; }
+body.heat .hud-sub > :not(#colwarn.off, #relogin) { display: none; }
 body.heat #cv { visibility: hidden; }
 body.heat :is(#labels, #ranks, #stns, #walerts, #wbadge) { display: none; }   /* 호우 특보 선 · 딱지까지 비운다 — 폭염특보는 시군 둘레로 */
 body.heat .hc { display: flex; }

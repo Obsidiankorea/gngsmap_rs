@@ -65,7 +65,7 @@ async function sjLoad(onlyData, keep) {
     Object.assign(SJ, { d, log: lg.rows, bad: "" });
     if (!onlyData || !SJ.lg) SJ.lg = await getJson("/api/ai/landslide-guide").catch(() => SJ.lg || null);   // 산사태 단계별 할 일(위키)
     SJ.geo = await getJson("/api/geocode").catch(() => null);
-    if (ct) SJ.ct = ct.status === 401 ? { pin: true } : ct.status === 429 ? { err: "잠금 번호를 여러 번 틀렸다 — 5분 뒤" } : await ct.json();
+    if (ct) SJ.ct = await ctAnswer(ct);              // 잠금 번호 401 과 로그인 401 을 가른다(01-core)
     if (!SJ.ct?.pin && !SJ.ct?.err) await sjRpList();
     if (rp) Object.assign(SJ, { q: rp.questions || [], llm: rp.llm ?? null, rep: rp });
   } catch (e) {

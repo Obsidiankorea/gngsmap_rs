@@ -156,18 +156,26 @@ async function cardsFromApi() {
   // 바다 위젯 예측 상위를 시군당 2곳으로 보면 그것도(읍면동 예측이 다 있어야 시군마다 둘을 고른다)
   const fq = selOn() ? `&sigun=${encodeURIComponent(selQ())}`
     : (accPer() !== 1 && !momentK() && !isDay()) || (swOn() && +SET.sea_per === 2) ? `&sigun=${ALLSIG}` : "";
-  const [fc, now] = await Promise.all([getJson(`/api/forecast?hours=6${fq}`), selOn() ? nowEmd() : nowMinute()]);
-  const acc = isDay() ? await accDay() : momentK() ? await accMoment() : ACC_BASIS === "grid" ? await accGrid(H, fc) : await accAws(H, fc);
+  // 하나가 실패해도 나머지 카드는 그린다 — 실패한 카드만 { fail } 로 못 받았다고 적는다
+  const [fcR, nowR] = await Promise.allSettled([getJson(`/api/forecast?hours=6${fq}`), selOn() ? nowEmd() : nowMinute()]);
+  const fc = fcR.value || {}, why = e => e?.message || String(e);
+  const now = nowR.value || { fail: why(nowR.reason), r15: [], r60: [], sub: null };
+  let acc;
+  try { acc = isDay() ? await accDay() : momentK() ? await accMoment() : ACC_BASIS === "grid" ? await accGrid(H, fc) : await accAws(H, fc); }
+  catch (e) { acc = { fail: why(e), title: isDay() ? dayTitle() : momentK() ? labelOf(kind) : "", day: isDay(), moment: momentK(), basis: ACC_BASIS, rows: [], ft: [], src: "", bt: "—", sub: "", sel: selOn() ? selName() : null }; }
+  acc.noFc = !fc.labels?.length;                       // 예측이 없으면 예상 0 이 아니라 모름 — 설명 줄에 적는다(renderAcc)
   // 시군을 골랐으면 '지금 오는 비'·'예측 상위'도 그 시군(들) 읍면동 — 누적 카드와 같은 단위로 맞춘다
   return {
     acc, now,
-    fc: isDay() ? await fcDay() : {
-          det: selOn(), labels: fc.labels || [], ft: acc.ft || [], bt: fc.tmfc ? `${hm(fc.tmfc)} 발표` : "—",
+    fc: isDay() ? await fcDay() : fcR.reason ? { fail: why(fcR.reason), det: selOn(), labels: [], ft: [], rows: [], bt: "—" } : {
+          det: selOn(), labels: fc.labels || [], ft: acc.ft || [], ...fcAt(fc.tmfc),
           rows: selOn() ? (fc.emd_sigun || []).map(e => ({ sig: e.sigun, label: e.emd, tag: multi() ? e.sigun : "", d: e.d.slice(0, 6), sum: e.sum }))
                         : (fc.sigun || []).map(s => ({ sig: s.sigun, emd: s.emd, d: s.d.slice(0, 6), sum: s.sum })),
           emdAll: !selOn() && fc.emd_sigun ? fc.emd_sigun : null },
   };
 }
+/* 초단기 발표 시각 — 90분이 넘으면 묵은 것(10분마다 나오지만 받기까지 늦는 때가 있어 넉넉히). 남은 예측 칸이 하나도 없으면 '비 없음'이 아니라 예보가 없는 것 */
+function fcAt(tmfc) { const d = dataAt(tmfc && tmfc.padEnd(12, "0"), 90, " 발표"); return { bt: d.t, old: d.old, at: d.at }; }
 /* 지도가 단기 오늘·내일이면 '예측 상위'도 그날로 — 읍면동마다 그날 합과 6시간씩(06·12·18·24시 끝) 합.
    초단기(앞으로 6시간)는 그날 비를 담지 못한다(지도는 내일 40㎜ 인데 카드는 '예상 강수 없음'이었다).
    고른 시군이 없으면 경남 읍면동 상위, 있으면 그 시군(들) 읍면동. ⚠️ 5km 격자라 이웃 읍면동이 같은 값이 많다 */
@@ -189,7 +197,7 @@ async function accDay() {
   const base = { day: true, title: dayTitle(), basis: "grid", fell: false, src: test ? "테스트" : "단기 5km", rows: [] };
   let j;
   try { j = await dayJson(); }
-  catch (e) { return { ...base, bt: "—", sub: e.message }; }
+  catch (e) { return { ...base, bt: "—", sub: "예보", fail: e.message }; }
   // ⚠️ 화면(정적 파일)은 저장소에서 바로 읽히는데 서버는 다시 켜야 바뀐다 — 옛 서버면 매시 값(times·h)이 없다
   if (!Array.isArray(j.times) || !j.rows.every(r => Array.isArray(r.h)))
     return { ...base, bt: "—", sub: "서버를 다시 켜야 나온다",
@@ -215,7 +223,7 @@ async function fcDay() {
   const day = kind === "shrt_today" ? "오늘" : "내일";
   let j;
   try { j = await dayJson(); }
-  catch (e) { return { mode: "day", title: `${dayTitle()} 상위`, sub: e.message, labels: [], ft: [], rows: [], bt: "—", det: selOn() }; }
+  catch (e) { return { mode: "day", title: `${dayTitle()} 상위`, sub: "읍면동 · 6시간씩", fail: e.message, labels: [], ft: [], rows: [], bt: "—", det: selOn() }; }
   return { mode: "day", det: selOn(), title: `${dayTitle()} 상위`,
     sub: `${selOn() ? selName() + " " : ""}읍면동 · 그날 합 · 6시간씩`,
     labels: j.labels.map((l, i) => (j.hours[i] ? l : `<s>${l}</s>`)), ft: [],
@@ -229,14 +237,16 @@ async function nowMinute() {
   // 스무 곳까지 — 오른쪽 카드는 줄 수만큼, 바다 위젯 '지금 오는 비'는 장소 + 시우량 칩으로 더 많이
   const mn = await getJson(`/api/minute?n=20`);
   const pick = l => (l || []).slice(0, 20).map(x => ({ sig: x.sigun, name: x.name, mm: x.mm }));
-  return { r15: pick(mn.r15), r60: pick(mn.r60), tm: mn.tm, sub: null };
+  // at = 날짜까지 든 시각(새 서버). 옛 서버면 시 · 분뿐이라 예전처럼 적는다
+  return { r15: pick(mn.r15), r60: pick(mn.r60), ...(mn.at ? nowAt(mn.at) : { tm: mn.tm }), sub: null };
 }
+const nowAt = s => { const d = dataAt(s); return { tm: d.t, old: d.old, at: d.at }; };
 /* 시군을 고르면 500m 격자 읍면동 최대(15분·60분 최신 칸) — 매분자료 지점은 한 시군에 두세 곳뿐이라
    읍면동 줄을 다 채우지 못한다. 줄마다 그 칸 자리를 달아 둔다(올리면 지도에 고리) */
 async function nowEmd() {
   const q = l => `/api/grid/emd?sigun=${encodeURIComponent(selQ())}&layer=${l}${test ? "&test=1" : ""}`;
   const [a, b] = await Promise.all([getJson(q("obs15")), getJson(q("obs60"))]);
-  return { r15: emdTop(a.rows), r60: emdTop(b.rows), tm: hm(b.tm || a.tm), det: true,
+  return { r15: emdTop(a.rows), r60: emdTop(b.rows), ...nowAt(b.tm || a.tm), det: true,
            sub: `${selName()} 읍면동 · 격자 500m` };
 }
 const emdTop = (rows, n = 20) => rows.filter(r => r.max != null).sort((x, y) => y.max - x.max).slice(0, n)
@@ -417,7 +427,7 @@ async function refreshMoment() {
   const my = ++MOM_SEQ;
   let a;
   try { a = await accMoment(); }
-  catch (e) { a = { moment: true, title: labelOf(kind), rows: [], bt: "—", basis: ACC_BASIS, note: e.message }; }
+  catch (e) { a = { moment: true, title: labelOf(kind), rows: [], bt: "—", basis: ACC_BASIS, sub: "지도와 같은 시각", fail: e.message }; }
   if (my !== MOM_SEQ || !momentK() || !CARDS || CARDS.err) return;
   CARDS.acc = a;
   renderAcc(); drawRanks(); cardsPlayhead();
@@ -540,6 +550,7 @@ function renderAcc() {
   const fcOn = fcShown() && !A.day && !A.moment;
   $("acc-t").textContent = A.title || "강수 누적";
   $("acc-h").classList.toggle("day", !!A.day);
+  $("acc-h").parentElement.classList.toggle("fail", !!A.fail);        // 못 받았으면 초록 점을 끈다
   $("acc-h").title = A.day ? "지도 단기 층의 그날 예보 합 — 실측 층을 고르면 강수 누적으로 돌아간다"
     : A.moment ? "지도와 같은 층 · 같은 시각 — 눌러서 자료 바꾸기(AWS 관측소 ↔ 격자, 지도도 같이). 누적 층을 고르면 강수 누적으로"
     : "눌러서 기준 바꾸기 — AWS 관측소 ↔ 격자(500m)";
@@ -551,7 +562,7 @@ function renderAcc() {
   const sub = A.sub || `다우지점 · ${accSpan().label} + 예상 6시간`;
   // 설명을 누르면 누적 구간을 고른다(실황·테스트의 강수 누적만 — 단기·사례는 구간이 정해져 있다)
   $("acc-sub").classList.toggle("pick", !CASE && !A.day && !A.moment);
-  $("acc-sub").textContent = fcOn ? sub : sub.replace(" + 예상 6시간", "");
+  $("acc-sub").textContent = fcOn && !A.noFc ? sub : sub.replace(" + 예상 6시간", fcOn && !A.fail ? " · 예상은 못 받음" : "");
   if (A.basis === "aws" && A.gnSel) {
     // 지금 쓰는 쪽 하나만 보인다 — 글자를 누르면 다른 쪽으로(⇄, 이 화면만). 내부망 밖이면 기상청AWS 로 고정(누를 수 없다)
     $("acc-src").innerHTML = `<span class="gsw${A.gnLock ? " lock" : ""}"><b data-v="${A.gnSel === "gn" ? "kma" : "gn"}">${A.gnSel === "gn" ? "경남AWS" : "기상청AWS"}${bjLoading() ? " · 경남 받는 중" : bjFailed() ? " · 경남 못 받음" : ""}${A.gnLock ? "" : " ⇄"}</b></span>`;
@@ -570,7 +581,7 @@ function renderAcc() {
       : (best[b.sig] - best[a.sig]) || ORDER_GN().indexOf(a.sig) - ORDER_GN().indexOf(b.sig));
   } else rows.sort((a, b) => val(b) - val(a));
   if (!rows.length || !rows[0].dt.length) {
-    body.innerHTML = (A.day && A.note ? "" : `<div class="empty-note">${A.sel ? `${A.sel} — ${A.basis === "grid" ? "읍면동" : "지점"} 자료가 없다` : "강수 자료가 아직 없다"}</div>`)
+    body.innerHTML = (A.day && A.note ? "" : `<div class="empty-note">${A.fail ? `불러오지 못했다 — ${A.fail}` : A.sel ? `${A.sel} — ${A.basis === "grid" ? "읍면동" : "지점"} 자료가 없다` : "강수 자료가 아직 없다"}</div>`)
       + (A.note ? `<div class="case-note">${A.note}</div>` : "");
     A.sp = null; return;
   }
@@ -856,13 +867,16 @@ function miniLegend(steps, label, hourly = true, tip = "") {
 const cardRows = () => { const h = $("rail")?.clientHeight || 900; return h < 560 ? 3 : h < 800 ? 4 : 6; };
 const NOW_T = { bt: "now-bt", lg: "now-lg", b: "now-b" }, FC_T = { bt: "fc-bt", lg: "fc-lg", b: "fc-b" };
 const SW_T = { bt: "sw-bt", lg: "sw-lg", b: "sw-b" };     // 바다 위젯 — 같은 그림을 그 판에
+/* 줄이 없을 때의 말 — 한 줄도 안 왔으면 비가 없는 게 아니라 자료가 없는 것, 묵었으면 그때까지만 */
+const nowNone = (N, list, none = "비 없음") => !list?.length && !N.cols && !test ? (N.det ? "격자 자료 없음" : "매분자료 없음") : N.old ? `${N.at}까지는 비 없음` : none;
 function renderNow(t = NOW_T, nRows = cardRows()) {
   const N = CARDS.now;
-  $(t.bt).textContent = N.tm || "—";
+  putAt($(t.bt), { t: N.tm || "—", old: !!N.old });
+  $(t.b).classList.toggle("oldv", !!N.old);
   const col = (list, kk, steps = SIU) => {
     const mx = Math.max(...list.map(x => x.mm), 0.1);
     if (!list.length || mx <= 0.1 && !list.some(x => x.mm > 0))
-      return `<div class="empty-note">비 없음</div>`;
+      return `<div class="empty-note">${nowNone(N, list)}</div>`;
     return list.slice(0, nRows).map(x => {
       // 시우량 자 — 15분은 ×4 로. 사례의 '3시간'은 누적 자(steps 를 따로 준다)
       const c = rampColor(kk === 15 ? x.mm * 4 : x.mm, steps, steps === SIU) || "var(--ink-3)";
@@ -872,6 +886,7 @@ function renderNow(t = NOW_T, nRows = cardRows()) {
     }).join("");
   };
   const colSteps = (list, steps) => col(list, "x", steps);   // 사례 · 시군: 1시간 · 3시간(자를 직접 준다)
+  if (N.fail) { $(t.lg).innerHTML = ""; $(t.b).innerHTML = `<div class="empty-note">불러오지 못했다 — ${N.fail}</div>`; return; }
   $(t.lg).innerHTML = miniLegend(SIU, "시우량", true, "시우량 범주(㎜/h) — 지도 1시간 · 예측 상위와 같은 자. 15분은 ×4(시간당 기세)로 칠한다. 지도 누적 층의 자와는 다르다");
   $(t.b).innerHTML = N.cols
     ? `<div class="mn">${N.cols.map(c => `<div><h4>${c.title}<span>㎜</span></h4>${colSteps(c.list, c.steps)}</div>`).join("")}</div>`
@@ -883,12 +898,15 @@ function renderNow(t = NOW_T, nRows = cardRows()) {
 /* 예측 상위 — 6시간 합 순. 칸은 지도와 같은 색 단계 */
 function renderFc(t = FC_T, nRows = cardRows(), rowsIn = null) {
   const F = CARDS.fc;
-  $(t.bt).textContent = F.bt;
+  putAt($(t.bt), { t: F.bt, old: !!F.old });
+  $(t.b).classList.toggle("oldv", !!F.old);
   const rows = (rowsIn || F.rows).slice().sort((a, b) => b.sum - a.sum).slice(0, nRows);
   const day = F.mode === "day";
   if (!rows.length || rows[0].sum <= 0) {
     $(t.lg).innerHTML = "";
-    $(t.b).innerHTML = `<div class="empty-note">${F.empty || "앞으로 6시간 예상 강수 없음"}</div>`;
+    // 남은 시각이 하나도 없으면 비가 없는 게 아니라 쓸 예보가 없는 것
+    $(t.b).innerHTML = `<div class="empty-note">${F.fail ? `불러오지 못했다 — ${F.fail}` : F.empty || (!F.labels.length ? `초단기예보 없음${F.at ? ` — 마지막 발표 ${F.at}` : ""}`
+      : F.old ? `앞으로 ${F.labels.length}시간 예상 강수 없음 — ${F.at} 발표` : "앞으로 6시간 예상 강수 없음")}</div>`;
     return;
   }
   // 칸 색 — 초단기는 시우량(1시간) 자, 단기는 6시간 합이라 하루 눈금(지도 단기 층과 같은 자)

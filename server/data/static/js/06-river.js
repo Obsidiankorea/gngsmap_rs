@@ -21,6 +21,9 @@ function glItsFlood() {
 const rvTop = s => (s.thr || []).filter(Boolean).pop() || null;         // 가장 높은 기준 수위(눈금 막대의 꼭대기)
 const rvHm = t => (t ? `${t.slice(8, 10)}:${t.slice(10, 12)}` : "—");
 const rvDt = t => (t ? `${+t.slice(6, 8)}일 ${rvHm(t)}` : "—");           // 홍수예보는 하루를 넘겨 이어진다
+/* 묵은 값 — 서버가 준 stale(받을 때 90분 넘음)이거나, 그 뒤로 새로 못 받아 90분이 넘었거나. 지도는 회색 점선 · 번쩍임 없음, 이름 옆에 '13:20 값' */
+const rvOld = s => !!(s.stale || (agoMin(s.t) ?? 0) > 90);
+const rvAt = s => (s.t?.slice(0, 8) === tmStr(NOWD()).slice(0, 8) ? rvHm(s.t) : rvDt(s.t));
 const rvHi = s => Math.max(s.stage ?? -1, s.fc?.lv ?? -1);               // 지금 수위 · 홍수예보 중 높은 단계
 const rvKey = s => String(s.id ?? s.name);
 /* 목록에서 관측소를 누르면 — 지도는 그대로 두고(확대 없음) 그 자리에 단계 색 파동을 세 번쯤 퍼뜨린다 */
@@ -32,7 +35,7 @@ function rvFocus(k) {
   if (!ZA) drawRiver();                  // 날아가는 중이면 다 온 뒤 camSet 이 다시 그린다(그때 파동도)
   renderRiverLegend();
 }
-const rvMax = () => Math.max(-1, ...(RIV?.rows || []).filter(s => s.kind === "wl" && selHas(s.sigun)).map(s => s.stage ?? -1));
+const rvMax = () => Math.max(-1, ...(RIV?.rows || []).filter(s => s.kind === "wl" && selHas(s.sigun) && !rvOld(s)).map(s => s.stage ?? -1));
 function drawRiver() {
   drawTide();
   drawSafety();
@@ -46,34 +49,34 @@ function drawRiver() {
   const marks = [], boxes = [], labs = [];
   const rows = RIV.rows.filter(s => s.x != null).sort((a, b) => rvHi(a) - rvHi(b) || (a.kind === "wl" ? -1 : 1));
   for (const s of rows) {
-    const x = V.toX(s.x), y = V.toY(s.y), st = s.stage ?? -1;
+    const x = V.toX(s.x), y = V.toY(s.y), st = s.stage ?? -1, old = rvOld(s), o = old ? " old" : "", ot = old ? ` · ${rvAt(s)} 값` : "";
     const dim = selOn() && s.sigun && !isSel(s.sigun) ? " dim" : "";
     let rr = r;
     if (s.kind === "wl") {
       const top = rvTop(s), w = r * 0.6 * (st < 0 ? 0.8 : 1), h = r * 1.15 * (st < 0 ? 0.8 : 1);
       const f = top && s.v > 0 ? Math.max(0.08, Math.min(1, s.v / top)) : 0;
-      const col = st >= 0 ? RV_C[st] : "var(--ink-3)";
+      const col = st >= 0 && !old ? RV_C[st] : "var(--ink-3)";
       const a = h + r * 0.45;                                    // 네모 = 홍수예보 발령 단계, 막대 = 지금 수위 — '지금은 정상, 예보는 주의보'를 한 점에서 가른다
       if (s.fc) marks.push(`<rect class="rvf${dim}" x="${(x - a).toFixed(1)}" y="${(y - a).toFixed(1)}" width="${(2 * a).toFixed(1)}" height="${(2 * a).toFixed(1)}" rx="2" style="stroke:${RV_C[s.fc.lv]}"/>`);
-      if (st >= 2) marks.push(`<circle class="rvp" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(r * 0.95).toFixed(1)}" style="stroke:${col}"/>`);
-      marks.push(`<g class="rv${st < 0 ? " nt" : ""}${dim}"><rect class="bx" x="${(x - w).toFixed(1)}" y="${(y - h).toFixed(1)}" width="${(2 * w).toFixed(1)}" height="${(2 * h).toFixed(1)}" rx="${(w * 0.45).toFixed(1)}"/>`
+      if (st >= 2 && !old) marks.push(`<circle class="rvp" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(r * 0.95).toFixed(1)}" style="stroke:${col}"/>`);
+      marks.push(`<g class="rv${st < 0 ? " nt" : ""}${o}${dim}"><rect class="bx" x="${(x - w).toFixed(1)}" y="${(y - h).toFixed(1)}" width="${(2 * w).toFixed(1)}" height="${(2 * h).toFixed(1)}" rx="${(w * 0.45).toFixed(1)}"/>`
         + (f ? `<rect class="fl" x="${(x - w).toFixed(1)}" y="${(y + h - 2 * h * f).toFixed(1)}" width="${(2 * w).toFixed(1)}" height="${(2 * h * f).toFixed(1)}" rx="${(w * 0.45).toFixed(1)}" style="fill:${col}"/>` : "")
         + `</g>`);
       rr = s.fc ? a : h;
-      if (s.v != null && rvHi(s) >= 1) labs.push({ s, x, y, pr: 10 + rvHi(s), t: `${s.name.replace(/^[가-힣]+[군시]\(/, "").replace(")", "")} ${s.v.toFixed(2)}m` });
+      if (s.v != null && rvHi(s) >= 1) labs.push({ s, x, y, pr: 10 + rvHi(s), t: `${s.name.replace(/^[가-힣]+[군시]\(/, "").replace(")", "")} ${s.v.toFixed(2)}m`, ot });
     } else if (s.kind === "dam") {
-      const w = r * 1.25, h = r * 0.95, hot = s.rise, col = hot ? "var(--rv-2)" : "var(--rv-dam)";
+      const w = r * 1.25, h = r * 0.95, hot = s.rise && !old, col = hot ? "var(--rv-2)" : old ? "var(--ink-3)" : "var(--rv-dam)";
       if (hot) marks.push(`<circle class="rvp" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(r * 1.1).toFixed(1)}" style="stroke:var(--rv-2)"/>`);
-      marks.push(`<g class="rv dam${s.up ? " up" : ""}${dim}"><path class="bx" d="M${(x - w).toFixed(1)},${(y + h).toFixed(1)}L${(x - w * 0.55).toFixed(1)},${(y - h).toFixed(1)}L${(x + w * 0.55).toFixed(1)},${(y - h).toFixed(1)}L${(x + w).toFixed(1)},${(y + h).toFixed(1)}Z" style="fill:${col}"/>`
+      marks.push(`<g class="rv dam${s.up ? " up" : ""}${o}${dim}"><path class="bx" d="M${(x - w).toFixed(1)},${(y + h).toFixed(1)}L${(x - w * 0.55).toFixed(1)},${(y - h).toFixed(1)}L${(x + w * 0.55).toFixed(1)},${(y - h).toFixed(1)}L${(x + w).toFixed(1)},${(y + h).toFixed(1)}Z" style="fill:${col}"/>`
         + `<path class="wv" d="M${(x - w * 0.5).toFixed(1)},${y.toFixed(1)}q${(w * 0.25).toFixed(1)},${(-h * 0.5).toFixed(1)} ${(w * 0.5).toFixed(1)},0t${(w * 0.5).toFixed(1)},0"/></g>`);
       rr = w;
-      labs.push({ s, x, y, pr: s.rise ? 20 : s.up ? 3 : 8, t: `${s.name}${s.out != null && s.out >= 1 ? ` 방류 ${Math.round(s.out)}` : ""}` });
+      labs.push({ s, x, y, pr: hot ? 20 : s.up ? 3 : 8, t: `${s.name}${s.out != null && s.out >= 1 ? ` 방류 ${Math.round(s.out)}` : ""}`, ot });
     } else {                                                   // 보 — 가로 막대
       const w = r * 1.2, h = r * 0.42;
-      marks.push(`<g class="rv bo${s.up ? " up" : ""}${dim}"><rect class="bx" x="${(x - w).toFixed(1)}" y="${(y - h).toFixed(1)}" width="${(2 * w).toFixed(1)}" height="${(2 * h).toFixed(1)}" rx="${(h * 0.5).toFixed(1)}" style="fill:var(--rv-dam)"/>`
+      marks.push(`<g class="rv bo${s.up ? " up" : ""}${o}${dim}"><rect class="bx" x="${(x - w).toFixed(1)}" y="${(y - h).toFixed(1)}" width="${(2 * w).toFixed(1)}" height="${(2 * h).toFixed(1)}" rx="${(h * 0.5).toFixed(1)}" style="fill:${old ? "var(--ink-3)" : "var(--rv-dam)"}"/>`
         + `<path class="wv" d="M${(x - w * 0.9).toFixed(1)},${(y + h * 2).toFixed(1)}h${(w * 1.8).toFixed(1)}"/></g>`);
       rr = w;
-      labs.push({ s, x, y, pr: 2, t: s.name });
+      labs.push({ s, x, y, pr: 2, t: s.name, ot });
     }
     RIV_HIT.push({ x, y, rr: Math.max(rr, 7), s });
     boxes.push({ x0: x - rr, x1: x + rr, y0: y - rr, y1: y + rr });
@@ -82,12 +85,14 @@ function drawRiver() {
   const placed = LABELBOX.concat(boxes), txt = [];
   const hit = b => placed.some(p => b.x0 < p.x1 && b.x1 > p.x0 && b.y0 < p.y1 && b.y1 > p.y0);
   for (const l of labs.sort((a, b) => b.pr - a.pr).slice(0, 16)) {
-    const w = l.t.length * fs * 0.95 + 4, h = fs * 1.25, gap = RIV_R + 3;
+    const w = l.t.length * fs * 0.95 + l.ot.length * fs * 0.55 + 4, h = fs * 1.25, gap = RIV_R + 3;
     for (const [dx, dy] of [[gap, -h / 2], [-gap - w, -h / 2], [-w / 2, gap], [-w / 2, -gap - h]]) {
       const b = { x0: l.x + dx, y0: l.y + dy, x1: l.x + dx + w, y1: l.y + dy + h };
       if (b.x0 < 4 || b.y0 < 4 || b.x1 > V.W - 4 || b.y1 > V.H - 4 || hit(b)) continue;
       placed.push(b);
-      txt.push(`<text x="${(b.x0 + 2).toFixed(1)}" y="${(b.y0 + h / 2).toFixed(1)}" style="font-size:${fs.toFixed(1)}px;stroke-width:${(fs * 0.2).toFixed(1)}px">${escH(l.t)}</text>`);
+      // 잰 시각이 붙은 긴 이름은 점 쪽 끝에 맞춘다(어림 너비가 넉넉해 점에서 멀어지지 않게)
+      const end = l.ot && dx === -gap - w;
+      txt.push(`<text x="${(end ? b.x1 - 2 : b.x0 + 2).toFixed(1)}" y="${(b.y0 + h / 2).toFixed(1)}" style="${l.ot ? `text-anchor:${end ? "end" : "start"};` : ""}font-size:${fs.toFixed(1)}px;stroke-width:${(fs * 0.2).toFixed(1)}px">${escH(l.t)}${l.ot ? `<tspan class="o">${escH(l.ot)}</tspan>` : ""}</text>`);
       break;
     }
   }
@@ -95,7 +100,7 @@ function drawRiver() {
   const fh = RIV_FOC && RIV_HIT.find(h => rvKey(h.s) === RIV_FOC.k);
   let foc = "";
   if (fh) {
-    const st = fh.s.stage ?? -1, col = fh.s.kind === "wl" && st >= 0 ? RV_C[st] : "var(--rv-dam)";
+    const st = fh.s.stage ?? -1, col = rvOld(fh.s) ? "var(--ink-3)" : fh.s.kind === "wl" && st >= 0 ? RV_C[st] : "var(--rv-dam)";
     const cx = fh.x.toFixed(1), cy = fh.y.toFixed(1), R = (fh.rr + 3).toFixed(1);
     foc = `<g class="rvfoc" style="stroke:${col}">${[0, 1.2].map(d => `<circle class="rp" cx="${cx}" cy="${cy}" r="${R}" style="animation-delay:${d}s"/>`).join("")}`
       + `<circle class="rg" cx="${cx}" cy="${cy}" r="${(fh.rr + 8).toFixed(1)}"/></g>`;
@@ -136,7 +141,7 @@ function rvBar(s) {
   return `<div class="rvb"><u style="left:${pc(s.v)}%"></u><div class="b">${segs}</div>${labs.map(([t]) => `<span style="left:${pc(t)}%">${t}</span>`).join("")}</div>`;
 }
 function riverTip(s) {
-  const old = s.stale ? " · ⚠ 오래된 값" : "", at = `${rvHm(s.t)} 기준${old}`;
+  const old = rvOld(s) ? " · ⚠ 오래된 값" : "", at = `${old ? rvAt(s) : rvHm(s.t)} 기준${old}`;
   if (s.kind === "wl") {
     const st = s.stage ?? -1, nm = st < 0 ? "기준 수위 없음" : RV_N[st];
     const thr = (s.thr || []).some(Boolean);
@@ -198,16 +203,17 @@ function renderRiverLegend() {
   else if (!RIV.rows?.length) body = `<div class="nt">${RIV.at ? "받은 지점이 없다." : "첫 수집을 기다린다(켠 뒤 1분 안)."}</div>`;
   else {
     const wl = RIV.rows.filter(s => s.kind === "wl" && selHas(s.sigun)), cnt = [0, 0, 0, 0, 0];
-    wl.forEach(s => { if ((s.stage ?? -1) >= 0) cnt[s.stage]++; });
+    const old = wl.filter(rvOld);
+    wl.forEach(s => { if ((s.stage ?? -1) >= 0 && !rvOld(s)) cnt[s.stage]++; });
     const nthr = wl.filter(s => (s.stage ?? -1) < 0).length;
-    const chips = RV_N.map((n, i) => `<span>${dot(RV_C[i])}${n} ${cnt[i]}</span>`).join("");
-    const hi = wl.filter(s => (s.stage ?? -1) >= 1).sort((a, b) => b.stage - a.stage || (a.gap ?? 9) - (b.gap ?? 9));
-    const near = wl.filter(s => (s.stage ?? -1) === 0 && s.gap != null).sort((a, b) => a.gap - b.gap).slice(0, 3);
-    const rowW = (s, c) => `<div class="rr rvgo${RIV_FOC?.k === rvKey(s) ? " on" : ""}" data-rv="${escH(rvKey(s))}" role="button" tabindex="0" title="눌러서 지도에서 보기">${dot(c)}<b>${escH(s.name)}</b><span>${s.v.toFixed(2)} m</span><em>${s.gap != null ? `${RV_N[Math.min(4, s.stage + 1)]}까지 ${s.gap} m` : RV_N[s.stage]}</em></div>`;
+    const chips = RV_N.map((n, i) => `<span>${dot(RV_C[i])}${n} ${cnt[i]}</span>`).join("") + (old.length ? `<span title="90분 넘게 새 값이 없는 곳 — 단계에 세지 않는다">${dot("var(--ink-3)")}묵은 값 ${old.length}</span>` : "");
+    const hi = wl.filter(s => (s.stage ?? -1) >= 1).sort((a, b) => rvOld(a) - rvOld(b) || b.stage - a.stage || (a.gap ?? 9) - (b.gap ?? 9));
+    const near = wl.filter(s => (s.stage ?? -1) === 0 && s.gap != null && !rvOld(s)).sort((a, b) => a.gap - b.gap).slice(0, 3);
+    const rowW = (s, c) => `<div class="rr rvgo${RIV_FOC?.k === rvKey(s) ? " on" : ""}" data-rv="${escH(rvKey(s))}" role="button" tabindex="0" title="눌러서 지도에서 보기">${dot(rvOld(s) ? "var(--ink-3)" : c)}<b>${escH(s.name)}</b><span>${s.v.toFixed(2)} m</span><em>${s.gap != null ? `${RV_N[Math.min(4, s.stage + 1)]}까지 ${s.gap} m` : RV_N[s.stage]}${rvOld(s) ? ` · ${rvAt(s)} 값` : ""}</em></div>`;
     const wlHtml = hi.length ? hi.slice(0, 6).map(s => rowW(s, RV_C[s.stage])).join("")
-      : `<div class="nt">관심 수위 이상 없음 — 가장 가까운 곳</div>` + near.map(s => rowW(s, RV_C[0])).join("");
+      : `<div class="nt">${near.length || !old.length ? `관심 수위 이상 없음${old.length ? `(묵은 값 ${old.length}곳 빼고)` : ""} — 가장 가까운 곳` : "수위를 새로 못 받고 있다 — 관심 수위 이상인지 모른다"}</div>` + near.map(s => rowW(s, RV_C[0])).join("");
     const rel = RIV.rows.filter(s => s.kind !== "wl" && s.out != null && selHas(s.sigun)).sort((a, b) => b.out - a.out).slice(0, 6);
-    const relHtml = rel.map(s => `<div class="rr">${dot(s.rise ? "var(--rv-2)" : "var(--rv-dam)")}<b>${escH(s.name)}</b><span>${s.out} ㎥/s</span><em>${s.rise ? "▲ 늘어남 · " : ""}유입 ${s.inf ?? "—"}${s.up ? " · 위쪽" : ""}</em></div>`).join("");
+    const relHtml = rel.map(s => `<div class="rr">${dot(rvOld(s) ? "var(--ink-3)" : s.rise ? "var(--rv-2)" : "var(--rv-dam)")}<b>${escH(s.name)}</b><span>${s.out} ㎥/s</span><em>${s.rise && !rvOld(s) ? "▲ 늘어남 · " : ""}유입 ${s.inf ?? "—"}${s.up ? " · 위쪽" : ""}${rvOld(s) ? ` · ${rvAt(s)} 값` : ""}</em></div>`).join("");
     const act = wl.filter(s => s.fc).sort((a, b) => b.fc.lv - a.fc.lv);
     const oth = (selOn() ? [] : RIV.fld || []).filter(f => !act.some(s => s.name === f.obs));   // 경남 밖 낙동강 · 지나간 해제
     const fl = act.length + oth.length ? act.map(s => `<div class="rr">${dot(RV_C[s.fc.lv])}<b>${escH(s.name)}</b><span>${escH(s.fc.kind)}</span><em>발표 ${rvDt(s.fc.at)}</em></div>`)

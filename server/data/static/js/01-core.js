@@ -252,9 +252,41 @@ const tOf = key => new Date(+key.slice(0, 4), +key.slice(4, 6) - 1, +key.slice(6
                             +key.slice(8, 10) || 0, +key.slice(10, 12) || 0).getTime();
 
 async function getJson(u) {
-  const r = await fetch(u, { cache: "no-cache" });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
+  const r = await fetch(u, { cache: "no-cache" }).catch(() => { throw new Error("서버에 닿지 않는다"); });
+  if (!r.ok) {
+    const d = (await r.json().catch(() => ({}))).detail;
+    if (r.status === 401 && !isPin401(d)) loginLost(true);
+    throw new Error(d || r.status);
+  }
+  if (LOGIN_LOST && !/^\/api\/(status|auth\/)/.test(u)) loginLost(false);   // 로그인해야 답하는 것이 통했다(다른 탭에서 다시 로그인) — 띠를 지운다
   return r.json();
+}
+/* 로그인이 끊겼다 — 켜 둔 화면을 저절로 넘기지 않고(큰 화면) 자료 시각 옆에 띠만 붙인다. 누르면 로그인하고 하던 주소로 돌아온다.
+   상황판단 창(?sj)은 지도 머리가 가려 창 아래 가운데에 */
+let LOGIN_LOST = false;
+function loginLost(on) {
+  if (on === LOGIN_LOST) return;
+  LOGIN_LOST = on;
+  $("relogin")?.remove();
+  if (!on) return;
+  const a = document.createElement("a");
+  a.id = "relogin"; a.setAttribute("role", "status");
+  a.href = "/login.html?next=" + encodeURIComponent(location.pathname + location.search);
+  a.title = "이 화면은 마지막으로 받은 자료에서 멈춰 있다 — 눌러서 로그인하면 이 주소로 돌아온다";
+  a.innerHTML = "로그인이 끊겼다 — <u>다시 로그인</u>";
+  const solo = new URLSearchParams(location.search).has("sj");
+  a.classList.toggle("solo", solo);
+  (solo ? document.body : document.querySelector(".hud-sub")).appendChild(a);
+}
+/* 401 이 둘이다: '잠금 번호가 필요하다'(연락처) · '로그인이 필요하다'. 서버가 준 글로 가른다 */
+const isPin401 = d => /잠금/.test(d || "");
+/* 연락처 잠금 뒤의 답(/api/contacts) */
+async function ctAnswer(r) {
+  if (r.status === 429) return { err: "잠금 번호를 여러 번 틀렸다 — 5분 뒤" };
+  if (r.status !== 401) return r.json();
+  if (isPin401((await r.json().catch(() => ({}))).detail)) return { pin: true };
+  loginLost(true);
+  return { err: "로그인이 끊겼다 — 다시 로그인하면 나온다" };
 }
 
 /* ── 테마 — index.html 과 같은 자리(gn-theme)에 둔다. 한쪽에서 바꾸면 둘 다 따라간다. ── */
@@ -618,6 +650,19 @@ document.addEventListener("pointerdown", ev => { if (!$("lg-pop").hidden && !ev.
 const NOWD = () => (window.GN_NOW ? new Date(window.GN_NOW) : new Date());
 const hm = t => t ? `${t.slice(8, 10)}:${t.slice(10, 12)}` : "—";
 const md = t => t ? `${+t.slice(4, 6)}.${+t.slice(6, 8)}.` : "";
+/* 자료가 언제 것인가 — 한도(매분자료 · 특보 30분, 초단기 발표 90분, 하천 · 조위 90분)를 넘으면 묵은 것: '12.26. 17:17 · 26시간 전'.
+   한도 안이면 예전처럼 시 · 분만. s 는 '2026-12-26 17:17' · '202612261717' 둘 다. 사례 · 테스트는 시각이 옛것인 게 정상이라 따지지 않는다 */
+const agoTxt = m => m < 90 ? `${Math.round(m)}분 전` : m < 2880 ? `${Math.round(m / 60)}시간 전` : `${Math.round(m / 1440)}일 전`;
+const agoMin = s => { const k = String(s ?? "").replace(/\D/g, ""); return k.length < 12 ? null : (NOWD() - new Date(`${k.slice(0, 4)}-${k.slice(4, 6)}-${k.slice(6, 8)}T${k.slice(8, 10)}:${k.slice(10, 12)}:00+09:00`)) / 60000; };
+function dataAt(s, lim = 30, tail = "") {
+  const k = String(s ?? "").replace(/\D/g, ""), m = agoMin(k);
+  if (m == null) return { old: false, t: "—", at: "" };
+  if (CASE || test || m <= lim) return { old: false, t: hm(k) + tail, at: hm(k) };
+  const at = `${md(k)} ${hm(k)}`;
+  return { old: true, t: `${at}${tail} · ${agoTxt(m)}`, at, ago: agoTxt(m) };
+}
+/* 시각 글 — 묵었으면 '지연' 색(노란 바탕 없이 글자만). 값은 같은 칸에 .oldv 를 붙여 흐리게 */
+function putAt(el, d) { el.textContent = d.t; el.classList.toggle("oldt", d.old); }
 function when(gr) {
   if (!gr || !gr.tm) return "";
   const t = gr.tm;
@@ -679,7 +724,7 @@ function paintHead() {
   else {
     const col = META?.collect?.[COLLECT_OF[kind]];
     if (col && !col.ok) b.push(`<span class="badge warn" title="${(col.detail || "").replace(/"/g, "'")}">수집 실패 · 마지막 정상 ${col.ok_at ? col.ok_at.slice(11, 16) : "없음"}</span>`);
-    if (L.stale) b.push(`<span class="badge warn">자료 지연${L.age_min != null ? ` · ${Math.round(L.age_min)}분 전` : ""}</span>`);
+    if (L.stale) b.push(`<span class="badge warn">자료 지연${L.age_min != null ? ` · ${agoTxt(L.age_min)}` : ""}</span>`);
     if (CUR && +CUR.capped > 0) b.push(`<span class="badge" title="단기예보 PCP 는 30 에서 막힌다 — 30㎜ 이상">30㎜ 이상 든 칸 ${CUR.capped} · 합계는 하한</span>`);
   }
   if (kind === "obs15" && factor() === 4) b.push(`<span class="badge">×4 환산</span>`);

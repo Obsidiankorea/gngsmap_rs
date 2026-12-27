@@ -5,6 +5,7 @@
    자료: /api/districts/all(좌표가 있는 지구) · /api/districts/shapes(필지 모양, 처음 켤 때 한 번). 배지 · 면은 GL 층(1,500곳 넘음).
    누르면 상황판단 창(map.html?sj)에서 그 지구를 연다. shortcut: 배지 그림은 색을 구워 넣는다 — 테마를 바꾸면 다음 갱신(5분)에 바뀐다. */
 let DZ = null, DZ_SH = null, DZ_PCT = null, DZ_T = 0, DZ_TI = 0, DZ_TL = "";   // DZ_TI = 상황판단 창 재생 위치(0 = 지금)
+let DZ_AT = 0, DZ_FAIL = false;                       // 위험도를 마지막으로 받은 때 · 이번에 못 받았나 — 못 받은 것을 '50 아래 · 0곳'으로 읽히지 않게
 const DZ_FAM = ["산사태", "하천", "지하공간", "침수·해안", "야외·기타"];
 const DZ_LV = [0, 50, 70, 80, 90, 100];
 const dzLv = p => (p == null ? 0 : p >= 100 ? 100 : p >= 90 ? 90 : p >= 80 ? 80 : p >= 70 ? 70 : p >= 50 ? 50 : 0);
@@ -34,7 +35,8 @@ GL_LAYERS.push(
   { id: "dz-edge", type: "line", source: "dzshape", paint: { "line-color": ["get", "col"], "line-width": 1.2, "line-opacity": 0.9 } },
   { id: "dz", type: "symbol", source: "dz",
     layout: { "icon-image": ["get", "ic"], "icon-allow-overlap": true, "icon-ignore-placement": true, "symbol-sort-key": ["get", "lv"],
-              "icon-size": ["interpolate", ["linear"], ["zoom"], 8, 0.62, 11, 0.9, 14, 1.15] } },
+              "icon-size": ["interpolate", ["linear"], ["zoom"], 8, 0.62, 11, 0.9, 14, 1.15] },
+    paint: { "icon-opacity": ["coalesce", ["get", "op"], 1] } },
 );
 /* 배지 그림 — 40×40(화면 20px, 2배 해상도). 동그라미(위험도 색 · 어두운 테두리) 안에 흰 그림 */
 function dzGlyph(c, fam) {
@@ -97,11 +99,12 @@ async function loadDistrict() {
     const one = dzOne;
     DZ_REG = j.regions || DZ_REG;
     DZ_PCT = Object.fromEntries(j.rows.map(r => [r.id, { grid: one(r.b.grid), aws: one(r.b.aws), where: r.where }]));
+    DZ_AT = Date.now(); DZ_FAIL = false;
     // 새로 만든 DZ_PCT 에는 마우스로 받아 둔 시군 시간별 줄이 없다 — 받은 기록도 지워야 다음 마우스에 다시 받는다
     // (안 지우면 5분 동안 '예보를 못 받았다'로 보였다). 고정한 카드의 시군은 바로 다시
     DZ_SQ.clear();
     if (TIP_PIN?.fam && TIP_PIN.sigun && !SELS.includes(TIP_PIN.sigun)) dzSerLoad(TIP_PIN.sigun);
-  } catch { DZ_PCT = DZ_PCT || {}; }
+  } catch { DZ_PCT = DZ_PCT || {}; DZ_FAIL = true; }
   drawDistrict(); districtLegend();
   DZ_T = setTimeout(loadDistrict, 5 * 60 * 1000);
 }
@@ -284,10 +287,12 @@ function drawDistrict() {
   if (!GL_OK) return;
   const rows = dzRows(), on = OV.has("district") && DZ?.rows;
   if (on) dzIcons();
-  const key = on ? `${DZ.rows.length}|${SELS.join()}|${ACC_BASIS}|${DZ_PCT ? Object.keys(DZ_PCT).length : 0}|${DZ_T}|${DZ_TI}|${DZ_STYLE}` : "";
+  // 위험도를 못 받았으면 흐리게 — 한 번도 못 받았거나 받은 지 20분이 넘었을 때(색은 마지막 것)
+  const op = DZ_FAIL && Date.now() - DZ_AT > 20 * 60e3 ? 0.4 : 1;
+  const key = on ? `${op}|${DZ.rows.length}|${SELS.join()}|${ACC_BASIS}|${DZ_PCT ? Object.keys(DZ_PCT).length : 0}|${DZ_T}|${DZ_TI}|${DZ_STYLE}` : "";
   const lv = new Map(rows.map(r => [r.id, dzLv(dzPct(r))]));
   glData("dz", key, () => DZ_STYLE === "off" ? [] : rows.map(r => glF({ type: "Point", coordinates: LCCF(r.pos[1], r.pos[0]) },
-    { id: r.id, lv: lv.get(r.id), ic: `${DZ_STYLE === "shape" ? "dzs" : "dz"}-${DZ_FAM.includes(r.fam) ? r.fam : "야외·기타"}-${lv.get(r.id)}` })));
+    { id: r.id, lv: lv.get(r.id), op, ic: `${DZ_STYLE === "shape" ? "dzs" : "dz"}-${DZ_FAM.includes(r.fam) ? r.fam : "야외·기타"}-${lv.get(r.id)}` })));
   glData("dzshape", key && DZ_SH ? key : "", () => (DZ_SH?.features || []).filter(f => lv.has(f.properties.id))
     .map(f => glF(glPoly(f.geometry.coordinates.map(ring => ring.map(p => LCCF(p[0], p[1])))),
       { id: f.properties.id, col: cssVal(dzColVar(lv.get(f.properties.id))) })));
@@ -355,7 +360,7 @@ async function dzContacts(r) {
   if (!c || Date.now() - c.at > 60e3) {
     try {
       const res = await fetch(`/api/contacts?sigun=${encodeURIComponent(r.sigun)}`, { headers: { "x-pin": sjPin() }, cache: "no-store" });
-      c = { at: Date.now(), ...(res.status === 401 ? { pin: true } : res.status === 429 ? { err: "잠금 번호를 여러 번 틀렸다 — 5분 뒤" } : await res.json()) };
+      c = { at: Date.now(), ...await ctAnswer(res) };
       if (!c.pin && !c.err) DZ_CT.set(r.sigun, c);
     } catch (e) { c = { err: e.message }; }
   }
@@ -462,8 +467,9 @@ function districtLegend() {
       + `<div class="keys2"><span><i class="dt" style="background:#FFE14D;transform:rotate(45deg);border-radius:0"></i>토석류</span><span><i class="dt" style="background:#FF3B30;transform:rotate(45deg);border-radius:0"></i>산사태</span></div>`
       + `<div class="nt">산림부서가 「산림재난방지법」으로 지정한 곳 — 위 우려지역 지구(재난부서, 행안부 지침)와 <b>다른 명단</b>이다. 위치만 보이고 판정 % · 알림은 없다.</div>`
       + `<div class="sec">색 = 기준 대비 % (${ACC_BASIS === "grid" ? "격자" : "AWS"})${DZ_TI ? ` · <b>${escH(DZ_TL)} 예상</b>(상황판단 재생)` : ""}</div>`
-      + `<div class="keys2">${DZ_LV.map(lv => `<span><i class="dt" style="background:${dzColVar(lv)}"></i>${lv ? `${lv}%↑` : "50 아래"}</span>`).join("")}</div>`
-      + `<div class="nt">${DZ_PCT ? `70% 넘은 지구 ${hot}곳` : "위험도 계산 중…"} · ${selOn() ? `고른 시군 ${rows.length}곳` : `경남 ${rows.length}곳`}${g ? ` · 좌표 ${g.found}/${g.total}` : ""}</div>`
+      + `<div class="keys2">${DZ_LV.map(lv => `<span><i class="dt" style="background:${dzColVar(lv)}"></i>${lv ? `${lv}%↑` : DZ_FAIL && !DZ_AT ? "모름" : "50 아래"}</span>`).join("")}</div>`
+      + (DZ_FAIL ? `<div class="nt w">위험도를 못 받았다 — ${DZ_AT ? `${hm(tmStr(DZ_AT))} 것` : "모름"} · 5분 뒤 다시</div>` : "")
+      + `<div class="nt">${DZ_FAIL && !DZ_AT ? "" : `${DZ_PCT ? `70% 넘은 지구 ${hot}곳` : "위험도 계산 중…"} ·`} ${selOn() ? `고른 시군 ${rows.length}곳` : `경남 ${rows.length}곳`}${g ? ` · 좌표 ${g.found}/${g.total}` : ""}</div>`
       + `<div class="nt">필지 모양 보기: 시군을 누르고 → 그 안 읍면동을 누르면 확대 · 오른쪽 클릭 → 상황판단</div>`
       + `<div class="nt"><button class="lk" data-crit>유형별 판정 기준표 ↗</button> · <button class="lk" data-dzg>좌표 확인 · 고치기${g ? ` (없음 ${g.total - g.found})` : ""} ↗</button></div>`
       + (DZ_STYLE === "off" ? `<div class="nt">표시 끔 — 필지 면만 남긴다(시군 · 읍면동을 확대하면 보인다)</div>` : "");

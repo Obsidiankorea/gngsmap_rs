@@ -166,7 +166,7 @@ function renderLyIcons() {
     const hiR = RIV?.rows ? RIV.rows.filter(s => s.kind === "wl" && (s.stage ?? -1) >= 1 && selHas(s.sigun)).length : 0;
     const sfN = id === "district" ? 0 : safCount(id);
     const n = id === "alerts" && ALERTS && !ALERTS.err ? alLand().length + alSea().length : id === "river" ? hiR : id === "tide" ? tdHigh().length : sfN;
-    const col = id === "alerts" ? lvTop() : id === "river" && hiR ? RV_C[rvMax()] : id === "tide" ? tdCol() : sfN ? "var(--lv-watch)" : "";
+    const col = id === "alerts" ? lvTop() : id === "river" && hiR ? (rvMax() >= 1 ? RV_C[rvMax()] : "var(--ink-3)") : id === "tide" ? tdCol() : sfN ? "var(--lv-watch)" : "";
     return `<button class="ly-ic sm" data-d="${id}" aria-expanded="${id === "alerts" ? alShown() : LY_OPEN === id}" title="${o.label} — 눌러서 ${id === "alerts" ? "특보 줄 펼치기 · 접기" : "범례·설명"} (${o.key}: 끄기)"
       ${col ? `style="color:${col}"` : ""}>${OV_IC[id]}${n ? `<span class="bd" style="background:${col || "var(--ink-3)"}">${n}</span>` : ""}${id === "tide" ? tdSpringChip() : ""}</button>`;
   }).join("");
@@ -913,7 +913,7 @@ const swTxt = () => SET.sea_look !== "box";              // 모양 — 글자만
 const SW_ROT = { m: null, t: null };
 const swRotOn = () => swOn() && +SET.sea_rot > 0;
 const swHasAl = () => !!(OV.has("alerts") && ALERTS && !ALERTS.err && (ALERTS.land.length || ALERTS.sea.length || ALERTS.pending.length));
-const swDry = () => !CASE && !!CARDS && !CARDS.err && !((CARDS.fc?.rows?.[0]?.sum || 0) > 0);      // 앞으로 6시간 비 예측이 없다
+const swDry = () => !CASE && !!CARDS && !CARDS.err && !CARDS.fc?.fail && !((CARDS.fc?.rows?.[0]?.sum || 0) > 0);      // 앞으로 6시간 비 예측이 없다
 /* 보이는 탭 — 예측 상위가 빈 판인데 특보가 있으면 특보를 대신 보인다(이 창에서 [예측]을 직접 눌렀으면 그대로 예측) */
 let SW_PICK = false, SW_SHOWN = "";
 const swView = () => {
@@ -960,7 +960,9 @@ function swFcRows() {
 function renderNowSw(n) {
   const N = CARDS.now;
   if (N.cols) { renderNow(SW_T, n); return; }          // 사례 — 1시간 · 3시간 두 칸 그대로
-  $("sw-bt").textContent = N.tm || "—";
+  putAt($("sw-bt"), { t: N.tm || "—", old: !!N.old });
+  if (N.fail) { $("sw-b").innerHTML = `<div class="sw-none">불러오지 못했다 — ${N.fail}</div>`; return; }
+  $("sw-b").classList.toggle("oldv", !!N.old);
   $("sw-lg").innerHTML = miniLegend(SIU, "시우량", true, "시우량 범주(㎜/h) — 칩 테두리 색. 지도 1시간 · 예측 상위와 같은 자");
   const l60 = (N.r60 || []).filter(x => x.mm > 0), l15 = (N.r15 || []).filter(x => x.mm > 0);
   const cols = Math.max(1, Math.floor((SW_G.w - 16) / 119)), body = $("sw-b");
@@ -972,9 +974,10 @@ function renderNowSw(n) {
       return `<div class="nw${N.det ? " det" : ""}" data-s="${x.sig}"${at} style="--c:${c}" title="${x.sig} ${x.name} — ${tip}">`
         + `<span class="nm"><small>${N.det ? x.tag || "" : x.sig}</small>${x.name}</span><b>${v.toFixed(v >= 100 ? 0 : 1)}</b></div>`;
     }).join("") + `</div>`);
-  body.innerHTML = !l60.length && !l15.length ? `<div class="sw-none">지난 1시간 비 없음</div>`
-    : sec(`60분 강수량 · ${N.det ? "읍면동" : "지점"} 많은 순`, l60, Math.ceil(rows / 2), 1, "지난 1시간 비 없음")
-      + sec("15분 강수량 ×4 · 시간당 환산", l15, Math.floor(rows / 2), 4, "지난 15분 비 없음");
+  const no60 = nowNone(N, N.r60, "지난 1시간 비 없음"), no15 = nowNone(N, N.r15, "지난 15분 비 없음");
+  body.innerHTML = !l60.length && !l15.length ? `<div class="sw-none">${no60}</div>`
+    : sec(`60분 강수량 · ${N.det ? "읍면동" : "지점"} 많은 순`, l60, Math.ceil(rows / 2), 1, no60)
+      + sec("15분 강수량 ×4 · 시간당 환산", l15, Math.floor(rows / 2), 4, no15);
   rowEvents(body);
 }
 /* 특보 탭 — [그림 한파] 산청 · 하동 …. 등급은 그림 테두리와 이름 색(지도 범례의 주의보 · 경보)이라 '주의보' 낱말은 쓰지 않는다.
@@ -982,13 +985,15 @@ function renderNowSw(n) {
 const SW_AL = [[17, 9, 0], [15, 7, 0], [14, 4, 0], [13, 2, 0], [13, 0, 1], [12, 0, 1], [11, 0, 1], [11, 0, 2]];
 function renderAlertSw() {
   const body = $("sw-b"), lg = $("sw-lg"), none = t => { body.innerHTML = `<div class="sw-none">${t}</div>`; };
-  $("sw-bt").textContent = ALERTS?.base ? String(ALERTS.base).slice(11, 16) : "—";
+  const at = alAt();
+  putAt($("sw-bt"), at);
   if (!OV.has("alerts")) return none("기상특보 층이 꺼져 있다 — 레이어에서 켠다(A)");
   if (!ALERTS) return none("읽는 중…");
   if (ALERTS.err) return none(`불러오지 못했다 — ${ALERTS.err}`);
   const rows = alRows(), on = rows.filter(r => r.k === "on").length;
   lg.innerHTML = `<span class="cap">${ALERTS.calc ? "산출 특보" : "발효"} ${on}종${rows.length > on ? ` · 예비 ${rows.length - on}` : ""}</span>`;
-  if (!rows.length) return none(ALERTS.calc ? "호우 기준을 넘은 시군 없음" : "발효 중인 특보 없음");
+  if (!rows.length) return none(ALERTS.calc ? "호우 기준을 넘은 시군 없음" : alNone(ALERTS.base));
+  body.classList.toggle("oldv", at.old);
   const one = r => `<div class="r"><span class="c ${r.lv}">${WX.badge(r.name, r.lv)}${r.k === "pre" ? "예비 " : ""}${r.k === "later" ? r.name : r.name.replace(/(중대경보|주의보|경보)$/, "")}</span>`
     + `<p>${r.where}${r.when ? ` <small>${r.when}</small>` : ""}</p></div> `;
   const put = ([f, g, flow], n = rows.length) => {
@@ -1032,7 +1037,7 @@ function renderSw() {
   const g = swGeom();                                    // 칸부터 — 줄 수 · 칩 칸 수 · 타일 지도가 크기를 따른다. 모든 탭이 같은 크기
   if (g) swSet(g);
   const body = $("sw-b"), bt = $("sw-bt"), n = Math.max(2, Math.floor((SW_G.h - 23) / 30));
-  $("sw-lg").innerHTML = "";
+  $("sw-lg").innerHTML = ""; body.classList.remove("oldv"); bt.classList.remove("oldt");      // 묵은 자료 표시는 탭마다 다시
   if (body.matches(":hover")) { highlight(null); link(null); hot(null); }     // 올려 둔 줄이 새 줄로 바뀐다 — 지도와 잇던 선이 남지 않게
   if (m === "alert") renderAlertSw();
   else if (m === "avg") renderAvgSw();                  // 지도 자료라 오른쪽 패널이 꺼져 있어도 나온다
@@ -1050,10 +1055,11 @@ function renderSw() {
 }
 /* 메뉴가 접혀 있을 때 목록 위 작은 제목 — 숫자만으로는 예측인지 지금인지 모른다. 특보는 그림이 말해 주니 없다 */
 function swCap(m) {
-  const F = CARDS?.fc, t = (b, s) => `<b>${b}</b><span>${s}</span>`;
+  const F = CARDS?.fc, t = (b, s, old) => `<b>${b}</b><span${old ? ' class="oldt"' : ""}>${s}</span>`;
+  if (m === "alert" && alAt().old) return t("특보", alAt().t, true);      // 묵었을 때만 — 접힌 판에는 시각이 없다
   if (m === "avg") return t("시군 평균", labelOf(kind)) + ($("sw-lg").querySelector(".gm")?.outerHTML || "");
   if (CASE) return "";                                    // 사례 — 1시간 · 3시간 두 칸이 제 머리를 단다
-  return m === "fc" ? t(F?.title || "예측 상위", F?.mode === "day" ? "6시간씩" : "앞으로 6시간") : m === "now" ? t("지금 오는 비", CARDS?.now?.tm || "") : "";
+  return m === "fc" ? t(F?.title || "예측 상위", F?.mode === "day" ? "6시간씩" : F?.old ? F.bt : "앞으로 6시간", F?.old) : m === "now" ? t("지금 오는 비", CARDS?.now?.tm || "", CARDS?.now?.old) : "";
 }
 /* 메뉴가 접혔을 때 보이는 판의 위 끝 — 내용(작은 제목이 있으면 그것) 바로 위. 아래 끝은 늘 칸 그대로다(올렸을 때 끌 수 있는 크기가 보이게) */
 function swFrame() {
@@ -1358,19 +1364,27 @@ function markKeys() {
   return (al.size ? ["watch", "warn", ...(al.has("severe") ? ["severe"] : [])].map(l => row("이름 옆 그림의 테두리와 시군 둘레 선 = 특보 등급. 그림 = 특보 종류", WX.ring(l), LVNAME[l])).join("") : "")
     + (sn.has("snow") || sn.has("mix") ? [["지금눈", "눈"], ["지금눈비", "비/눈"]].map(([k, t]) => row("테두리 없는 구름 = 지금 내리는 눈 · 비/눈(동네예보 실황). 색은 비와 같은 강수량 색", WX.badge(k), t)).join("") : "");
 }
+/* 특보를 확인한 시각 — 1분마다 묻는다. 30분 넘게 못 물었으면 '12.26. 17:18 · 26시간 전'(산출 · 테스트는 따지지 않는다) */
+const alAt = () => (ALERTS?.calc ? { old: false, t: ALERTS.base ? String(ALERTS.base).slice(11, 16) : "—" } : dataAt(ALERTS?.base));
+/* 특보가 하나도 없을 때의 말 — 못 받은 것과 가른다 */
+function alNone(base) {
+  const d = dataAt(base);
+  return !base && !test ? "특보 자료 없음 — 아직 못 받았다" : d.old ? `${d.at}까지는 발효 중인 특보 없음 — 그 뒤는 못 받았다` : "발효 중인 특보 없음";
+}
 function renderAlertLegend() {
   const box = $("ly-alerts");
   if (!OV.has("alerts")) { box.hidden = true; return; }
   box.hidden = !alShown();
   if (box.hidden) { renderLyIcons(); return; }
   if (!ALERTS) { box.innerHTML = `<div class="hd2"><b>기상특보</b><span>읽는 중…</span></div>`; return; }
-  if (ALERTS.err) { box.innerHTML = `<div class="hd2"><b>기상특보</b></div><div class="al-none">불러오지 못했다 — ${ALERTS.err}</div>`; return; }
+  if (ALERTS.err) { box.innerHTML = `<div class="hd2"><b>기상특보</b></div><div class="al-none">불러오지 못했다 — ${ALERTS.err}</div>`; renderLyIcons(); return; }
   // 얇은 세로 줄 — 한 특보가 두 줄: 그림 · 이름(등급 색) / 어디(작게)
   const preOn = SET.al_pre !== false, nPre = new Set(ALERTS.pending.filter(x => x.kind === "pre").map(p => `${p.name}|${p.when}`)).size;
   const rows = alRows().filter(r => !selOn() || r.sigs.split(",").some(isSel)).map(r => `<div class="al${r.lv === "pre" ? " pre" : ""}"${r.sigs ? ` data-s="${r.sigs}"` : ""}>`
     + `<b style="color:var(--at-${r.lv})">${WX.badge(r.name, r.lv)}<span>${r.name}${r.k === "pre" ? " 예비특보" : ""}${r.tg ? ` <span class="tg">${r.tg}</span>` : ""}</span></b>`
     + `<span class="where">${r.when ? `<i>${r.when}</i><br>` : ""}${r.where}</span></div>`);
-  const bt = ALERTS.base ? String(ALERTS.base).slice(11, 16) : "—";
+  const at = alAt(), bt = at.t;
+  box.classList.toggle("old", at.old);
   const nKind = alLand().length + alSea().length;
   // 평소엔 아이콘만(지도 북서쪽 함양·거창을 가리지 않게). 아이콘이나 머리를 누르면 닫힌다
   TIPS.set("al-now", (ALERTS.calc
@@ -1380,9 +1394,10 @@ function renderAlertLegend() {
          여기에만 — 발효 예상 날짜 · 시간대와 함께.`)
     + `<br>지도 왼쪽 빈자리에 얇게 세로로 — 펼쳐 두면 지도가 그 오른쪽으로 비켜 선다. 특보 아이콘(또는 이 머리)을 누르면 접힌다.`);
   box.innerHTML = `<div class="hd2" id="al-hd" title="끌어서 옮기기(이 화면에 기억, 두 번 누르면 제자리) · ✕ 접기 — 지도가 다시 넓어진다"><b>기상특보${ALERTS.calc ? " · 산출" : ""}</b><i class="inf" data-tip="al-now">i</i>${ALERTS.calc ? "" : '<button type="button" id="al-snd"></button>'}<i class="fd" title="접기">✕</i></div>`
-    + `<div class="hd3"><span>${nKind ? `${nKind}종 · ` : ""}${test ? "테스트 · " : ""}${ALERTS.calc ? "" : "조회 "}${bt}</span>`
+    + `<div class="hd3">` + (at.old ? `<span class="oldt">조회 ${at.at}<br>${at.ago}${nKind ? ` · ${nKind}종` : ""}</span>`
+      : `<span>${nKind ? `${nKind}종 · ` : ""}${test ? "테스트 · " : ""}${ALERTS.calc ? "" : "조회 "}${bt}</span>`)
     + (ALERTS.calc ? "" : `<label class="alp" title="예비특보(태풍 · 호우 …) 보이기 — 끄면 발효 중 · 발효 예정만(화면 모두 같이)"><input type="checkbox" id="al-pre"${preOn ? " checked" : ""}>예비${nPre ? ` ${nPre}` : ""}</label>`) + `</div>`
-    + (rows.length ? rows.join("") : `<div class="al-none">${ALERTS.calc ? "호우 기준을 넘은 시군 없음" : "발효 중인 특보 없음"}</div>`);
+    + (rows.length ? rows.join("") : `<div class="al-none">${ALERTS.calc ? "호우 기준을 넘은 시군 없음" : alNone(ALERTS.base)}</div>`);
   $("al-hd").querySelector(".fd").onclick = ev => { ev.stopPropagation(); setAlOpen(false); };
   if ($("al-snd")) { beepIcon(); $("al-snd").onclick = ev => { if (ev.detail) ev.currentTarget.blur(); setPing(null, PING_SND ? 0 : 2); if (PING_SND) alertBeep(); }; }
   if ($("al-pre")) $("al-pre").onchange = ev => { SET.al_pre = ev.target.checked; saveSetting({ al_pre: SET.al_pre }); renderAlertLegend(); swAlertsNew(); };
