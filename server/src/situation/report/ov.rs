@@ -5,10 +5,13 @@ use serde_json::Value;
 
 use super::R;
 use crate::{
-    clock, forecast,
+    clock,
+    forecast::{self, Have},
     gridcalc::{self, Asked},
     meeting::SIGUN_FULL,
-    situation::{alert_data, found, groups, num::Num, put, text, watch::outlook_inputs},
+    situation::{
+        alert_data, data_warn, found, groups, num::Num, put, rain_old, text, watch::outlook_inputs,
+    },
 };
 
 pub(in crate::situation) struct Row {
@@ -50,12 +53,25 @@ pub(in crate::situation) struct Ov {
     pub stage: Value,
     pub rows: Vec<Row>,
     pub computed: bool,
+    /// 예보를 얼마나 쥐고 있나
+    pub have: Have,
+    /// 늦거나 빠진 자료의 글(정상이면 비어 있다)
+    pub warn: Vec<String>,
+    /// 특보 · 초단기예보 · 강수 가운데 하나라도 지금 것이 없다 — '해당 없음' 을 말할 수 없다
+    pub blind: bool,
 }
 
 impl Ov {
     /// (o["stage"] or {}).get("stage")
     pub fn stage_name(&self) -> Option<&str> {
         self.stage.get("stage").and_then(Value::as_str)
+    }
+    /// 초단기예보에 비가 없을 때의 글 — 예보를 못 받았으면 '없음' 이라 하지 않는다
+    pub fn no_rain_fc(&self) -> String {
+        self.have.vsrt_miss().map_or_else(
+            || "비 예보 거의 없음".to_owned(),
+            |m| format!("{m} — 확인 필요"),
+        )
     }
 }
 
@@ -105,6 +121,7 @@ pub(in crate::situation) fn overview(r: &R) -> anyhow::Result<Option<Ov>> {
         return Ok(None);
     };
     let fc = forecast::forecast(cx.con, 6, clock::now(), None)?;
+    let have = Have::read(cx.con, &fc, clock::now())?;
     let mut fcs: Vec<(String, &Value)> = Vec::new();
     for x in fc
         .get("sigun")
@@ -117,7 +134,7 @@ pub(in crate::situation) fn overview(r: &R) -> anyhow::Result<Option<Ov>> {
         };
         put(&mut fcs, s.to_owned(), x);
     }
-    let Some(al) = alert_data(cx.con)? else {
+    let Some((al, age)) = alert_data(cx.con)? else {
         return Ok(None);
     };
     let Some(gs) = groups(&al) else {
@@ -174,8 +191,17 @@ pub(in crate::situation) fn overview(r: &R) -> anyhow::Result<Option<Ov>> {
             .iter()
             .find(|(k, _)| k == sg)
             .map_or(&empty, |(_, v)| v);
-        let Some(ol) = text::outlook(&al_t, &pd_t, [&sh[0], &sh[1]], v3, z(fsum), z(fpeak), now)
-        else {
+        let Some(ol) = text::outlook(
+            &al_t,
+            &pd_t,
+            [&sh[0], &sh[1]],
+            v3,
+            z(fsum),
+            z(fpeak),
+            now,
+            &age,
+            &have,
+        ) else {
             return Ok(None);
         };
         out.push(Row {
@@ -234,6 +260,9 @@ pub(in crate::situation) fn overview(r: &R) -> anyhow::Result<Option<Ov>> {
         stage: stages["do"].clone(),
         rows: out,
         computed: al.get("computed").is_some_and(text::truthy),
+        warn: data_warn(&w, &age, &have, &cx.mem.river, clock::now()),
+        blind: age.late || have.n == 0 || rain_old(&w["tm"], clock::now()).is_some(),
+        have,
     }))
 }
 

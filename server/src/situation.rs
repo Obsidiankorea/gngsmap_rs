@@ -36,11 +36,14 @@ use axum::{
     response::Response,
 };
 use chrono::{Duration, NaiveDateTime};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 
 use crate::{
-    AppState, clock, cpyjson, forecast,
+    AppState,
+    alertage::{self, Age},
+    clock, cpyjson,
+    forecast::{self, Have},
     gridcalc::{self, Asked},
     meeting::SIGUN_FULL,
     ported, proxy, query,
@@ -430,36 +433,13 @@ fn found(cx: &Ctx, sigun: &str) -> Option<Found> {
 
 // ── 입력 ────────────────────────────────────────────────────────────
 
-/// 특보 스냅숏의 data(파이썬 판 `_get("/api/alerts").get("data") or {}`) — 모양이 애매하면 None
-fn alert_data(con: &Connection) -> anyhow::Result<Option<Map<String, Value>>> {
-    let row: Option<Option<String>> = con
-        .query_row(
-            "SELECT payload FROM snapshot WHERE kind='alerts' ORDER BY base_time DESC LIMIT 1",
-            [],
-            |r| {
-                Ok(match r.get_ref(0)? {
-                    rusqlite::types::ValueRef::Text(t) => {
-                        std::str::from_utf8(t).ok().map(str::to_owned)
-                    }
-                    _ => None,
-                })
-            },
-        )
-        .optional()?;
-    let data = match row {
-        None => return Ok(Some(Map::new())),
-        Some(None) => return Ok(None),
-        Some(Some(p)) => match cpyjson::loads(&p) {
-            Ok(v) if !v.has_lone() => match to_json_val(&v) {
-                Some(v) => v,
-                None => return Ok(None),
-            },
-            _ => return Ok(None),
-        },
+/// 특보 스냅숏의 data(파이썬 판 `_get("/api/alerts").get("data") or {}`)와 그 나이 — 모양이 애매하면 None
+fn alert_data(con: &Connection) -> anyhow::Result<Option<(Map<String, Value>, Age)>> {
+    let Some((v, age)) = alertage::read(con)? else {
+        return Ok(None);
     };
-    Ok(match data {
-        Value::Object(o) => Some(o),
-        x if !text::truthy(&x) => Some(Map::new()),
+    Ok(match to_json_val(&v) {
+        Some(Value::Object(o)) => Some((o, age)),
         _ => None,
     })
 }
@@ -496,8 +476,36 @@ fn groups(data: &Map<String, Value>) -> Option<Vec<Group<'_>>> {
     Some(out)
 }
 
+/// 하천 수위가 이만큼(분) 묵었으면 지금 값이 아니다 — `river` 의 '오래됨' 과 같은 문턱. 그 표시는 받는 순간에 정해져
+/// 수집이 멈추면 붙지 않으므로 볼 때마다 잰 시각으로 다시 센다
+const RIVER_OLD_MIN: i64 = 90;
+/// 이만큼(시간) 넘게 끊긴 관측소는 오래전에 멈춘 곳이라 '받지 못함' 에 적지 않는다(늘 떠 있지 않게)
+const RIVER_GONE_H: i64 = 24;
+
+/// 잰 시각이 묵었으면 (그 시각, '14:10' — 다른 날이면 '12.26. 17:10')
+fn river_late(s: &Value, now: NaiveDateTime) -> Option<(NaiveDateTime, String)> {
+    let t = NaiveDateTime::parse_from_str(s.get("t")?.as_str()?, "%Y%m%d%H%M").ok()?;
+    (now - t > Duration::minutes(RIVER_OLD_MIN)).then(|| (t, hm_of(t, now)))
+}
+
+/// '14:10' — 다른 날이면 '12.26. 17:10'
+fn hm_of(t: NaiveDateTime, now: NaiveDateTime) -> String {
+    let same = t.date() == now.date();
+    t.format(if same { "%H:%M" } else { "%-m.%-d. %H:%M" })
+        .to_string()
+}
+
+/// 홍수통제소 자료 자체(`/api/river` 의 at)를 오래 못 받았으면 그 마지막 때. 받은 적이 없으면(at 없음) 줄도 없어 따지지 않는다
+fn river_old(st: &Value, now: NaiveDateTime) -> Option<String> {
+    let at = st.get("at")?.as_str()?;
+    let t = NaiveDateTime::parse_from_str(at, "%Y-%m-%dT%H:%M:%S%.f").ok()?;
+    (now - t > Duration::minutes(RIVER_OLD_MIN)).then(|| hm_of(t, now))
+}
+
 /// 파이썬 판 river_of — (situation 의 river 값, ladders 가 보는 것). 자료가 없으면 (null, None).
-fn river_of(st: &Value, sigun: &str) -> Option<(Value, Option<ladder::River>)> {
+/// 대표는 지금 값이 있는 곳에서 고른다. 하루 안에 끊긴 곳이 더 높은 단계였으면 그 값을 잰 시각과 함께 남기고(`late`),
+/// 그 밖에 끊긴 곳은 `gone` 에 이름만 — 한 곳이 늦다고 시군 전체를 모름으로 하지 않는다.
+fn river_of(st: &Value, sigun: &str, now: NaiveDateTime) -> Option<(Value, Option<ladder::River>)> {
     let all = st.get("rows")?.as_array()?;
     let mut rows = Vec::new();
     for s in all {
@@ -522,19 +530,39 @@ fn river_of(st: &Value, sigun: &str) -> Option<(Value, Option<ladder::River>)> {
         let gap = Num::opt(s.get("gap"))?;
         rows.push((s, stage, gap));
     }
-    let Some(first) = rows.first() else {
-        return Some((Value::Null, None));
-    };
     // max(rows, key=(stage, -(gap if gap is not None else 99))) — 같으면 앞의 것
     let key = |r: &(&Value, i64, Option<Num>)| (r.1, -(r.2.map_or(99.0, Num::f)));
-    let mut b = first;
-    for r in &rows[1..] {
-        let (kb, kr) = (key(b), key(r));
-        if kr.0 > kb.0 || (kr.0 == kb.0 && kr.1 > kb.1) {
-            b = r;
-        }
-    }
+    let best = |late: bool| {
+        rows.iter()
+            .filter(|r| river_late(r.0, now).is_some() == late)
+            .reduce(|b, r| {
+                let (kb, kr) = (key(b), key(r));
+                if kr.0 > kb.0 || (kr.0 == kb.0 && kr.1 > kb.1) {
+                    r
+                } else {
+                    b
+                }
+            })
+    };
+    let recent = |s: &Value| {
+        river_late(s, now).is_some_and(|(t, _)| now - t <= Duration::hours(RIVER_GONE_H))
+    };
+    let (b, fresh) = match (best(false), best(true)) {
+        (None, None) => return Some((Value::Null, None)),
+        (Some(b), Some(l)) if l.1 >= 1 && l.1 > b.1 && recent(l.0) => (l, true),
+        (Some(b), _) => (b, true),
+        (None, Some(l)) => (l, false),
+    };
     let (s, stage, _) = *b;
+    let late = river_late(s, now).map(|(_, t)| t);
+    // 지금 값이 있는 곳이 있을 때만 — 모두 끊겼으면 대표 한 줄로 충분하다
+    let gone: Vec<Value> = rows
+        .iter()
+        .filter(|r| fresh && !std::ptr::eq(r.0, s) && recent(r.0))
+        .filter_map(|r| {
+            Some(json!({"name": r.0.get("name")?, "late": river_late(r.0, now)?.1, "stage": r.1}))
+        })
+        .collect();
     let mut dams = Vec::new();
     for d in all {
         if d.get("kind")? == "wl" {
@@ -549,6 +577,9 @@ fn river_of(st: &Value, sigun: &str) -> Option<(Value, Option<ladder::River>)> {
         for k in ["name", "out", "inf", "rise", "up"] {
             m.insert(k.into(), d.get(k).cloned().unwrap_or(Value::Null));
         }
+        if let Some((_, t)) = river_late(d, now) {
+            m.insert("late".into(), json!(t));
+        }
         dams.push(Value::Object(m));
     }
     let thr: Vec<Option<Num>> = s
@@ -559,8 +590,14 @@ fn river_of(st: &Value, sigun: &str) -> Option<(Value, Option<ladder::River>)> {
         .collect::<Option<_>>()?;
     let wl = Num::opt(Some(s.get("v")?))?;
     let name = s.get("name")?.as_str()?.to_owned();
-    let v = json!({"stage": stage, "name": name, "wl": s.get("v")?, "thr": s.get("thr")?, "gap": s.get("gap"),
+    let mut v = json!({"stage": stage, "name": name, "wl": s.get("v")?, "thr": s.get("thr")?, "gap": s.get("gap"),
                    "d1h": s.get("d1h"), "t": s.get("t"), "n": rows.len(), "dams": dams});
+    if let Some(t) = &late {
+        v["late"] = json!(t);
+    }
+    if !gone.is_empty() {
+        v["gone"] = json!(gone);
+    }
     Some((
         v,
         Some(ladder::River {
@@ -568,8 +605,46 @@ fn river_of(st: &Value, sigun: &str) -> Option<(Value, Option<ladder::River>)> {
             name,
             wl,
             thr,
+            late: late.is_some(),
+            old: river_old(st, now).is_some(),
         }),
     ))
+}
+
+/// 강수 자료가 이만큼(분) 묵었으면 지금 비가 아니다(정시 격자 한 시간 + 늦은 도착)
+const RAIN_OLD_MIN: i64 = 90;
+
+/// 강수 자료가 멈췄으면 '강수 자료를 12.26. 17:10 뒤로 받지 못함' — `tm` 은 emdwin 답의 격자 시각
+fn rain_old(tm: &Value, now: NaiveDateTime) -> Option<String> {
+    let t = tm.as_str().and_then(gridcalc::fixed)?;
+    (now - t > Duration::minutes(RAIN_OLD_MIN))
+        .then(|| format!("강수 자료를 {} 뒤로 받지 못함", t.format("%-m.%-d. %H:%M")))
+}
+
+/// 강수 자료가 멈췄거나 정시가 빠졌으면 그 글 — 정상이면 비어 있다. `w` 는 emdwin 답(`tm` · `miss`).
+/// 판정은 막지 않는다(낮을 수 있다고만 알린다).
+fn rain_warn(w: &Value, now: NaiveDateTime) -> Vec<String> {
+    let mut out: Vec<String> = rain_old(&w["tm"], now).into_iter().collect();
+    // 24시간 안에 빠졌으면 48시간도 빠진 것이라 하나만 적는다
+    if let Some((h, n)) = [24, 48].into_iter().find_map(|h| {
+        let n = w["miss"][format!("{h}h")].as_i64()?;
+        (n > 0).then_some((h, n))
+    }) {
+        out.push(format!(
+            "정시 강수 {h}시간 중 {n}시간 빠짐 — 실제보다 낮을 수 있음"
+        ));
+    }
+    out
+}
+
+/// 판정에 쓴 자료 가운데 오래됐거나 빠진 것 모두 — 화면 · 보고 머리에 한 줄로(정상이면 비어 있다)
+fn data_warn(w: &Value, age: &Age, have: &Have, river: &Value, now: NaiveDateTime) -> Vec<String> {
+    let mut out: Vec<String> = age.miss().into_iter().collect();
+    out.extend(rain_warn(w, now));
+    out.extend(have.vsrt_miss());
+    out.extend(have.short_miss());
+    out.extend(river_old(river, now).map(|t| format!("하천 수위를 {t} 뒤로 받지 못함")));
+    out
 }
 
 /// 파이썬 판 flood_of — river.flood()(높은 단계 · 이른 발표 먼저, 낙동강 위쪽 빼고) 가운데 그 시군 것
@@ -613,7 +688,7 @@ fn flood_of(st: &Value, sigun: &str) -> Option<Vec<Value>> {
     Some(out)
 }
 
-/// 파이썬 판 judge.slide_of + _pred_lv — 산림청 예측정보 시군 단계(2시간 안에 받았을 때만)
+/// 파이썬 판 judge.slide_of + _pred_lv — 산림청 예측정보 시군 단계(묵지 않았을 때만 — `landslide::old`)
 fn pred_lv(st: &Value, sigun: &str, now: NaiveDateTime) -> Option<Option<Num>> {
     let at = st.get("at")?.as_object()?;
     // slide_of — 정렬은 모든 줄의 lv 를 본다
@@ -672,7 +747,7 @@ fn pred_lv(st: &Value, sigun: &str, now: NaiveDateTime) -> Option<Option<Num>> {
     if got.len() != 19 && got.len() != 26 {
         return None;
     }
-    if now - t > Duration::seconds(7200) {
+    if landslide::old(t, now) {
         return Some(None);
     }
     // (sl.get("pred") or {}).get("lv") or 0
@@ -773,6 +848,10 @@ struct Sit {
     rv: Option<ladder::River>,
     fld_lv: Vec<Num>,
     plv: Option<Num>,
+    /// 특보를 언제 확인했나
+    age: Age,
+    /// 예보를 얼마나 쥐고 있나
+    have: Have,
 }
 
 fn build_sit(cx: &Ctx, sigun: &str, o: &Opts) -> anyhow::Result<Option<Sit>> {
@@ -840,6 +919,7 @@ fn build_sit(cx: &Ctx, sigun: &str, o: &Opts) -> anyhow::Result<Option<Sit>> {
     }
 
     let fc = forecast::forecast(cx.con, 6, clock::now(), Some(sigun))?;
+    let have = Have::read(cx.con, &fc, clock::now())?;
     let mut fce: Vec<(String, &Value)> = Vec::new();
     for e in fc
         .get("emd_sigun")
@@ -858,7 +938,7 @@ fn build_sit(cx: &Ctx, sigun: &str, o: &Opts) -> anyhow::Result<Option<Sit>> {
         return Ok(None);
     };
 
-    let Some(al) = alert_data(cx.con)? else {
+    let Some((al, age)) = alert_data(cx.con)? else {
         return Ok(None);
     };
     let Some(gs) = groups(&al) else {
@@ -886,7 +966,7 @@ fn build_sit(cx: &Ctx, sigun: &str, o: &Opts) -> anyhow::Result<Option<Sit>> {
         Some(_) => return Ok(None),
     };
 
-    let Some((rv_json, rv)) = river_of(&cx.mem.river, sigun) else {
+    let Some((rv_json, rv)) = river_of(&cx.mem.river, sigun, clock::now()) else {
         return Ok(None);
     };
     let Some(fld) = flood_of(&cx.mem.river, sigun) else {
@@ -1059,8 +1139,16 @@ fn build_sit(cx: &Ctx, sigun: &str, o: &Opts) -> anyhow::Result<Option<Sit>> {
             hours,
             labels: hl,
         };
-        let Some(lad) = ladder::ladders(&inp, rules, night, &mine, rv.as_ref(), &fld_lv, plv)
-        else {
+        let Some(lad) = ladder::ladders(
+            &inp,
+            rules,
+            night,
+            &mine,
+            age.late,
+            rv.as_ref(),
+            &fld_lv,
+            plv,
+        ) else {
             return Ok(None);
         };
         let lad: Vec<(&'static str, Vec<Value>)> = lad
@@ -1186,6 +1274,8 @@ fn build_sit(cx: &Ctx, sigun: &str, o: &Opts) -> anyhow::Result<Option<Sit>> {
         fcmax,
         pkmax,
         now,
+        &age,
+        &have,
     ) else {
         return Ok(None);
     };
@@ -1202,7 +1292,11 @@ fn build_sit(cx: &Ctx, sigun: &str, o: &Opts) -> anyhow::Result<Option<Sit>> {
     };
     let tide_txt = match &tide_row {
         None => None,
-        Some(t) => match text::tide_text(t, fcmax, cx.mem.tide.get("spring")) {
+        Some(t) => match text::tide_text(
+            t,
+            (have.n > 0).then_some((have.n, fcmax)),
+            cx.mem.tide.get("spring"),
+        ) {
             Some(x) => x,
             None => return Ok(None),
         },
@@ -1267,13 +1361,24 @@ fn build_sit(cx: &Ctx, sigun: &str, o: &Opts) -> anyhow::Result<Option<Sit>> {
         ],
         "wiki": wiki,
     });
+    let warn = data_warn(&w, &age, &have, &cx.mem.river, clock::now());
+    let warn_rain = rain_warn(&w, clock::now());
+    if let Some(o) = out.as_object_mut() {
+        age.put(o);
+        o.insert("fc_n".into(), json!(have.n));
+        o.insert("warn".into(), json!(warn));
+        o.insert("warn_rain".into(), json!(warn_rain));
+    }
     let bf = Brief {
         top: 4,
         sigun,
         tm: &tm,
         night,
+        rain_warn: &warn_rain,
         alerts: &mine,
         pending: &pend,
+        age: &age,
+        have: &have,
         outlook: &ol,
         tide: tide_txt.as_deref(),
         stage: &stage,
@@ -1299,6 +1404,8 @@ fn build_sit(cx: &Ctx, sigun: &str, o: &Opts) -> anyhow::Result<Option<Sit>> {
         rv,
         fld_lv,
         plv,
+        age,
+        have,
     }))
 }
 
@@ -1312,8 +1419,11 @@ struct Brief<'a> {
     sigun: &'a str,
     tm: &'a str,
     night: bool,
+    rain_warn: &'a [String],
     alerts: &'a [String],
     pending: &'a [Value],
+    age: &'a Age,
+    have: &'a Have,
     outlook: &'a text::Outlook,
     tide: Option<&'a str>,
     stage: &'a Value,
@@ -1347,6 +1457,7 @@ fn brief(s: &Brief) -> Option<String> {
             ""
         }
     )];
+    out.extend(s.rain_warn.iter().map(|x| format!("※ {x}")));
     let al = if s.alerts.is_empty() {
         "없음".to_owned()
     } else {
@@ -1358,7 +1469,7 @@ fn brief(s: &Brief) -> Option<String> {
         let names: Option<Vec<&str>> = s.pending.iter().map(|p| p.get("name")?.as_str()).collect();
         format!(" · 예비 {}", names?.join(", "))
     };
-    out.push(format!("특보: {al}{pd}"));
+    out.push(format!("특보: {}", s.age.text(&format!("{al}{pd}"))));
     out.push(s.outlook.text());
     if let Some(t) = s.tide.filter(|t| !t.is_empty()) {
         out.push(t.to_owned());
@@ -1432,7 +1543,12 @@ fn brief(s: &Brief) -> Option<String> {
             .ante
             .map_or(String::new(), |a| format!(" · 선행 5일 {}", a.g()));
         let fc = match e.fc6h {
-            Some(f) => format!("앞으로 6h {}(최대 {}/h)", f.repr(), repr_opt(e.fc_peak)),
+            Some(f) => format!(
+                "앞으로 {}h {}(최대 {}/h)",
+                s.have.hours(),
+                f.repr(),
+                repr_opt(e.fc_peak)
+            ),
             None => "앞으로 6h 예측 자료 없음".to_owned(),
         };
         let risk = e
@@ -1547,6 +1663,103 @@ mod tests {
         std::fs::remove_file(dir.join("runtime.json")).unwrap();
         assert!(!runtime::ai_nocache(&dir), "파일 없음");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn t(s: &str) -> NaiveDateTime {
+        NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap()
+    }
+
+    /// 수위 — 끊긴 관측소의 값을 '지금 정상' 으로 쓰지 않는다. 지금 값이 있는 곳에서 고르고, 끊긴 곳은 이름으로 남긴다
+    #[test]
+    fn river_uses_stations_that_still_answer() {
+        let wl = |name: &str, stage: i64, gap: f64, t: &str| {
+            json!({"kind": "wl", "sigun": "진주", "name": name, "stage": stage, "gap": gap, "t": t, "v": 2.1, "d1h": 0.0,
+                   "thr": [3.0, 4.0, 5.0, 6.0]})
+        };
+        let st = |rows: Vec<Value>| json!({"at": "2026-12-26T17:00:00", "rows": rows});
+        let now = t("2026-12-26 17:20");
+        // 다 받은 때 — 단계 · 여유로 고르고 새 칸이 붙지 않는다(정상일 때 그대로)
+        let ok = st(vec![
+            wl("가교", 0, 2.0, "202612261700"),
+            wl("나교", 0, 0.5, "202612261710"),
+        ]);
+        let (v, r) = river_of(&ok, "진주", now).unwrap();
+        assert_eq!(v["name"], "나교");
+        assert!(v.get("late").is_none() && v.get("gone").is_none());
+        let r = r.unwrap();
+        assert!(!r.late && !r.old);
+        // 여유가 가장 적던 곳이 3시간 전에 끊김 — 지금 값이 있는 곳을 대표로, 끊긴 곳은 gone 에
+        let part = st(vec![
+            wl("가교", 0, 2.0, "202612261700"),
+            wl("나교", 0, 0.5, "202612261410"),
+        ]);
+        let (v, _) = river_of(&part, "진주", now).unwrap();
+        assert_eq!(v["name"], "가교");
+        assert_eq!(
+            v["gone"],
+            json!([{"name": "나교", "late": "14:10", "stage": 0}])
+        );
+        // 끊긴 곳이 주의보였으면 놓지 않는다 — 언제 값인지 붙여 남긴다
+        let high = st(vec![
+            wl("가교", 0, 2.0, "202612261700"),
+            wl("나교", 2, 0.5, "202612261410"),
+        ]);
+        let (v, r) = river_of(&high, "진주", now).unwrap();
+        assert_eq!(
+            (v["name"].as_str(), v["late"].as_str()),
+            (Some("나교"), Some("14:10"))
+        );
+        assert!(r.unwrap().late);
+        // 몇 달 전에 멈춘 관측소는 '받지 못함' 에 적지 않는다(늘 떠 있지 않게)
+        let dead = st(vec![
+            wl("가교", 0, 2.0, "202612261700"),
+            wl("나교", 0, 0.5, "202609010000"),
+        ]);
+        let (v, _) = river_of(&dead, "진주", now).unwrap();
+        assert!(v.get("gone").is_none());
+        // 통째로 끊김 — 다른 날이면 날짜까지
+        let (v, r) = river_of(&ok, "진주", t("2026-12-27 20:00")).unwrap();
+        assert_eq!(v["late"], "12.26. 17:10");
+        assert!(r.unwrap().old);
+        assert_eq!(river_old(&ok, now), None);
+        assert_eq!(
+            river_old(&ok, t("2026-12-27 20:00")).as_deref(),
+            Some("12.26. 17:00")
+        );
+    }
+
+    /// 강수 · 예보 · 특보 · 수위 가운데 못 받은 것만 적는다 — 다 받은 날은 비어 있다
+    #[test]
+    fn warn_only_what_is_missing() {
+        let now = t("2026-12-26 17:20");
+        let w = |tm: &str, h24: i64, h48: i64| json!({"tm": tm, "miss": {"24h": h24, "48h": h48}});
+        let fc = json!({"tmfc": "202612261700", "labels": ["18시", "19시", "20시", "21시", "22시", "23시"]});
+        let have = Have::of(&fc, Some("2026122614".into()), now);
+        let age = |s: &str| Age::new(Some(t(s)), now, 30);
+        let rv = json!({"at": "2026-12-26T17:10:00", "rows": []});
+        let all = |w: &Value, a: &str, h: &Have| data_warn(w, &age(a), h, &rv, now);
+        assert!(all(&w("202612261710", 0, 0), "2026-12-26 17:18", &have).is_empty());
+        assert_eq!(
+            rain_warn(&w("202612261710", 5, 5), now),
+            ["정시 강수 24시간 중 5시간 빠짐 — 실제보다 낮을 수 있음"]
+        );
+        assert_eq!(
+            rain_warn(&w("202612261710", 0, 3), now),
+            ["정시 강수 48시간 중 3시간 빠짐 — 실제보다 낮을 수 있음"]
+        );
+        assert_eq!(
+            rain_warn(&w("202612261000", 0, 0), now),
+            ["강수 자료를 12.26. 10:00 뒤로 받지 못함"]
+        );
+        let none = Have::of(&json!({"tmfc": null, "labels": []}), None, now);
+        assert_eq!(
+            all(&w("202612261710", 0, 0), "2026-12-26 10:00", &none),
+            [
+                "특보 조회 실패(마지막 확인 12.26. 10:00) — 날씨누리에서 확인",
+                "초단기예보를 받지 못함",
+                "단기예보를 받지 못함",
+            ]
+        );
     }
 
     #[test]

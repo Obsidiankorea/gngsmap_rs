@@ -2195,6 +2195,7 @@ fn grid_response(fr: &Frame, arr: &[f64]) -> Res<Response> {
             ("case", "x-grid-case"),
             ("n", "x-grid-n"),
             ("n_gn", "x-grid-ngn"),
+            ("drop", "x-grid-drop"),
             ("live", "x-grid-live"),
         ] {
             if let Some(v) = fr.fields.get(k) {
@@ -2219,7 +2220,13 @@ pub(crate) fn aws_local(layer: &str, st: &Value, sigun: bool) -> anyhow::Result<
     let Some(m) = st.as_object() else {
         return Ok(None);
     };
-    let Ok(pts) = emdwin::station_pts(m, &["ok", "part"]) else {
+    // 누적 면은 빠진 시간이 많은 관측소를 뺀다(서버와 같게)
+    let got = if layer == "aws" {
+        emdwin::kept_pts(m).map(|k| (k.pts, k.drop))
+    } else {
+        emdwin::station_pts(m, &["ok", "part"]).map(|p| (p, 0))
+    };
+    let Ok((pts, drop)) = got else {
         return Ok(None);
     };
     let Some(arr) = emdwin::idw_surface(&pts) else {
@@ -2233,6 +2240,9 @@ pub(crate) fn aws_local(layer: &str, st: &Value, sigun: bool) -> anyhow::Result<
     ]);
     if layer == "aws" {
         f.insert("from".into(), st["from"].clone());
+        if drop > 0 {
+            f.insert("drop".into(), json!(drop));
+        }
     }
     if let Some(l) = st.get("live").filter(|l| !l.is_null()) {
         f.insert("live".into(), l.clone());

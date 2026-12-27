@@ -20,6 +20,7 @@ use axum::{
     http::{HeaderMap, Method},
     response::Response,
 };
+use chrono::{NaiveDateTime, TimeDelta};
 use serde_json::{Map, Value, json};
 
 use super::{
@@ -29,7 +30,7 @@ use super::{
     text::{py_str, truthy},
 };
 use crate::{
-    AppState, geocode,
+    AppState, clock, geocode,
     gridcalc::Asked,
     gridnum::{GEO, hr_xy},
     meeting::{SIGUN_FULL, fmt_g},
@@ -377,6 +378,7 @@ fn relad(row: &Obj, s: &S, night: bool) -> Result<Vec<(&'static str, Vec<Value>)
         s.rules,
         night,
         &sit.mine,
+        sit.age.late,
         sit.rv.as_ref(),
         &sit.fld_lv,
         sit.plv,
@@ -715,6 +717,11 @@ fn slide_word(rule: &str) -> Option<&'static str> {
     None
 }
 
+/// '산사태 경보 발령 시' 꼴 기준인데 산림청 자료를 오래 못 받았나 — '발령 없음' 이라고 말할 수 없는 때
+fn slide_unk(rule: &str, sl: &Value) -> bool {
+    slide_word(rule).is_some() && sl.get("late").is_some_and(truthy)
+}
+
 /// judge.slide_site — '산사태 경보 발령 시' 꼴 기준이면 발령 중 100 · 아니면 0
 fn slide_site(rule: &str, sl: &Value) -> Result<Option<i64>, ()> {
     let Some(w) = slide_word(rule) else {
@@ -807,9 +814,14 @@ fn soil_site(rule: &str, plv: Option<Num>) -> Result<Value, ()> {
     Ok(json!({"need": need, "st": st, "lv": plv.map_or(Value::Null, Num::json), "now": now}))
 }
 
-/// judge.slide_of — 그 시군에 지금 걸린 산사태 예보 · 예측(산림청)
-fn slide_of(safety: &Value, sg: &str) -> Result<Value, ()> {
-    let on = |k: &str| -> Result<Value, ()> {
+/// 발령은 사흘 · 예측은 하루까지만 발령 중으로 본다 — 받을 때 정한 `on`(`crate::safety` 의 FCST_KEEP_H · PRED_KEEP_H)을 볼 때 다시 센다
+const SLIDE_ON_H: [(&str, i64); 2] = [("fcst", 72), ("pred", 24)];
+
+/// judge.slide_of — 그 시군에 지금 걸린 산사태 예보 · 예측(산림청).
+/// 둘 다 오래 못 받았으면(또는 받은 적이 없으면) `late` 에 마지막으로 받은 때(없으면 빈 글)를 붙인다 — '발령 없음' 이 아니라 '모름'.
+/// 묵었어도 아직 그 안의 발령은 거두지 않는다(그 지구를 목록 아래로 내리지 않는다).
+fn slide_of(safety: &Value, sg: &str, now: NaiveDateTime) -> Result<Value, ()> {
+    let on = |(k, keep): (&str, i64)| -> Result<Value, ()> {
         let mut xs: Vec<(f64, &Value)> = Vec::new();
         for x in safety.get(k).and_then(Value::as_array).ok_or(())? {
             xs.push((Num::of(x.get("lv").ok_or(())?).ok_or(())?.f(), x));
@@ -817,13 +829,28 @@ fn slide_of(safety: &Value, sg: &str) -> Result<Value, ()> {
         xs.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
         for (_, x) in xs {
             if x.get("sigun").ok_or(())? == sg && truthy(x.get("on").ok_or(())?) {
+                let gone = x
+                    .get("at")
+                    .and_then(Value::as_str)
+                    .and_then(|t| NaiveDateTime::parse_from_str(t, "%Y-%m-%d %H:%M").ok())
+                    .is_some_and(|t| now - t > TimeDelta::hours(keep));
+                if gone {
+                    continue;
+                }
                 let g = |k: &str| x.get(k).cloned().ok_or(());
                 return Ok(json!({"kind": g("kind")?, "lv": g("lv")?, "at": g("at")?}));
             }
         }
         Ok(Value::Null)
     };
-    Ok(json!({"fcst": on("fcst")?, "pred": on("pred")?}))
+    let [f, p] = SLIDE_ON_H;
+    let mut out = json!({"fcst": on(f)?, "pred": on(p)?});
+    let got = SLIDE_ON_H.map(|(k, _)| landslide::got(safety, k, now));
+    if got.iter().all(|g| g.is_none_or(|(_, late)| late)) {
+        let last = got.iter().flatten().map(|(at, _)| *at).max();
+        out["late"] = json!(last.unwrap_or("모름"));
+    }
+    Ok(out)
 }
 
 /// judge._ACC — 쌓이는 조건(가로축)의 이름
@@ -1359,8 +1386,8 @@ fn rows_with(j: &Job, sg: &str, g: Sit, a: &Sit) -> Result<(Vec<Obj>, Sit), ()> 
             }
         }
     }
-    let sl = slide_of(&j.cx.mem.safety, sg)?;
-    let ls_forest = landslide::forest(&j.cx.mem.safety, sg);
+    let sl = slide_of(&j.cx.mem.safety, sg, clock::now())?;
+    let ls_forest = landslide::forest(&j.cx.mem.safety, sg, clock::now());
     let plv = g.plv;
     let wl = terrain::wl_rows(&j.cx.mem.river);
     let res = j.cx.mem.safety.get("res");
@@ -1447,6 +1474,13 @@ fn rows_with(j: &Job, sg: &str, g: Sit, a: &Sit) -> Result<(Vec<Obj>, Sit), ()> 
                     v.insert("site".into(), json!(ss));
                     v.insert("site_slide".into(), json!(true));
                     v.insert("top".into(), t.max(Num::I(ss)).json());
+                    if slide_unk(rule, &sl) {
+                        // 묵은 '발령 없음' 은 0 이 아니라 모름(묵은 '발령 중' 은 값을 두고 표시만)
+                        if ss == 0 {
+                            v.insert("site".into(), Value::Null);
+                        }
+                        v.insert("site_unk".into(), json!(true));
+                    }
                 }
                 site_urgent(v, rule)?;
             }
@@ -1576,7 +1610,7 @@ fn ladder_list(rules: &Rules) -> Option<Vec<(&'static str, String, String, &'sta
         }
     };
     let mut out = Vec::new();
-    for (fam, cs) in ladder::ladders(&inp, rules, false, &[], None, &[], None)? {
+    for (fam, cs) in ladder::ladders(&inp, rules, false, &[], false, None, &[], None)? {
         for c in cs {
             let stage = c["stage"].as_str()?.to_owned();
             let rule = c["rule"].as_str()?.to_owned();
@@ -1632,6 +1666,33 @@ fn regions(rules: &Rules) -> Option<Value> {
     }))
 }
 
+/// 그 시군 하천에서 지금 값을 받지 못한 관측소들의 글('세천교 모름(14:10 값 2.10m), 남강교(13:50 뒤)') — 없으면 None
+fn river_miss(rv: &Value) -> Option<String> {
+    let mut xs = Vec::new();
+    if let Some(at) = rv.get("late").and_then(Value::as_str) {
+        let stage = usize::try_from(rv["stage"].as_i64()?).ok()?;
+        let wl = Num::of(&rv["wl"])?;
+        xs.push(format!(
+            "{} {}",
+            rv["name"].as_str()?,
+            super::text::late_stage(stage, wl, at)
+        ));
+    }
+    for x in rv
+        .get("gone")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        xs.push(format!(
+            "{}({} 뒤)",
+            x["name"].as_str()?,
+            x["late"].as_str()?
+        ));
+    }
+    (!xs.is_empty()).then(|| xs.join(", "))
+}
+
 /// judge.build — 판정 전체. None 이면 넘김
 pub(super) fn build(cx: &Ctx, m: &More, p: &Params) -> anyhow::Result<Option<Value>> {
     let Some(rows) = reply::dict_csv_bytes(cx.raw.to_vec()) else {
@@ -1640,7 +1701,7 @@ pub(super) fn build(cx: &Ctx, m: &More, p: &Params) -> anyhow::Result<Option<Val
     // 도 단위 산사태 위기경보 참고 추정 — 비율 기준은 위키 글에서(없으면 단계를 정하지 않는다)
     let alert_rows = crate::wiki::guide::alert_rows_at(cx.root);
     let names: Vec<&str> = SIGUN_FULL.iter().map(|(s, _)| *s).collect();
-    let ls_prov = landslide::province(&cx.mem.safety, alert_rows.as_deref(), &names);
+    let ls_prov = landslide::province(&cx.mem.safety, alert_rows.as_deref(), &names, clock::now());
     let job = Job {
         cx,
         m,
@@ -1657,6 +1718,8 @@ pub(super) fn build(cx: &Ctx, m: &More, p: &Params) -> anyhow::Result<Option<Val
     let min = Num::F(p.min);
     let (mut rows, mut chart, mut head, mut n_all) = (Vec::new(), Vec::new(), Value::Null, 0usize);
     let mut tm = Value::Null;
+    // 늦거나 빠진 자료 — 시군과 상관없는 값이라 마지막 시군 것을 쓴다(정상이면 warn 이 비어 있다)
+    let mut fresh = Obj::new();
     for sg in sgs {
         let Some((rs, g)) = rows_of(&job, sg)? else {
             return Ok(None);
@@ -1731,7 +1794,11 @@ pub(super) fn build(cx: &Ctx, m: &More, p: &Params) -> anyhow::Result<Option<Val
                     else {
                         return Ok(None);
                     };
-                    json!({"name": n, "v": v, "stage": s})
+                    let mut o = json!({"name": n, "v": v, "stage": s});
+                    if let Some((_, t)) = super::river_late(x, clock::now()) {
+                        o["late"] = json!(t);
+                    }
+                    o
                 }
             };
             let es = emd_rows(&g);
@@ -1745,23 +1812,43 @@ pub(super) fn build(cx: &Ctx, m: &More, p: &Params) -> anyhow::Result<Option<Val
                 }
                 Some(first_max(xs).unwrap_or(Num::I(0)))
             };
-            let later = |k: &str| -> Option<Num> {
+            let later = |k: &str| -> Option<Option<Num>> {
                 let mut xs = Vec::new();
                 for r in &es {
                     if let Some(l) = r.get("later").filter(|l| truthy(l)) {
                         xs.push(Num::of(l.get(k)?)?);
                     }
                 }
-                Some(first_max(xs).unwrap_or(Num::I(0)))
+                Some(first_max(xs))
             };
             let (Some(f6), Some(lt), Some(lm)) = (zmax("fc6h"), later("today"), later("tomorrow"))
             else {
                 return Ok(None);
             };
+            // 초단기예보를 하나도 못 받았으면 0㎜ 가 아니라 null, 그 뒤(단기예보)도 없으면 null
+            let f6 = if g.have.n == 0 {
+                Value::Null
+            } else {
+                f6.json()
+            };
+            let later = match (lt, lm) {
+                (Some(t), Some(m)) => json!({"today": t.json(), "tomorrow": m.json()}),
+                _ => Value::Null,
+            };
             head = json!({"alerts": gv["alerts"], "stage": gv["stage"], "tm": gv["tm"], "river": river,
-                          "fc6h": f6.json(), "later": {"today": lt.json(), "tomorrow": lm.json()}});
+                          "river_miss": river_miss(&gv["river"]), "fc6h": f6, "later": later});
         }
         tm = gv["tm"].clone();
+        for k in [
+            "alert_at",
+            "alert_late",
+            "fc_n",
+            "fc_tmfc",
+            "warn",
+            "warn_rain",
+        ] {
+            fresh.insert(k.into(), gv[k].clone());
+        }
         rows.extend(rs.into_iter().filter(|r| {
             Num::of(&r["reach"]).is_some_and(|x| x.ge(min))
                 || (p.keep.is_some() && r["id"].as_str() == p.keep.as_deref())
@@ -1795,11 +1882,17 @@ pub(super) fn build(cx: &Ctx, m: &More, p: &Params) -> anyhow::Result<Option<Val
     } else {
         Value::Null
     };
-    Ok(Some(json!({
+    let mut out = json!({
         "slide": slide, "landslide": ls_prov, "terrain_built": terrain::built(), "sigun": p.sigun, "k": p.k, "add_h": p.add_h, "add_24": p.add_24,
         "tm": tm, "rows": rows, "chart": chart, "head": head, "min": p.min, "n_all": n_all, "regions": regions,
         "computed_at": chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string(),
-    })))
+        // AWS 기준에서만 다른 것 — 관측소 자료의 빠짐과, 빠진 시간이 많아 면에서 뺀 곳 수
+        "warn_aws": super::rain_warn(&m.win_aws, clock::now()), "aws_drop": m.win_aws["drop"],
+    });
+    if let Some(o) = out.as_object_mut() {
+        o.extend(fresh);
+    }
+    Ok(Some(out))
 }
 
 mod gauge;

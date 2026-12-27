@@ -159,3 +159,59 @@ fn gauge_token() {
     assert_eq!(gauge::token_of("/r/a%20b/gauge"), None);
     assert_eq!(gauge::token_of("/r/abc/data"), None);
 }
+
+/// 산림청 자료를 3시간 넘게 못 받았으면 '발령 없음' 이 아니라 모름 — 그 안의 발령은 거두지 않는다
+#[test]
+fn slide_unknown_when_old() {
+    let t = |s: &str| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();
+    let safety = |got: Option<&str>, on: bool| {
+        json!({"at": {"pred": got, "fcst": got}, "pred": [],
+               "fcst": [{"sigun": "창원", "kind": "산사태주의보", "lv": 1, "at": "2026-07-01 09:00", "on": on}]})
+    };
+    let rule = "산사태 주의보 발령 시";
+    let now = t("2026-07-01 10:00");
+    // 막 받은 때 — 새 칸 없이 앞과 같다
+    let s = slide_of(
+        &safety(Some("2026-07-01T09:50:00.123456"), true),
+        "창원",
+        now,
+    )
+    .unwrap();
+    assert_eq!(
+        s,
+        json!({"fcst": {"kind": "산사태주의보", "lv": 1, "at": "2026-07-01 09:00"}, "pred": null})
+    );
+    assert!(!slide_unk(rule, &s));
+    // 네 시간 전에 받은 '발령 중' — 남겨 두되 모름을 단다
+    let s = slide_of(&safety(Some("2026-07-01T05:50:00"), true), "창원", now).unwrap();
+    assert_eq!(slide_site(rule, &s), Ok(Some(100)));
+    assert_eq!(s["late"], "2026-07-01T05:50:00");
+    // 네 시간 전에 받은 '없음' · 받은 적 없음
+    let s = slide_of(&safety(Some("2026-07-01T05:50:00"), false), "창원", now).unwrap();
+    assert!(slide_unk(rule, &s) && !slide_unk("시간당 30mm", &s));
+    let s = slide_of(&safety(None, false), "창원", now).unwrap();
+    assert_eq!(s["late"], "모름");
+    // 사흘 지난 발령은 '발령 중' 으로 남지 않는다
+    let s = slide_of(
+        &safety(Some("2026-07-01T09:50:00"), true),
+        "창원",
+        t("2026-07-04 10:00"),
+    )
+    .unwrap();
+    assert_eq!(s["fcst"], json!(null));
+}
+
+#[test]
+fn river_miss_names_stations() {
+    assert_eq!(
+        river_miss(&json!({"stage": 0, "name": "가교", "wl": 1.0})),
+        None
+    );
+    assert_eq!(river_miss(&json!(null)), None);
+    let rv = json!({"stage": 0, "name": "세천교", "wl": 2.1, "late": "14:10",
+                    "gone": [{"name": "남강교", "late": "13:50", "stage": 0}]});
+    assert_eq!(
+        river_miss(&rv).as_deref(),
+        Some("세천교 모름(14:10 값 2.10m), 남강교(13:50 뒤)")
+    );
+}

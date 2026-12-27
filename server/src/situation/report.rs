@@ -38,6 +38,7 @@ use serde_json::{Map, Value, json};
 use super::{Ctx, Emd, Mem, ask, build, compute, count, family_of, found, num::Num, text};
 use crate::{
     AppState,
+    alertage::{self, Age},
     cpyjson::{self, Val},
     meeting::SIGUN_FULL,
     ported, proxy, query, runtime,
@@ -272,6 +273,10 @@ impl Sit {
     fn flood(&self) -> &[Value] {
         self.v["flood"].as_array().map_or(&[], Vec::as_slice)
     }
+    /// '앞으로 6시간' 의 6 — 초단기예보가 몇 시간 치만 남았으면 그 수
+    fn hours(&self) -> u64 {
+        self.v["fc_n"].as_u64().filter(|n| *n > 0).unwrap_or(6)
+    }
     fn cbs(e: &Emd) -> bool {
         e.json.get("cbs") == Some(&Value::Bool(true))
     }
@@ -284,6 +289,8 @@ pub(super) struct R<'a> {
     /// 파이썬 판 datetime.now() — 이 컴퓨터 시계(사람이 바꾼 단계 · 할 일 24시간)
     local: NaiveDateTime,
     snow: Val,
+    /// 특보를 언제 확인했나
+    age: Age,
     river: river::River,
     ov: OnceCell<Option<Rc<Ov>>>,
     sits: RefCell<Vec<(&'static str, Rc<Sit>)>>,
@@ -329,6 +336,33 @@ impl<'a> R<'a> {
         Some(s)
     }
 
+    /// 판정에 쓴 자료 가운데 늦거나 빠진 것(정상이면 비어 있다) — 시군과 상관없는 값이라 먼저 셈한 것에서 읽는다
+    fn warn(&self) -> Vec<String> {
+        if let Some((_, s)) = self.sits.borrow().first() {
+            let xs = s.v["warn"].as_array().into_iter().flatten();
+            return xs.filter_map(Value::as_str).map(str::to_owned).collect();
+        }
+        self.ov().map(|o| o.warn.clone()).unwrap_or_default()
+    }
+
+    /// '없음' 꼴 글 — 받지 못한 자료가 있으면 '받은 자료로는 …'
+    fn none(&self, s: &str) -> String {
+        if self.warn().is_empty() {
+            s.to_owned()
+        } else {
+            format!("받은 자료로는 {s}")
+        }
+    }
+
+    /// 도 비상단계가 없을 때의 글('상시대비' 꼴) — 특보를 확인하지 못했으면 그렇게
+    fn no_stage(&self, s: &str) -> String {
+        if self.age.late {
+            format!("특보 {}", self.age.text(s))
+        } else {
+            s.to_owned()
+        }
+    }
+
     fn rule(&self, k: &str) -> i64 {
         self.cx.rules.get(k)
     }
@@ -354,7 +388,7 @@ impl<'a> R<'a> {
 
     /// ai.sigun_stage(sg, alerts, pending, ai.overrides().get(sg))
     fn sigun_stage(&self, sg: &str, al: &[&str], pd: &[&str]) -> Value {
-        stage::sigun_stage(sg, al, pd, &self.over)
+        stage::sigun_stage(sg, al, pd, &self.over, &self.age)
     }
 
     /// 위키 우려지역 — aireport._sites_by(sigun): {읍면동: [지구…]}(처음 나온 차례)
@@ -479,7 +513,10 @@ mod river {
     use serde_json::Value;
 
     use super::g;
-    use crate::situation::{num::Num, text};
+    use crate::{
+        clock,
+        situation::{RIVER_GONE_H, num::Num, river_late, text},
+    };
 
     const STAGES: [&str; 5] = ["정상", "관심", "주의보", "경보", "심각"];
 
@@ -527,7 +564,7 @@ mod river {
                     .then_with(|| a.1.cmp(&b.1))
             });
             let flood: Vec<Value> = fl.into_iter().map(|x| x.2).collect();
-            let summary = summary(&rows, &flood)?;
+            let summary = summary(&rows, &flood, clock::now())?;
             Some(River {
                 rows,
                 flood,
@@ -537,7 +574,11 @@ mod river {
     }
 
     /// river.summary() — Some(None) 은 자료 없음
-    fn summary(rows: &[Value], flood: &[Value]) -> Option<Option<Summary>> {
+    fn summary(
+        rows: &[Value],
+        flood: &[Value],
+        now: chrono::NaiveDateTime,
+    ) -> Option<Option<Summary>> {
         let mut wl = Vec::new();
         for s in rows {
             if s.get("kind")? != "wl" {
@@ -557,7 +598,12 @@ mod river {
             if !t0.filter(|t| t.truthy()).unwrap_or(Num::I(0)).f().lt(&30.0) {
                 continue;
             }
-            wl.push((s, stage));
+            // 묵은 값 — 하루 안에 끊긴 곳만 말한다(오래전에 멈춘 곳은 늘 떠 있게 하지 않는다)
+            let late = river_late(s, now);
+            let gone = late
+                .as_ref()
+                .is_some_and(|(t, _)| now - *t > chrono::Duration::hours(RIVER_GONE_H));
+            wl.push((s, stage, late.map(|x| x.1), gone));
         }
         if wl.is_empty() {
             return Some(None);
@@ -571,9 +617,9 @@ mod river {
             )
         };
         let mut hi = Vec::new();
-        for (s, st) in &wl {
-            if *st >= 1 {
-                hi.push((*s, *st, gap_or(s)?));
+        for (s, st, late, gone) in &wl {
+            if *st >= 1 && !gone {
+                hi.push((*s, *st, gap_or(s)?, late.as_deref()));
             }
         }
         hi.sort_by(|a, b| {
@@ -593,14 +639,18 @@ mod river {
         if hi.is_empty() {
             // min(gap 있는 것, key=gap) — 같으면 앞의 것
             let mut near: Option<(&Value, Num)> = None;
-            for (s, _) in &wl {
+            for (s, _, _, _) in wl.iter().filter(|x| x.2.is_none()) {
                 if let Some(gp) = Num::opt(s.get("gap"))?
                     && near.is_none_or(|(_, b)| gp.f() < b.f())
                 {
                     near = Some((s, gp));
                 }
             }
-            t += "관심 수위 이상 없음";
+            t += if wl.iter().all(|x| x.2.is_some()) {
+                "지금 수위를 받은 곳 없음 — 수위를 받지 못함, 확인 필요"
+            } else {
+                "관심 수위 이상 없음"
+            };
             if let Some((s, gp)) = near {
                 t += &format!(
                     "(가장 가까운 곳 {} {}m, 관심까지 {}m)",
@@ -611,18 +661,26 @@ mod river {
             }
         } else {
             let mut xs = Vec::new();
-            for (s, st, _) in hi.iter().take(4) {
+            for (s, st, _, late) in hi.iter().take(4) {
+                let i = usize::try_from(*st).ok()?;
+                let wl = Num::of(s.get("v")?)?;
                 xs.push(format!(
-                    "{} {}({}m)",
+                    "{} {}",
                     text::py_str(s.get("name")?)?,
-                    STAGES.get(usize::try_from(*st).ok()?)?,
-                    Num::of(s.get("v")?)?.f2()
+                    match late {
+                        None => format!("{}({}m)", STAGES.get(i)?, wl.f2()),
+                        Some(at) => format!("{} — 그 뒤 받지 못함", text::late_stage(i, wl, at)),
+                    }
                 ));
             }
             t += &format!("관심 수위 이상 {}", xs.join(", "));
             if hi.len() > 4 {
                 t += &format!(" 외 {}곳", hi.len() - 4);
             }
+        }
+        let lost = wl.iter().filter(|x| x.2.is_some() && !x.3).count();
+        if lost > 0 && wl.iter().any(|x| x.2.is_none()) {
+            t += &format!(" · {lost}곳은 지금 수위를 받지 못함");
         }
         let mut rs = Vec::new();
         for s in rise.iter().take(4) {
@@ -654,7 +712,7 @@ mod river {
         }
         // max([stage…] + [fc.lv…], default=0) — 같으면 앞의 것
         let mut tone: Option<Num> = None;
-        for (_, st, _) in &hi {
+        for (_, st, _, _) in &hi {
             let x = Num::I(*st);
             tone = Some(tone.map_or(x, |t| t.max(x)));
         }
@@ -663,9 +721,10 @@ mod river {
             tone = Some(tone.map_or(x, |t| t.max(x)));
         }
         let top = match hi.first() {
-            Some((s, st, _)) => format!(
-                "{} {}",
+            Some((s, st, _, late)) => format!(
+                "{} {}{}",
                 text::py_str(s.get("name")?)?,
+                late.map_or(String::new(), |t| format!("{t} ")),
                 STAGES.get(usize::try_from(*st).ok()?)?
             ),
             None => String::new(),
@@ -708,6 +767,7 @@ fn make_r<'a>(cx: &'a Ctx<'a>, w: &Wiki) -> Option<R<'a>> {
     let local = chrono::Local::now().naive_local();
     let over = stage::overrides_now(cx.con, local).ok()??;
     let snow = snow_latest(cx.con)?;
+    let (_, age) = alertage::read(cx.con).ok()??;
     let river = river::River::of(&cx.mem.river)?;
     Some(R {
         cx,
@@ -715,6 +775,7 @@ fn make_r<'a>(cx: &'a Ctx<'a>, w: &Wiki) -> Option<R<'a>> {
         over,
         local,
         snow,
+        age,
         river,
         ov: OnceCell::new(),
         sits: RefCell::new(Vec::new()),
@@ -758,6 +819,12 @@ fn report_with(
             .position(|s| s["h"] == "중요한 점")
             .map_or(secs.len(), |n| n + 1);
         secs.insert(i, sec(FIELD_H, f));
+    }
+    // 받지 못한 자료 — 맨 앞에(정상이면 없다)
+    let warn = r.warn();
+    if !warn.is_empty() {
+        let secs = rep.get_mut("sections")?.as_array_mut()?;
+        secs.insert(0, sec(WARN_H, warn));
     }
     apply_tasks(r, &mut rep, sigun)?;
     rep.insert("llm".into(), json!(llm));
@@ -803,6 +870,7 @@ fn snow_latest(con: &Connection) -> Option<Val> {
     }
 }
 
+const WARN_H: &str = "받지 못한 자료 — 직접 확인";
 const FIELD_H: &str = "현장 조치 — 문자 회신(최근 24시간)";
 
 /// aireport._field — 현장 조치(파이썬 판은 자기 `/api/field/actions?sigun=` 을 이 컴퓨터 관리자로 부른다)
@@ -1063,6 +1131,23 @@ mod tests {
             vec![
                 "전파 회신 확인 — 창원, 김해: 시군의 통제 · 사전대피 판단 결과를 받아 기록 ([[시군 상황관리반 행동매뉴얼]])"
             ]
+        );
+    }
+
+    /// AI 보고의 전망 줄 — 못 받은 예보를 '모두 큰 비 없음' 에 넣지 않는다. 다 받은 날은 앞과 같은 글
+    #[test]
+    fn outlook_line_names_missing_forecast() {
+        let ok = json!({"level": "낮음", "parts": []});
+        for miss in [true, false] {
+            assert_eq!(
+                body::outlook_text(&ok, miss).unwrap(),
+                "전망 낮음 — 특보 · 단기예보 · 초단기 모두 큰 비 없음"
+            );
+        }
+        let o = json!({"level": "모름", "parts": [], "miss": ["초단기예보를 받지 못함"], "had": ["특보", "단기예보"]});
+        assert_eq!(
+            body::outlook_text(&o, true).unwrap(),
+            "전망 모름 — 특보 · 단기예보 큰 비 없음 · 초단기예보를 받지 못함 — 확인 필요"
         );
     }
 

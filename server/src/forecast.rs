@@ -6,8 +6,8 @@ use axum::{
     extract::{ConnectInfo, RawQuery, Request, State},
     response::Response,
 };
-use chrono::NaiveDateTime;
-use rusqlite::Connection;
+use chrono::{NaiveDateTime, TimeDelta, Timelike};
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
 use crate::{
@@ -166,9 +166,120 @@ pub(crate) fn forecast(
     Ok(out)
 }
 
+/// 단기예보(3시간마다)를 이만큼(시간) 넘게 못 받았으면 묵은 것 — 두 번 거른 때
+const SHORT_OLD_H: i64 = 7;
+
+/// 예보를 얼마나 쥐고 있나 — '못 받음' 과 '비가 안 온다' 를 가르는 값. 상황판단 · AI 보고 · 현장 링크가 같이 쓴다
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Have {
+    /// 초단기예보 마지막 발표(YYYYMMDDHHMM) — 받은 적이 없으면 None
+    tmfc: Option<String>,
+    /// 초단기예보에서 아직 안 지난 시각 수(0~6)
+    pub n: usize,
+    /// 단기예보가 없거나 묵었으면 Some(마지막 발표 YYYYMMDDHH)
+    short: Option<Option<String>>,
+}
+
+impl Have {
+    /// `fc` 는 [`forecast`] 의 답(6시간). 단기예보는 상황판단이 쓰는 발표(다 받은 가장 최근, 없으면 값이 든 가장 최근)의 나이로 본다
+    pub fn read(con: &Connection, fc: &Value, now: NaiveDateTime) -> rusqlite::Result<Self> {
+        let short: Option<String> = con
+            .query_row(
+                "SELECT COALESCE((SELECT MAX(tmfc) FROM fcst_short_run WHERE complete=1),
+                                 (SELECT MAX(tmfc) FROM fcst_short)) AS t",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        Ok(Self::of(fc, short, now))
+    }
+
+    pub(crate) fn of(fc: &Value, short: Option<String>, now: NaiveDateTime) -> Self {
+        let old = short
+            .as_deref()
+            .and_then(tmfc_time)
+            .is_none_or(|t| now - t > TimeDelta::hours(SHORT_OLD_H));
+        Self {
+            tmfc: fc.get("tmfc").and_then(Value::as_str).map(str::to_owned),
+            n: fc
+                .get("labels")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len),
+            short: old.then_some(short),
+        }
+    }
+
+    /// 앞으로 몇 시간을 아는가 — '앞으로 6시간' 의 6(예보가 몇 시간 치만 남았으면 그 수)
+    pub fn hours(&self) -> usize {
+        if self.n == 0 { 6 } else { self.n }
+    }
+
+    /// 초단기예보가 하나도 안 남았으면 '초단기예보를 받지 못함(마지막 발표 26일 17시)'
+    pub fn vsrt_miss(&self) -> Option<String> {
+        (self.n == 0).then(|| miss("초단기예보", self.tmfc.as_deref()))
+    }
+
+    /// 단기예보가 없거나 묵었으면 '단기예보를 받지 못함(마지막 발표 26일 14시)'
+    pub fn short_miss(&self) -> Option<String> {
+        self.short.as_ref().map(|t| miss("단기예보", t.as_deref()))
+    }
+}
+
+fn tmfc_time(t: &str) -> Option<NaiveDateTime> {
+    NaiveDateTime::parse_from_str(&format!("{:0<12}", t.get(..t.len().min(12))?), "%Y%m%d%H%M").ok()
+}
+
+fn miss(name: &str, last: Option<&str>) -> String {
+    let at = last.and_then(tmfc_time).map_or(String::new(), |t| {
+        let hm = if t.minute() == 0 {
+            "%-d일 %-H시"
+        } else {
+            "%-d일 %H:%M"
+        };
+        format!("(마지막 발표 {})", t.format(hm))
+    });
+    format!("{name}를 받지 못함{at}")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::params;
+    use chrono::NaiveDateTime;
+    use serde_json::json;
+
+    use super::{Have, params};
+
+    #[test]
+    fn forecast_left_and_missing() {
+        let t = |s: &str| NaiveDateTime::parse_from_str(s, "%Y%m%d%H%M").unwrap();
+        // 정상 — 여섯 시간 다 있고 단기예보도 새것
+        let fc = json!({"tmfc": "202612261700", "labels": ["18", "19", "20", "21", "22", "23"]});
+        let h = Have::of(&fc, Some("2026122614".into()), t("202612261720"));
+        assert_eq!((h.hours(), h.vsrt_miss(), h.short_miss()), (6, None, None));
+        // 두 시간 치만 남음 — 시간 수만 바뀐다
+        let fc = json!({"tmfc": "202612261700", "labels": ["22", "23"]});
+        let h = Have::of(&fc, Some("2026122620".into()), t("202612262120"));
+        assert_eq!((h.hours(), h.vsrt_miss()), (2, None));
+        // 하루 끊김 — 둘 다 못 받음
+        let fc = json!({"tmfc": "202612261700", "labels": []});
+        let h = Have::of(&fc, Some("2026122614".into()), t("202612272000"));
+        assert_eq!(
+            h.vsrt_miss().unwrap(),
+            "초단기예보를 받지 못함(마지막 발표 26일 17시)"
+        );
+        assert_eq!(
+            h.short_miss().unwrap(),
+            "단기예보를 받지 못함(마지막 발표 26일 14시)"
+        );
+        // 받은 적 없음
+        let h = Have::of(
+            &json!({"tmfc": null, "labels": []}),
+            None,
+            t("202612272000"),
+        );
+        assert_eq!(h.vsrt_miss().unwrap(), "초단기예보를 받지 못함");
+        assert_eq!(h.short_miss().unwrap(), "단기예보를 받지 못함");
+    }
 
     #[test]
     fn query() {

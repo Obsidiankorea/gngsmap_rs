@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use super::{Obj, Params, STAGES, build, more, nul, py_sum};
 use crate::{
     AppState, clock,
+    forecast::Have,
     meeting::{SIGUN_FULL, fmt_g},
     ported, proxy, runtime, setting,
     situation::{Ctx, compute, forecast, num::Num, py_str, truthy},
@@ -32,8 +33,9 @@ fn weather(
     emd: &Value,
     rain: &Value,
     tm: &Value,
+    warn: &[&str],
 ) -> anyhow::Result<Option<Value>> {
-    let Some(al) = crate::situation::alert_data(cx.con)? else {
+    let Some((al, age)) = crate::situation::alert_data(cx.con)? else {
         return Ok(None);
     };
     // groups · pending — 파이썬 판이 예외를 삼키는 꼴(글 아닌 at 등)은 넘긴다
@@ -85,6 +87,7 @@ fn weather(
         }
     }
     let fc = forecast::forecast(cx.con, 6, clock::now(), Some(sg))?;
+    let have = Have::read(cx.con, &fc, clock::now())?;
     let mut fco = Value::Null;
     let mut tmfc = Value::Null;
     let e = fc
@@ -140,7 +143,14 @@ fn weather(
             format!("{n} 예비특보")
         });
     }
-    lines.push(if a.is_empty() {
+    lines.push(if age.late {
+        let was = if a.is_empty() {
+            "없음".to_owned()
+        } else {
+            a.join(" · ")
+        };
+        format!("특보 {}.", age.text(&was))
+    } else if a.is_empty() {
         "특보 없음.".into()
     } else {
         format!("{}.", a.join(" · "))
@@ -158,6 +168,8 @@ fn weather(
     if !now.is_empty() {
         lines.push(format!("지금 {}.", now.join(" · ")));
     }
+    // 강수 자료가 멈췄거나 빠졌으면 — 받는 사람은 상황판단 창을 보지 못한다
+    lines.extend(warn.iter().map(|x| format!("{x}.")));
     if let Value::Object(f) = &fco {
         let n = |k: &str| Num::of(&f[k]);
         let (Some(h3), Some(h6), Some(pk)) = (n("h3"), n("h6"), n("peak")) else {
@@ -172,17 +184,21 @@ fn weather(
             } else {
                 ".".into()
             };
-            lines.push(format!(
-                "앞으로 3시간 {} · 6시간 {} 더{tail}",
-                mm(h3),
-                mm(h6)
-            ));
+            let n = have.hours();
+            lines.push(if n > 3 {
+                format!("앞으로 3시간 {} · {n}시간 {} 더{tail}", mm(h3), mm(h6))
+            } else {
+                format!("앞으로 {n}시간 {} 더{tail}", mm(h6))
+            });
         } else {
-            lines.push("앞으로 6시간 비 예보 없음.".into());
+            lines.push(format!("앞으로 {}시간 비 예보 없음.", have.hours()));
         }
+    } else if let Some(m) = have.vsrt_miss() {
+        lines.push(format!("{m} — 앞으로 올 비를 알 수 없음."));
     }
     Ok(Some(
-        json!({"alerts": alerts, "pending": pending, "rain": rain, "fc": fco, "lines": lines, "tm": tm, "tmfc": tmfc}),
+        json!({"alerts": alerts, "pending": pending, "rain": rain, "fc": fco, "lines": lines, "tm": tm, "tmfc": tmfc,
+               "alert_at": age.at(), "alert_late": age.late, "fc_n": have.n}),
     ))
 }
 
@@ -214,7 +230,13 @@ fn gauge_of(cx: &Ctx, d: &Value, rid: &str, sg: &str) -> anyhow::Result<Option<V
         _ => nul(),
     };
     let rain = &b["rain"];
-    let Some(w) = weather(cx, sg, &r["emd"], rain, &d["tm"])? else {
+    let warn: Vec<&str> = d["warn_rain"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let Some(w) = weather(cx, sg, &r["emd"], rain, &d["tm"], &warn)? else {
         return Ok(None);
     };
     let mut st = Obj::new();
@@ -250,6 +272,7 @@ fn gauge_of(cx: &Ctx, d: &Value, rid: &str, sg: &str) -> anyhow::Result<Option<V
         "weather": w, "at": d["computed_at"], "tm": d["tm"], "basis": "기상청 격자", "fam": r["fam"],
         "rule": if truthy(&r["rule"]) { r["rule"].clone() } else { json!("") }, "where": r["where"],
         "rain": rain, "top": b["top"], "site": b["site"], "site_slide": b.get("site_slide").is_some_and(truthy),
+        "site_unk": b.get("site_unk").is_some_and(truthy),
         "site_parts": if b.get("site_parts").is_some_and(truthy) { b["site_parts"].clone() } else { json!([]) },
         "st": st, "series": {"t": t, "v": list("v")},
     });

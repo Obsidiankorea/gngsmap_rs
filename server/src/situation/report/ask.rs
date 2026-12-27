@@ -15,7 +15,7 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use super::{
-    CONTACTS, Q_SIG, R,
+    CONTACTS, Q_SIG, R, WARN_H,
     body::{BASE_REFS, emd_line, field, site_name, stl},
     dedup,
     doc::splitlines,
@@ -181,6 +181,13 @@ pub(super) fn answer(r: &R, qid: &str, sigun: Option<&'static str>) -> Option<Va
         };
         secs.push(sec("답", vec![msg.into()]));
     }
+    // 받지 못한 자료 — 문안 · 연락처 말고는 모두 지금 자료로 답한다(정상이면 없다)
+    if !["book", "msg"].contains(&qid) {
+        let warn = r.warn();
+        if !warn.is_empty() {
+            secs.insert(0, sec(WARN_H, warn));
+        }
+    }
     Some(json!({"sections": secs, "source": "규칙(대시보드 수치 + 위키)"}))
 }
 
@@ -286,7 +293,7 @@ fn answer_sigun(r: &R, qid: &str, sg: &'static str, secs: &mut Vec<Value>) -> Op
             }
             let mut items: Vec<String> = items.into_iter().take(20).collect();
             if items.is_empty() {
-                items.push("가까운 기준 없음".into());
+                items.push(r.none("가까운 기준 없음"));
             }
             secs.push(sec("대피 기준 대조", items));
             secs.push(sec(
@@ -321,7 +328,7 @@ fn answer_all(r: &R, qid: &str, secs: &mut Vec<Value>) -> Option<()> {
                 })
                 .collect();
             if items.is_empty() {
-                items.push("없음".into());
+                items.push(r.none("없음"));
             }
             secs.push(sec(&format!("상황전파 대상({})", r.relay_rule()), items));
             secs.push(sec(
@@ -352,7 +359,7 @@ fn answer_all(r: &R, qid: &str, secs: &mut Vec<Value>) -> Option<()> {
                     text::py_str(&o.stage["why"])?
                 )
             } else {
-                "호우특보 없음 — 상시대비".into()
+                r.no_stage("호우특보 없음 — 상시대비")
             };
             secs.push(sec("지금", vec![now]));
             let (a, b) = (
@@ -401,7 +408,7 @@ fn answer_all(r: &R, qid: &str, secs: &mut Vec<Value>) -> Option<()> {
             }
             let mut items: Vec<String> = items.into_iter().take(25).collect();
             if items.is_empty() {
-                items.push("없음".into());
+                items.push(r.none("없음"));
             }
             secs.push(sec("대피 기준 해당 · 가까움", items));
         }
@@ -437,7 +444,7 @@ fn answer_all(r: &R, qid: &str, secs: &mut Vec<Value>) -> Option<()> {
                 }
             }
             if items.is_empty() {
-                items.push("없음".into());
+                items.push(r.age.text("없음"));
             }
             secs.push(sec("특보 시군의 통제 대상(위키 우려지역)", items));
             secs.push(sec(
@@ -464,18 +471,20 @@ fn answer_all(r: &R, qid: &str, secs: &mut Vec<Value>) -> Option<()> {
                 .take(8)
                 .map(|(x, v)| {
                     format!(
-                        "{} {} — 앞으로 6시간 {}㎜(최대 시간당 {}㎜)",
+                        "{} {} — 앞으로 {}시간 {}㎜(최대 시간당 {}㎜)",
                         x.sigun,
                         text::py_str(&x.fc_emd).unwrap_or_else(|| "None".into()),
+                        o.have.hours(),
                         v.g(),
                         x.fc_peak.map_or_else(|| "None".into(), Num::g)
                     )
                 })
                 .collect();
             if items.is_empty() {
-                items.push("비 예보 거의 없음".into());
+                items.push(o.no_rain_fc());
             }
-            secs.push(sec("초단기 예보(앞으로 6시간, 읍면동 최대)", items));
+            let h = format!("초단기 예보(앞으로 {}시간, 읍면동 최대)", o.have.hours());
+            secs.push(sec(&h, items));
             secs.push(sec(
                 "주의",
                 vec![
