@@ -63,10 +63,24 @@ has_name() {
   return 1
 }
 
+# ── 기상청 API허브 주소 — 계정에 따라 다르다: 기관 계정 apihub-pub, 일반 계정 apihub ──
+# 지금 키는 일반 계정 것(2026-12-28). 기관 키로 돌아가면: echo apihub-pub > $D/kma_host 뒤 deploy.sh
+# 두 주소를 아는 판(이미지 이름표 gn.kma-hosts=2)에만 고른 주소를 준다 — 그 앞 판은 apihub-pub 말고는 뜨지 않으므로,
+# 안 떠서 앞 판으로 되돌릴 때(deploy.sh) 옛 주소를 줘야 되돌리기가 산다.
+kma_base() {
+  local img=$1 h=apihub
+  [ -r "$D/kma_host" ] && { read -r h < "$D/kma_host" || true; h=${h%$'\r'}; }
+  case "$h" in apihub | apihub-pub) ;; *) warn "$D/kma_host 는 apihub 나 apihub-pub — apihub 로 간다"; h=apihub ;; esac
+  [ "$($DOCKER image inspect -f '{{index .Config.Labels "gn.kma-hosts"}}' "$img" 2>/dev/null || true)" = 2 ] || h=apihub-pub
+  echo "https://$h.kma.go.kr"
+}
+
 # ── 단 하나의 docker run 처방 ─────────────────────────────────────────
 # 스위치 · 진짜 주소는 여기(비밀 아님), 키 · 보고서 서버 주소 · 기계 열쇠는 final.env. state 는 쓰기로, 위키 · 지형은 읽기 전용.
 run_final() {
-  local img=$1 wiki=() terrain=() tg=()
+  local img=$1 wiki=() terrain=() tg=() kma
+  kma=$(kma_base "$img")
+  say "기상청 주소 $kma"
   # 텔레그램은 골라서(토큰 · 채팅이 둘 다 있을 때만 — 없으면 알림 · 보내기만 꺼진 채)
   if has_name GN_TG_TOKEN && has_name GN_TG_CHAT; then tg=(-e GN_TG_LIVE=1 -e GN_TG_API=https://api.telegram.org -e GN_RIVER_ALERT=1); fi
   [ -d "$PY_WIKI" ] && wiki=(-v "$PY_WIKI:/wiki:ro" -e GN_WIKI=/wiki -e "GN_WIKI_DEFAULT=/root/obsidian/재난")
@@ -80,9 +94,9 @@ run_final() {
     -e TZ=Asia/Seoul -e MALLOC_ARENA_MAX=2 -e GN_STATE=/state -e GN_BIND=0.0.0.0:8002 \
     -e GN_UPSTREAM=http://127.0.0.1:9 \
     -e GN_NO_PYTHON=1 -e GN_WRITE=1 -e GN_AI_WIKI=1 \
-    -e GN_COLLECT_ALL=1 -e GN_COLLECT_LIVE=1 -e GN_COLLECT_KMA_BASE=https://apihub-pub.kma.go.kr \
+    -e GN_COLLECT_ALL=1 -e GN_COLLECT_LIVE=1 -e GN_COLLECT_KMA_BASE=$kma \
     -e GN_COLLECT_NURI_BASE=https://www.weather.go.kr \
-    -e GN_KMA_PASS=1 -e GN_KMA_PASS_LIVE=1 -e GN_KMA_PASS_URL=https://apihub-pub.kma.go.kr \
+    -e GN_KMA_PASS=1 -e GN_KMA_PASS_LIVE=1 -e GN_KMA_PASS_URL=$kma \
     -e GN_TIDE=1 -e GN_TIDE_LIVE=1 -e GN_TIDE_URL=https://apis.data.go.kr/1192136/surveyTideLevel/GetSurveyTideLevelApiService \
     -e GN_RIVER=1 -e GN_RIVER_LIVE=1 -e GN_RIVER_URL=https://api.hrfco.go.kr -e GN_RIVER_CUTOVER=1 \
     -e GN_ITS=1 -e GN_ITS_LIVE=1 -e GN_ITS_URL=https://openapi.its.go.kr:9443/disasterInfo -e GN_ITS_CUTOVER=1 \

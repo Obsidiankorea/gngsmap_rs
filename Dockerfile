@@ -13,6 +13,8 @@ RUN chmod -R a+rX /srv/static
 # 법령 감시 목록(키 아님). 경로만 정한다 — 법령 감시는 GN_LAW=1 일 때만 돈다
 COPY server/data/law_watch.json /srv/law_watch.json
 ARG APP_VERSION=dev
+# 이 판은 API허브 주소 둘(apihub-pub · apihub)을 다 안다 — final-cutover.sh 의 kma_base 가 본다
+LABEL gn.kma-hosts=2
 ENV APP_VERSION=$APP_VERSION GN_BIND=0.0.0.0:8002 GN_STATE=/state GN_STATIC=/srv/static GN_LAW_WATCH=/srv/law_watch.json TZ=Asia/Seoul
 EXPOSE 8002
 # 살아 있나 — 컨테이너 안 127.0.0.1 의 /healthz(이 컴퓨터라 로그인 문을 지난다, 바깥은 부르지 않는다 — cutover.rs)
