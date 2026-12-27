@@ -2,7 +2,7 @@
 //!
 //! | 경로 | Rust 판 |
 //! |---|---|
-//! | `GET`/`PUT /api/keys` · `GET /api/keydoc/{slug}` | `keys.rs` — 상태는 배포 환경변수 + 키 파일(`GN_KEYS_FILE`), 쓰기는 그 파일(다시 켤 때 반영) |
+//! | `GET`/`PUT /api/keys` · `GET /api/keydoc/{slug}` | `keys.rs` — 상태는 배포 환경변수 + 키 파일(`GN_KEYS_FILE`), 쓰기는 그 파일(다시 켤 때 반영). 운영 서버(`GN_KEYS_WIN=1`)는 화면 값이 이기고 저장하면 스스로 다시 켜진다(`keys/win.rs`) |
 //! | `GET /api/docs` · `/api/docs/view` | `docs.rs` — `GN_DOCS` 폴더 |
 //! | `POST /api/storage/cleanup?days=` | 파이썬 판 maint.cleanup 그대로 — 수집기의 `maint::cleanup_now`(같은 지우기 · VACUUM) + 앞뒤 크기 |
 //! | `GET`/`POST /api/server-update` | 파이썬 판 serverupdate 그대로 — `state/update/status.json` 을 읽고 `request` · `check` 파일로 부탁(언레이드 예약 작업이 집어 간다) |
@@ -61,7 +61,7 @@ pub async fn route(
 ) -> Result<Response, Box<Request>> {
     Ok(match (method, path) {
         ("GET", "/api/keys") => ported::json(&keys::body()),
-        ("PUT", "/api/keys") => keys_put(req).await,
+        ("PUT", "/api/keys") => keys_put(app, req).await,
         ("GET", p) if p.starts_with("/api/keydoc/") => {
             let raw = &p["/api/keydoc/".len()..];
             let slug = percent_decode(raw);
@@ -191,12 +191,15 @@ fn percent_decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-async fn keys_put(req: Request) -> Response {
+async fn keys_put(app: &AppState, req: Request) -> Response {
     let body = match body_obj(req).await {
         Ok(b) => b,
         Err(r) => return r,
     };
     let (name, value) = (text(&body, "name"), text(&body, "value"));
+    if keys::win::on() {
+        return keys_put_win(app, name, value).await;
+    }
     let f = keys::file();
     let got = tokio::task::spawn_blocking(move || keys::save(f.as_deref(), &name, &value)).await;
     match got {
@@ -215,6 +218,49 @@ async fn keys_put(req: Request) -> Response {
             &format!("파일에 쓰지 못했다 — {k}"),
         ),
         Err(_) => detail(StatusCode::INTERNAL_SERVER_ERROR, "파일에 쓰지 못했다"),
+    }
+}
+
+/// 운영 서버(`GN_KEYS_WIN=1`) — 기상청 키는 받아 주는 주소를 먼저 묻고, 저장한 뒤 바뀐 것이 있으면 답하고 나서 스스로 다시 켠다
+async fn keys_put_win(app: &AppState, name: String, value: String) -> Response {
+    let value = value.trim().to_owned();
+    let (mut base, mut note) = (None, String::new());
+    if name == keys::win::KMA && !value.is_empty() {
+        if let Err(m) = keys::win::check(&name, &value) {
+            return detail(StatusCode::BAD_REQUEST, &m);
+        }
+        match keys::win::pick(&value).await {
+            Ok(p) => (base, note) = (p.base, p.note),
+            Err(m) => return detail(StatusCode::BAD_REQUEST, &m),
+        }
+    }
+    let (n, v) = (name.clone(), value.clone());
+    let got = tokio::task::spawn_blocking(move || keys::win::save(&n, &v, base.as_deref())).await;
+    match got {
+        Ok(Ok(s)) => {
+            if s.restart {
+                keys::win::restart(app.out.clone());
+            }
+            let mut b = keys::body();
+            b["saved"] = json!(name);
+            b["restart"] = json!(s.restart);
+            b["tail"] = json!(keys::win::tail_of(&name, &value));
+            b["msg"] = json!(if s.note.is_empty() { note } else { s.note });
+            ported::json(&b)
+        }
+        Ok(Err(keys::SaveErr::Bad(m))) => detail(StatusCode::BAD_REQUEST, &m),
+        Ok(Err(keys::SaveErr::NoFile)) => detail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "키를 둘 자리(GN_KEYS_FILE)가 없다",
+        ),
+        Ok(Err(keys::SaveErr::Io(k))) => detail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("나스의 키 폴더(gn-monitor-rs/keys)에 쓰지 못했다({k}) — 쓰던 키는 그대로다"),
+        ),
+        Err(_) => detail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "키를 쓰지 못했다 — 쓰던 키는 그대로다",
+        ),
     }
 }
 

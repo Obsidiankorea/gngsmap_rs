@@ -1,5 +1,5 @@
 #!/bin/bash
-# deploy.sh · updater.sh · final-cutover.sh 시험 — PATH 앞에 둔 가짜 docker · curl · sleep 과 임시 폴더 · 임시 git 저장소로만 돈다.
+# deploy.sh · updater.sh · final-cutover.sh · set-kma-key.sh 시험 — PATH 앞에 둔 가짜 docker · curl · sleep 과 임시 폴더 · 임시 git 저장소로만 돈다.
 # 진짜 컨테이너 · 이미지 · 운영 state · 바깥은 건드리지 않는다. `cargo test`(cutover.rs)가 부르고, 손으로는 bash deploy/unraid/test.sh
 set -uo pipefail
 H=$(cd "$(dirname "$0")" && pwd)
@@ -7,9 +7,9 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 NAME=gn-monitor-rs
 export FAKE=$T/fake
 mkdir -p "$T/bin" "$FAKE/c" "$T/py/state" "$T/wiki" "$T/d/secret" "$T/d/final"
-: > "$FAKE/images"; : > "$FAKE/calls"; : > "$FAKE/norun"; : > "$FAKE/sick"
+: > "$FAKE/images"; : > "$FAKE/calls"; : > "$FAKE/norun"; : > "$FAKE/sick"; : > "$FAKE/nokeys"
 
-# ── 가짜들. 상태: images(꼬리표, 새것부터) · c/<컨테이너>('상태 이미지') · norun(켜기 실패할 꼬리표) · sick(떠도 답 없는 꼬리표)
+# ── 가짜들. 상태: images(꼬리표, 새것부터) · c/<컨테이너>('상태 이미지') · norun(켜기 실패할 꼬리표) · sick(떠도 답 없는 꼬리표) · nokeys(이름표 gn.keys-win 이 없는 앞 판)
 cat > "$T/bin/docker" <<'D'
 #!/bin/bash
 S=$FAKE; say() { echo "$*" >> "$S/calls"; }
@@ -22,7 +22,11 @@ case "$1" in
     [ -f "$S/c/$last" ] || gone "$last"
     read -r st im < "$S/c/$last"
     f=${f//'{{.State.Status}}'/$st}; echo "${f//'{{.Config.Image}}'/$im}" ;;
-  image) grep -qx -- "$tag" "$S/images" ;;
+  image)
+    case "$*" in
+      *gn.keys-win*) grep -qx -- "$tag" "$S/nokeys" || echo 1 ;;
+      *) grep -qx -- "$tag" "$S/images" ;;
+    esac ;;
   images) while read -r t; do f=${4//'{{.Tag}}'/$t}; echo "${f//'{{.CreatedAt}}'/2026-12-27}"; done < "$S/images" ;;
   build)
     say "build"; [ ! -e "$S/nobuild" ] || { echo "빌드 실패" >&2; exit 1; }
@@ -61,7 +65,7 @@ export PATH="$T/bin:$PATH"
 # ── 임시 저장소(origin) + 운영 폴더 꼴
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_GLOBAL=/dev/null
 O=$T/origin; git init -q -b main "$O"; mkdir -p "$O/deploy/unraid" "$O/server/src" "$O/docs"
-cp "$H/deploy.sh" "$H/updater.sh" "$H/final-cutover.sh" "$O/deploy/unraid/"; touch "$O/Dockerfile"
+cp "$H/deploy.sh" "$H/updater.sh" "$H/final-cutover.sh" "$H/set-kma-key.sh" "$O/deploy/unraid/"; touch "$O/Dockerfile"
 push() { echo "$RANDOM$RANDOM" >> "$O/$1"; git -C "$O" add -A; git -C "$O" commit -q -m "$1"; git -C "$O" rev-parse --short HEAD; }
 CODE=server/src/cutover.rs
 export DEPLOY_D=$T/d DEPLOY_PY=$T/py REPO=$O CRED=$T/none PY_WIKI=$T/wiki U=$T/none
@@ -129,6 +133,31 @@ rm "$FAKE/nobuild"; J=$(push docs/d.md); tick; is "글만 올려도 다시 만�
 # 5-3. deploy.good 이 없던 나스(처음 한 번) — 새 판 · 앞 판이 다 안 켜져도 앞 판의 이름은 남는다
 rm "$T/d/deploy.good"; L=$(push $CODE); printf '%s\n' "$L" "$J" > "$FAKE/norun"; tick; is "앞 판 이름을 남긴다" "$(cat "$T/d/deploy.good")" "$J"
 : > "$FAKE/norun"; J=$(push $CODE); tick; is "다시 올라간다" "$(now)" "running $NAME:$J"; calls > /dev/null
+
+# 5-4. 설정 화면에서 넣은 키($D/keys) — 아는 판에만 붙이고, 폴더를 준비하지 못해도 서버는 뜬다
+KEYS="-v $T/d/keys:/keys -e GN_KEYS_FILE=/keys/keys.txt -e GN_KEYS_WIN=1"
+keyed() { grep -o -- "-v [^ ]*:/keys -e GN_KEYS_FILE=[^ ]* -e GN_KEYS_WIN=1" "$FAKE/lastrun"; }
+is "키 폴더를 붙인다" "$(keyed)" "$KEYS"; is "키 폴더는 주인만" "$(stat -c %a "$T/d/keys")" 700
+is "state 에는 두지 않는다" "$(ls -A "$T/py/state" | grep -c key)" 0
+echo "$B" > "$FAKE/nokeys"; deploy --to "$B"; is "모르는 앞 판으로 되돌리기" $? 0; is "앞 판에는 아무것도 붙이지 않는다" "$(grep -c GN_KEYS "$FAKE/lastrun")" 0
+M=$(push $CODE); printf '%s\n' "$M" > "$FAKE/sick"; tick; is "새 판이 안 떠 앞 판으로" "$(now)" "running $NAME:$B"; is "그때도 붙이지 않는다" "$(grep -c GN_KEYS "$FAKE/lastrun")" 0; : > "$FAKE/sick"
+J=$(push $CODE); CHOWN=false tick; is "키 폴더를 못 맞춰도 뜬다" "$(now)" "running $NAME:$J"; is "그때는 붙이지 않는다" "$(grep -c GN_KEYS "$FAKE/lastrun")" 0; has "까닭을 적는다" "keys 를 준비하지 못했다"
+deploy; is "다시 올리면 붙는다" "$(keyed)" "$KEYS"; calls > /dev/null
+
+# 5-5. set-kma-key.sh — 방금 넣은 키가 화면에서 넣은 것을 이긴다. 값은 글에 나오지 않는다
+E=$T/d/secret/final.env; W=$T/d/keys/keys.txt; K1=NEWKEY_abcdefgh-1234; K2=NEWKEY_ijklmnop-5678
+setkey() { printf "$1" | D=$T/d bash "$T/d/repo/deploy/unraid/set-kma-key.sh" > "$T/out" 2>&1; }
+printf '# 머리\nLAW_OC=gn119\nORG_API_KEY=SCREENKEY_12345678\nORG_API_BASE=https://apihub.kma.go.kr\nITS_KEY=its\n' > "$W"; chmod 600 "$W"; ino=$(stat -c '%i %a %u' "$W"); old=$(grep -v KMA "$E")
+setkey "$K1\n\n"; is "키 바꾸기 끝값" $? 0
+is "두 줄에 넣었다" "$(grep -c "^GN_\(COLLECT_KMA\|KMA_PASS\)_KEY=$K1\$" "$E")" 2; is "나머지 줄은 그대로" "$(grep -v KMA "$E")" "$old"
+is "화면에서 넣은 기상청 줄만 지웠다" "$(paste -sd, "$W")" "# 머리,LAW_OC=gn119,ITS_KEY=its"; is "그 파일의 자리 · 권한 · 주인은 그대로" "$(stat -c '%i %a %u' "$W")" "$ino"
+is "주소는 지금대로" "$(cat "$T/d/kma_host" 2>/dev/null)" ""; is "final.env 는 주인만" "$(stat -c %a "$E")" 600; is "앞 설정이 남는다" "$(grep -c "KMA.*=x" "$E.prev")" 2
+is "키가 글에 없다" "$(grep -c "$K1\|SCREENKEY" "$T/out")" 0; has "끝 네 글자" "…1234"; is "다시 올렸다" "$(calls)" "build,rm,run $J"
+setkey " $K2 \n2\n"; is "기관 계정으로" "$(cat "$T/d/kma_host")" apihub-pub; is "빈칸은 떼고" "$(grep -c "=$K2\$" "$E")" 2; is "지울 것이 없으면 그대로" "$(paste -sd, "$W")" "# 머리,LAW_OC=gn119,ITS_KEY=its"
+setkey "$K1\n1\n"; is "일반 계정으로" "$(cat "$T/d/kma_host")" apihub; echo "ORG_API_KEY=SCREENKEY_12345678" > "$W"; setkey "$K2\n\n"; is "기상청 줄뿐이면 빈 파일" "$(wc -c < "$W" | tr -d ' ')" 0
+rm "$W"; setkey "$K1\n\n"; is "화면에서 넣은 것이 없어도" $? 0; calls > /dev/null; cp "$E" "$T/e"; echo "ORG_API_KEY=SCREENKEY_12345678" > "$W"
+for x in "\n" "짧다\n\n" "\"$K2\"\n\n" "ORG_API_KEY=$K2\n\n" "$K2\n3\n"; do setkey "$x"; is "틀린 값 — 끝값($x)" $? 1; done
+is "틀린 값은 아무것도 안 바꾼다" "$(cmp "$E" "$T/e" && cat "$W")$(calls)" "ORG_API_KEY=SCREENKEY_12345678"; rm "$W" "$T/d/kma_host"
 
 # 6. rollback(파이썬 판으로) — 파이썬 판이 없으면 아무것도 건드리지 않는다
 rm "$FAKE/c/gn-monitor"; cp "$T/d/final/prev.env" "$T/prev"; final rollback; is "파이썬 판 없는 rollback" $? 1
