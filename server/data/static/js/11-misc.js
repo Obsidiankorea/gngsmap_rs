@@ -415,7 +415,7 @@ async function fcLoad() {
   if (a.status === "fulfilled") {
     const d = a.value?.data || {}, gs = (d.groups || []).filter(g => !selOn() || (!g.sea && g.siguns?.some(isSel))), pd = (d.pending || []).filter(p => selHas(p.sigun));
     al = gs.length ? gs.map(g => `<div class="fl"><b>${escH(g.name)}</b><span>${escH(((g.sea ? g.regions : g.siguns?.length ? g.siguns : g.regions) || []).join(" · ") || "—")}${g.sea ? " <em>바다</em>" : ""}</span></div>`).join("")
-                   : `<div class="fe">발효 중인 특보 없음</div>`;
+                   : `<div class="fe">${alNone(a.value?.base_time)}</div>`;
     if (pd.length) al += `<h6>예비특보</h6>` + pd.slice(0, 8).map(p => `<div class="fl"><b>${escH(p.name)}</b><span>${escH(p.reg || p.sigun || "")} <em>${escH(p.when || "")}</em></span></div>`).join("");
     if (d.computed) al += `<div class="fn">특보는 산출값(가상)이다</div>`;
   }
@@ -470,8 +470,21 @@ $("ly-fc-pop").addEventListener("change", async ev => {      // 사람이 시군
     if (m) m.textContent = "바꾸지 못했다 — " + e.message;
   }
 });
+/* 위험 목록을 두 번 이어 못 받으면 아이콘 자리에 회색 '?'와 작은 글 — '위험 없음'(아이콘 없음)과 갈리게. 앞서 받은 목록은 그대로 둔다 */
+const WATCH_BAD = { n: 0, at: 0, t: 0 };                  // 이어서 실패한 횟수 · 마지막으로 받은 때 · 다시 묻는 시계
+function watchFail() {
+  const el = $("ly-risk-x"), on = WATCH_BAD.n >= 2;
+  if (el.hidden === on) { el.hidden = !on; fitAlCol(); }  // 아이콘이 늘거나 줄면 밑의 특보 줄도 자리를 다시
+  if (!on) return;
+  const at = WATCH_BAD.at ? hm(tmStr(WATCH_BAD.at)) : "";
+  el.querySelector(".tx").textContent = at ? `위험 목록 못 받음 — ${at} 것` : "위험 목록 못 받음";
+  el.title = `대피 · 통제 기준에 가까운 곳이 있는지 모른다 — 위험이 없다는 뜻이 아니다. ${at ? `지금 보이는 것은 ${at}에 받은 목록` : "켠 뒤 한 번도 못 받았다"}. 2분 30초마다 다시 묻는다`;
+}
 async function loadWatch() {
-  try { WATCH = await getJson("/api/ai/watch"); } catch { return; }
+  clearTimeout(WATCH_BAD.t);
+  try { WATCH = await getJson("/api/ai/watch"); }
+  catch { if (++WATCH_BAD.n === 1) WATCH_BAD.t = setTimeout(loadWatch, 30000); watchFail(); return; }
+  WATCH_BAD.n = 0; WATCH_BAD.at = Date.now(); watchFail();
   let fresh = null;
   for (const g of ["e", "c"]) {
     const has = new Set(wAll(g).map(i => i.sigun));
@@ -496,6 +509,7 @@ for (const g of ["e", "c"]) {
     if (s) setSel([s.dataset.s]);
   });
 }
+$("ly-risk-x").onclick = () => loadWatch();
 setTimeout(loadWatch, 2500);
 setInterval(loadWatch, 150000);
 $("aiw-x").onclick = () => aiToggle(false);
@@ -1012,8 +1026,26 @@ async function colWatch() {
   if (CASE || test) return;
   const b = $("colwarn"), pop = $("colwarn-pop");
   if (!b) return;
+  /* 서버와 끊김 — 두 번 이어 못 통하면(첫 실패 뒤에는 30초마다 · 15초 안에 답이 없으면 실패) 또는 2분이 넘으면 같은 단추를 '서버와 끊김'으로.
+     배포로 몇 초 끊기는 것은 한 번이라 뜨지 않는다. 다시 통하면 지우고 바로 새로 받는다. 이 컴퓨터 시계로 잰다(서버가 준 '지연' 값은 끊기면 멈춘다) */
+  let okAt = Date.now(), bad = 0, tm = 0;
+  const cut = () => {
+    const k = tmStr(okAt), at = `${new Date(okAt).toDateString() === new Date().toDateString() ? "" : md(k) + " "}${hm(k)}`;
+    b.hidden = false; b.classList.add("off");
+    b.textContent = `! 서버와 끊김 · 마지막 ${at}`;
+    b.title = "이 화면이 서버에서 새 자료를 받지 못한다 — 눌러서 보기";
+    pop.innerHTML = `<b>서버와 끊겼습니다</b><small>${at}에 마지막으로 통했습니다. 지도에 보이는 것은 그때까지 받은 것이고, 그 뒤 바뀐 것은 나오지 않습니다.</small>
+      <small>30초마다 다시 묻고, 통하면 저절로 지워지고 새로 받습니다. 오래가면 인터넷 연결과 서버를 확인합니다.</small>`;
+  };
   const tick = async () => {
-    let s; try { s = await getJson("/api/status"); } catch { return; }
+    clearTimeout(tm);
+    let s;
+    try { s = await Promise.race([getJson("/api/status"), new Promise((_, no) => setTimeout(no, 15000))]); }
+    catch { if (++bad >= 2 || Date.now() - okAt > 120e3) cut(); tm = setTimeout(tick, 30000); return; }
+    const back = b.classList.contains("off");
+    okAt = Date.now(); bad = 0; tm = setTimeout(tick, 60000);
+    b.classList.remove("off");
+    if (back) { refreshMeta(); loadCards(); loadAlerts(); loadWatch(); }
     const now = NOWD().getTime(), iv = s.intervals || {};
     const late = Object.entries(s.collect || {}).filter(([k, v]) => v.ok_at && COL_NAME[k] && (k !== "minute" || awsLive())).map(([k, v]) => {
       const ago = (now - new Date(v.ok_at.replace(" ", "T") + ":00+09:00").getTime()) / 60000;
@@ -1025,12 +1057,11 @@ async function colWatch() {
     b.title = "제때 안 들어오는 자료 — 눌러서 보기";
     const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     pop.innerHTML = `<b>제때 안 들어오는 자료</b><ul>${late.map(x => `<li><b>${esc(COL_NAME[x.k])}</b> 마지막 정상 ${esc(x.ago < 1200 ? x.v.ok_at.slice(11) : x.v.ok_at.slice(5).replace("-", "."))}
-      (${x.ago < 90 ? `${Math.round(x.ago)}분` : x.ago < 2880 ? `${Math.round(x.ago / 60)}시간` : `${Math.round(x.ago / 1440)}일`} 전)${x.v.ok ? "" : `<small>${esc(colWhy(x.v.detail))}</small>`}</li>`).join("")}</ul>
+      (${agoTxt(x.ago)})${x.v.ok ? "" : `<small>${esc(colWhy(x.v.detail))}</small>`}</li>`).join("")}</ul>
       ${VIA_NOTE ? `<small class="via">${esc(VIA_NOTE)}</small>` : ""}<small>지도의 그 자료는 마지막으로 받은 것입니다. 보통 기상청 쪽 지연이고, 다시 받으면 저절로 사라집니다.</small>`;
   };
   b.addEventListener("click", () => { pop.hidden = !pop.hidden; b.setAttribute("aria-expanded", String(!pop.hidden)); });
   document.addEventListener("keydown", ev => { if (ev.key === "Escape" && !pop.hidden) { pop.hidden = true; b.setAttribute("aria-expanded", "false"); } });
-  await tick();
-  setInterval(tick, 60000);
+  tick();
 }
 colWatch();

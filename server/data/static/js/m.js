@@ -145,6 +145,10 @@ async function loadTrend(kind, tm) {
   D.trend[kind] = by;
   paintPart("now");
 }
+/* 특보 시각은 기상청이 발표한 때가 아니라 서버가 확인한 때(1분마다). 30분 넘게 못 물었으면 몇 시간 전 것인지 붙이고, 없다고 단정하지 않는다 */
+const mdhm = s => `${+s.slice(5, 7)}.${+s.slice(8, 10)}. ${esc(s.slice(11, 16))}`;
+const ago = s => { const m = s ? (Date.now() - tmDate(s.replace(/\D/g, ""))) / 6e4 : 0; return m <= 30 ? "" : ` · ${m < 90 ? `${Math.round(m)}분` : m < 2880 ? `${Math.round(m / 60)}시간` : `${Math.round(m / 1440)}일`} 전`; };
+const alNone = t => { const b = D.alerts?.base; return !b ? "특보 자료가 없습니다 — 아직 못 받았습니다" : ago(b) ? `${mdhm(b)}까지는 특보가 없었습니다 — 그 뒤는 못 받았습니다` : t; };
 async function loadAlerts() { try { const j = await getJson("/api/alerts"); D.alerts = { ...(j.data || {}), base: j.base_time || "" }; } catch (e) { D.alerts = { err: e.message }; } }
 // 지금 눈 — PC 지도와 같은 /api/snow 의 시군별 강수형태(동네예보 실황). 눈이 비/눈보다 앞선다(js/06f-snow.js snowFall 과 같은 규칙). 예보 칸 · 지난 때 지도에는 없다
 async function loadSnow() { try { D.snow = await getJson("/api/snow"); } catch { D.snow = null; } }
@@ -823,7 +827,7 @@ function nowStn(nb) {
   const cell = (r, k, nm) => r.none || r[k] == null ? `<div class="nc ns"><span class="hint">—</span></div>`
     : `<div class="nc ns">${nowBar(r[k], k, mx)}<small>${esc(nm || "")}</small></div>`;
   const what = sel ? `${sel} 지점 전부` : { sig: "시군마다 가장 많이 온 지점(60분 · 15분 따로)", rep: "시군 대표지점", all: "경남 지점 많은 순 18곳" }[nb];
-  return `<div class="card" id="p-now">${H}<small>${esc(j.tm || "")} · 기상청 매분자료 · ${what} · 60분 많은 순</small></h3>
+  return `<div class="card" id="p-now">${H}<small>${j.at && ago(j.at) ? `<span class="err">${mdhm(j.at)}${ago(j.at)}</span>` : esc(j.tm || "")} · 기상청 매분자료 · ${what} · 60분 많은 순</small></h3>
   <div class="nr nh${nb === "all" ? " wide" : ""}"><span></span><span>60분</span><span>15분</span></div>
   ${rows.map(r => `<div class="nr${nb === "all" ? " wide" : ""}"><span>${esc(r.lab)}${r.sub ? ` <small>${esc(r.sub)}</small>` : ""}</span>${cell(r, "h60", r.n60)}${cell(r, "m15", r.n15)}</div>`).join("")}
   <div class="lgd"><span>㎜ · ${nb === "all" ? "지점 이름 옆 = 시군" : "막대 옆 = 그 지점"}</span>${nb === "rep" ? "<span>대표지점이 매분자료에 없으면 —</span>" : ""}</div></div>`;
@@ -835,7 +839,7 @@ function alertHtml() {
   if (a.err) return `<div class="card" id="p-alert"><h3>기상특보</h3><p class="err">${esc(a.err)}</p></div>`;
   const gs = a.groups || [];
   return `<div class="card" id="p-alert"><h3>기상특보 <small>${gs.length ? `${gs.length}건` : "없음"}</small></h3>
-  ${gs.map(g => `<div class="al"><b>${esc(g.name)}</b><span>${esc(((g.sea ? g.regions : g.siguns?.length ? g.siguns : g.regions) || []).join(" · ") || "—")}</span></div>`).join("") || '<p class="hint">경남에 내려진 특보가 없습니다</p>'}
+  ${gs.map(g => `<div class="al"><b>${esc(g.name)}</b><span>${esc(((g.sea ? g.regions : g.siguns?.length ? g.siguns : g.regions) || []).join(" · ") || "—")}</span></div>`).join("") || `<p class="hint">${alNone("경남에 내려진 특보가 없습니다")}</p>`}
   ${(a.pending || []).length ? `<p class="hint">예비특보 ${a.pending.length}건</p>` : ""}</div>`;
 }
 /* ── 칸: 누적 · 오늘 더 올 비 · 내일 올 비 — 옆으로 쌓아 두고 좌우로 밀어 넘긴다(PC 대시보드 위 카드처럼) ── */
@@ -1106,7 +1110,7 @@ function drawAlv(dir) {
   box.hidden = false;
   box.style.cssText = `padding-top:${n === 1 ? 0 : T}px;grid-template-columns:repeat(${cols},${w}px);grid-auto-rows:${h}px`;
   box.innerHTML = ps.map((p, i) => `<div class="ap${dir ? ` in-${dir}` : ""}" data-ap="${one ? D.alI : i}"><canvas></canvas>${p.k === "*" ? `<div class="wxl"></div><div class="lg v key">${wxKey(alPaint(M, "*", S.alpre), wholeOf(alPaint(M, "*")))}</div>` : `<div class="aph${n === 1 ? " big" : ""}">${alHead(M, p, n === 1)}</div>`}`
-    + (p.k === "none" ? `<p class="anone"><span>${D.alerts ? D.alerts.err ? `특보를 못 받았습니다 — ${esc(D.alerts.err)}` : P.past ? "지난 기간은 특보를 보여 주지 않습니다" : "지금 경남 육상 특보가 없습니다" : "불러오는 중…"}</span></p>` : "")
+    + (p.k === "none" ? `<p class="anone"><span>${D.alerts ? D.alerts.err ? `특보를 못 받았습니다 — ${esc(D.alerts.err)}` : P.past ? "지난 기간은 특보를 보여 주지 않습니다" : alNone("지금 경남 육상 특보가 없습니다") : "불러오는 중…"}</span></p>` : "")
     + (one && all.length > 1 ? `<div class="adots">${all.map((_, j) => `<i${j === D.alI ? ' class="on"' : ""}></i>`).join("")}</div>` : "") + `</div>`).join("")
     + (info ? `<div class="ap ainf"><span>${WX.ring("warn")} 빨강 = 경보</span><span>${WX.ring("watch")} 노랑 점선 = 주의보</span><span>옅게 = 시군 일부(○○남부)</span><span>칸을 누르면 그 특보 하나씩</span></div>` : "");
   box.querySelectorAll(".ap[data-ap]").forEach((ap, i) => drawAlPanel(ap, w, h, M, ps[i].k, n === 1 ? MAPTOP + 22 : 18));
@@ -1119,8 +1123,8 @@ function alStep(d) {
 // 아래 칸 — 보기 단추 · 바다 특보 글자 줄 · 특보별 세부(종류 → 경보 · 주의보 → 시군, 일부 구역은 작게)
 function renderAlDeck(dir) {
   const dk = $("dk"), M = alModel(), all = alPanels(M), one = S.alv === "one", cur = one ? all[D.alI % all.length]?.k : null;
-  const mt = $("m-ttl"), bt = D.alerts?.base || "";
-  if (mt) mt.innerHTML = `<b>기상특보</b><small>${bt ? `${esc(bt.slice(5).replace("-", ".").replace(" ", ". "))} 발표 기준` : "기상청 특보"}</small>`;
+  const mt = $("m-ttl"), bt = D.alerts?.base || "", ag = P.past ? "" : ago(bt);
+  if (mt) mt.innerHTML = `<b>기상특보</b><small${ag ? ' style="color:#ff9b8f"' : ""}>${bt ? `${mdhm(bt)} 확인${ag}` : "기상청 특보"}</small>`;
   paintPos();
   const seg = [["split", "나눠"], ["over", "겹쳐"], ["one", "하나씩"]].map(([k, t]) => `<button data-alv="${k}" class="${S.alv === k ? "on" : ""}">${t}</button>`).join("");
   const sig = m => m.size === SIGB.size && [...m.values()].every(sub => !sub.length) ? "경남 전역" : [...m].map(([s, sub]) => `${esc(s)}${sub.length ? `<sup>${esc(sub.join("·"))}</sup>` : ""}`).join(" · ");
@@ -1128,7 +1132,7 @@ function renderAlDeck(dir) {
   const cards = [...M.types].filter(([t]) => !one || cur === t || cur === "*").map(([t, L]) => `<div class="acd"><div class="ah">${WX.badge(t, L[0].lv)}<b>${esc(t)}</b><small>${new Set(L.flatMap(it => [...it.sig.keys()])).size}개 시군</small></div>`
     + L.map(it => `<div class="al1" style="--c:${LVC[it.lv]}"><div class="alh"><b>${LVN[it.lv]}</b><small>${it.tm ? `발표 ${esc(it.tm)}` : ""}</small></div><div class="als">${sig(it.sig)}</div></div>`).join("") + `</div>`).join("");
   const pre = M.pre.length && (!one || cur === "pre" || !S.alpre) ? `<div class="apre"><b>예비특보</b>${M.pre.map(o => `<div>${WX.badge(o.t, "pre")}<span>${esc(o.name)} <small>${esc(o.when)}</small> — ${sig(o.sig)}</span></div>`).join("")}</div>` : "";
-  const none = !M.types.size && !M.sea.length && !M.pre.length ? `<p class="hint">${D.alerts ? D.alerts.err ? "특보를 못 받았습니다" : P.past ? "지난 기간은 특보를 보여 주지 않습니다" : "지금 경남에 특보가 없습니다" : "불러오는 중…"}</p>` : "";
+  const none = !M.types.size && !M.sea.length && !M.pre.length ? `<p class="hint">${D.alerts ? D.alerts.err ? "특보를 못 받았습니다" : P.past ? "지난 기간은 특보를 보여 주지 않습니다" : alNone("지금 경남에 특보가 없습니다") : "불러오는 중…"}</p>` : "";
   dk.innerHTML = `<div class="dl alk${dir ? ` in-${dir}` : ""}"><div class="alb"><span class="sg">${seg}</span>`
     + `<button data-alpre class="pre${S.alpre ? " on" : ""}" aria-pressed="${S.alpre}">${S.alpre ? "☑" : "☐"} 예비특보${M.pre.length ? ` ${M.pre.length}` : ""}</button></div>${sea}${cards}${pre}${none}</div>`;
   const l = dk.firstChild; l.classList.toggle("scr", l.scrollHeight > l.clientHeight + 2);

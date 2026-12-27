@@ -6,7 +6,8 @@ let TID = null, TID_T = 0, TID_HIT = [], TID_OPEN = null;
 const tdColOf = (s, n) => (n == null ? "var(--ink-3)" : RV_C[s.col[n]]);
 const tdIn = s => !selOn() || s.sigun.some(isSel);            // 고른 시군을 맡는 지점만
 const tdHigh = () => (TID?.rows || []).filter(s => (s.stage || 0) >= 1 && tdIn(s));
-const tdCol = () => { const h = tdHigh().sort((a, b) => b.col[b.stage] - a.col[a.stage])[0]; return h ? tdColOf(h, h.stage) : ""; };
+// 묵은 값(rvOld · rvAt 는 06-river)은 단계 색을 쓰지 않는다 — 아이콘 숫자에는 넣되 회색으로
+const tdCol = () => { const h = tdHigh().filter(s => !rvOld(s)).sort((a, b) => b.col[b.stage] - a.col[a.stage])[0]; return h ? tdColOf(h, h.stage) : tdHigh().length ? "var(--ink-3)" : ""; };
 const tdHm = t => (t ? `${t.slice(8, 10)}:${t.slice(10, 12)}` : "—");
 const tdDay = t => `${+t.slice(4, 6)}.${+t.slice(6, 8)}`;
 const tdIso = d => `${+d.slice(5, 7)}.${+d.slice(8, 10)}`;
@@ -29,10 +30,11 @@ function tdBox(s, raw) {
   const fs = Math.max(10.5, Math.min(14, V.u * 2.3)), y = V.toY(s.y) + 5, q = raw ? null : swArea();
   let x = V.toX(s.x);
   const val = `${Math.round(s.v)}${s.diff != null ? ` (${s.diff >= 0 ? "+" : ""}${s.diff.toFixed(1)})` : ""}`;
-  const w = Math.max(s.name.length * fs * 1.05, val.length * fs * 0.64) + 10, h = fs * 2.7;
+  const ot = rvOld(s) ? ` ${rvAt(s)} 값` : "";              // 묵었으면 이름 옆에 잰 시각
+  const w = Math.max(s.name.length * fs * 1.05 + ot.length * fs * 0.6, val.length * fs * 0.64) + 10, h = fs * 2.7;
   const off = q && y < q.y1 && y + h > q.y0 && x - w / 2 < q.x1 ? x + w / 2 - q.x0 + 4 : 0;
   if (off > 0 && off <= w) x -= off;
-  return { x0: x - w / 2, x1: x + w / 2, y0: y, y1: y + h, s, x, w, h, fs, val };
+  return { x0: x - w / 2, x1: x + w / 2, y0: y, y1: y + h, s, x, w, h, fs, val, ot };
 }
 function drawTide() {
   const g = $("tidr");
@@ -40,10 +42,10 @@ function drawTide() {
   TID_HIT = [];
   if (!OV.has("tide") || !V || !V.s || !TID?.rows) { g.innerHTML = ""; return; }
   g.innerHTML = TID.rows.filter(s => s.x != null).map(s => {
-    const b = tdBox(s), { x0: bx, y0: by, x, w, h, fs, val } = b;
+    const b = tdBox(s), { x0: bx, y0: by, x, w, h, fs, val, ot } = b;
     TID_HIT.push(b);
-    return `<g class="td"><rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="5" style="stroke:${tdColOf(s, s.stage)}"/>`
-      + `<text class="n" x="${x.toFixed(1)}" y="${(by + h * 0.3).toFixed(1)}" style="font-size:${(fs * 0.92).toFixed(1)}px">${escH(s.name)}</text>`
+    return `<g class="td${ot ? " old" : ""}"><rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="5" style="stroke:${ot ? "var(--ink-3)" : tdColOf(s, s.stage)}"/>`
+      + `<text class="n" x="${x.toFixed(1)}" y="${(by + h * 0.3).toFixed(1)}" style="font-size:${(fs * 0.92).toFixed(1)}px">${escH(s.name)}${ot ? `<tspan class="o">${escH(ot)}</tspan>` : ""}</text>`
       + `<text class="v" x="${x.toFixed(1)}" y="${(by + h * 0.72).toFixed(1)}" style="font-size:${fs.toFixed(1)}px">${escH(val)}</text></g>`;
   }).join("");
 }
@@ -58,7 +60,7 @@ const tdNext = s => {
 };
 function tideTip(s) {
   return `<b>${escH(s.name)} ${tdCm(s.v)}</b>${s.stage != null ? ` · ${s.names[s.stage]}` : ""}`
-    + `<div class="d">${tdDiffText(s)}${s.stale ? " · ⚠ 오래된 값" : ""}</div>`
+    + `<div class="d">${tdDiffText(s)}${rvOld(s) ? ` · ⚠ 오래된 값(${rvAt(s)})` : ""}</div>`
     + (s.next ? `<div class="d">다음 만조 ${tdHm(s.next.t)} · ${tdCm(s.next.h)}</div>` : "") + `<div class="d">누르면 자세히</div>`;
 }
 /* 반원 게이지 — 단계 띠에 단계 이름 · 수치를 적고 바늘이 지금 값을 가리킨다 */
@@ -113,7 +115,7 @@ function tidePopHtml(s) {
       : "이 지점은 기준이 없어 값만 보인다."}${s.name === "마산" ? `<br>
     <b>창원(마산 · 진해) 구역</b> 해양조사원이 마산 관측소 하나로 묶은 시설이다. 진해 용원은 그 구역에 들지만 실제로는 부산항신항 관측소가 더 가깝다 — 그쪽 표식도 함께 본다.` : ""}${s.facil?.length ? `<br>
     <b>시설 높이</b> 시설의 가장 낮은 지반고(cm, 조위와 같은 기준). 만조가 이 높이를 넘으면 그 시설부터 잠길 수 있다.` : ""}`);
-  return `<div class="h"><b>${escH(s.name)} 조위</b><i class="inf" data-tip="td-info" aria-label="조위 설명">i</i><span>${tdHm(s.t)}${s.sigun.length ? ` · ${s.sigun.join(" · ")}` : ""}${s.stale ? " · ⚠ 오래된 값" : ""}</span><i class="x" data-x title="닫기">✕</i></div>`
+  return `<div class="h"><b>${escH(s.name)} 조위</b><i class="inf" data-tip="td-info" aria-label="조위 설명">i</i><span>${rvOld(s) ? rvAt(s) : tdHm(s.t)}${s.sigun.length ? ` · ${s.sigun.join(" · ")}` : ""}${rvOld(s) ? " · ⚠ 오래된 값" : ""}</span><i class="x" data-x title="닫기">✕</i></div>`
     + tdGauge(s)
     + `<div class="tnow"><b>${tdCm(s.v)}</b><div>${[tdDiffText(s), tdNext(s)].filter(Boolean).join(" · ")}</div></div>`
     + tdWave(s)
@@ -176,7 +178,7 @@ function renderTideLegend() {
   else {
     const sp = TID.spring;
     body = (TID.rows.some(tdIn) ? "" : `<div class="nt">이 시군을 맡는 조위 지점이 없다.</div>`) + TID.rows.filter(tdIn).map(s => `<div class="rr" data-c="${s.code}" title="눌러서 자세히"><div class="t1"><b>${escH(s.name)}</b><span>${Math.round(s.v)}<small> cm</small></span>`
-      + `${s.diff != null ? `<em>${s.diff >= 0 ? "+" : ""}${s.diff.toFixed(1)}</em>` : ""}${s.stage != null ? `<i style="background:${tdColOf(s, s.stage)}">${s.names[s.stage]}</i>` : ""}</div>${tdBar(s)}`
+      + `${s.diff != null ? `<em>${s.diff >= 0 ? "+" : ""}${s.diff.toFixed(1)}</em>` : ""}${rvOld(s) ? `<i class="o" title="90분 넘게 새 값이 없다">${rvAt(s)} 값</i>` : s.stage != null ? `<i style="background:${tdColOf(s, s.stage)}">${s.names[s.stage]}</i>` : ""}</div>${tdBar(s)}`
       + (s.next ? `<div class="t2"><span class="d" style="background:${tdColOf(s, s.next.stage)}"></span>만조 ${tdHm(s.next.t)} · ${Math.round(s.next.h)} cm<em>${tdLeft(s.next.t)}</em></div>` : "") + `</div>`).join("")
       + (sp ? `<div class="nt" style="margin-top:6px">대조기(계산): ${sp.now ? `지금 — ${tdIso(sp.to)}까지` : `다음 ${tdIso(sp.from)}~${tdIso(sp.to)}`}</div>` : "");
   }
