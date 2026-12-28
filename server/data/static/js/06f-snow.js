@@ -17,13 +17,13 @@ const SNOW_SAMPLE = {
   changes: [{ tm: "샘플1040", sigun: "함양", from: "mix", to: "snow", emd: ["서상면", "서하면", "안의면"], n: 3 },
             { tm: "샘플1100", sigun: "산청", from: "rain", to: "mix", emd: ["시천면", "삼장면"], n: 2 }],
   stations: [
-    { stn: "946", name: "북상", sigun: "거창", lon: 127.8183, lat: 35.7798, ht: 325, sd: 7.5, d3: 4.0, d24: 8.0, ta: -4.4 },
-    { stn: "284", name: "거창", sigun: "거창", lon: 127.9099, lat: 35.6674, ht: 228, sd: 4.2, d3: 3.1, d24: 5.5, ta: -2.7 },
-    { stn: "264", name: "함양군", sigun: "함양", lon: 127.7454, lat: 35.5114, ht: 152, sd: 2.5, d3: 2.0, d24: 3.0, ta: -2.9 },
-    { stn: "289", name: "산청", sigun: "산청", lon: 127.8791, lat: 35.4130, ht: 138, sd: 1.0, d3: 0, d24: 1.0, ta: -1.4 },
-    { stn: "285", name: "합천", sigun: "합천", lon: 128.1699, lat: 35.5650, ht: 33, sd: 0.5, d3: 0.5, d24: 0.5, ta: -0.5 },
-    { stn: "872", name: "지리산", sigun: "산청", lon: 127.7563, lat: 35.3191, ht: 865, mt: true, sd: 12.0, d3: 3.0, d24: 9.0, ta: -8 },
-    { stn: "192", name: "진주", sigun: "진주", lon: 128.0400, lat: 35.1638, ht: 30, sd: 0, d3: 0, d24: 0, ta: 0.6 },
+    { stn: "946", name: "북상", sigun: "거창", lon: 127.8183, lat: 35.7798, ht: 325, sd: 7.5, d3: 4.0, d24: 8.0, day: 7.0, ta: -4.4 },
+    { stn: "284", name: "거창", sigun: "거창", lon: 127.9099, lat: 35.6674, ht: 228, sd: 4.2, d3: 3.1, d24: 5.5, day: 4.5, ta: -2.7 },
+    { stn: "264", name: "함양군", sigun: "함양", lon: 127.7454, lat: 35.5114, ht: 152, sd: 2.5, d3: 2.0, d24: 3.0, day: 2.5, ta: -2.9 },
+    { stn: "289", name: "산청", sigun: "산청", lon: 127.8791, lat: 35.4130, ht: 138, sd: 1.0, d3: 0, d24: 1.0, day: 0.5, ta: -1.4 },
+    { stn: "285", name: "합천", sigun: "합천", lon: 128.1699, lat: 35.5650, ht: 33, sd: 0.5, d3: 0.5, d24: 0.5, day: 0.5, ta: -0.5 },
+    { stn: "872", name: "지리산", sigun: "산청", lon: 127.7563, lat: 35.3191, ht: 865, mt: true, sd: 12.0, d3: 3.0, d24: 9.0, day: 7.5, ta: -8 },
+    { stn: "192", name: "진주", sigun: "진주", lon: 128.0400, lat: 35.1638, ht: 30, sd: 0, d3: 0, d24: 0, day: 0, ta: 0.6 },
   ],
 };
 let SNOW = Q.get("snow") === "sample" || test ? SNOW_SAMPLE : null, SNOW_OFF = false;
@@ -315,7 +315,7 @@ function snowNm(s, fit = 99) {
 }
 function snowTip(s) {
   const t = snowLv(s), nw = [["d3", "3시간"], ["d24", "24시간"], ["day", "오늘"]].filter(([k]) => s[k] > 0).map(([k, n]) => `${n} ${snowTxt(s[k])}cm`).join(" · ");
-  return `${s.sigun} ${s.name}${s.mt ? `(산지 ${Math.round(s.ht)}m)` : ""} — 쌓인 눈 ${snowTxt(s.sd)}cm` + (nw ? ` · 새로 쌓인 눈 ${nw}` : "")
+  return `${s.sigun} ${s.name}${s.mt ? `(산지 ${Math.round(s.ht)}m)` : ""} — 누적적설 ${snowTxt(s.sd)}cm` + (nw ? ` · 신적설 ${nw}` : "")
     + (t ? ` · 대설${t.name} 기준(${t.base}cm)${t.over ? "을 넘음" : `의 ${t.pct}%`}` : "") + (s.ta == null ? "" : ` · 기온 ${s.ta.toFixed(1)}℃${s.ta_tm ? `(${s.ta_tm.slice(11)})` : ""}`);
 }
 function setSnowLook(v) {
@@ -333,7 +333,7 @@ function snowList() {
       const b = ev.target.closest("button");
       if (!b) return;
       if (ev.detail) b.blur();                                         // 마우스로 누른 것 — 초점이 남으면 표를 Esc 로 닫은 뒤에도 단추 줄이 펼쳐져 있다
-      if (b.matches(".why")) snowInfo();                               // 대설 기준 설명(이름이 .inf 면 도움말 풍선(08)이 가로채 안 열린다)
+      if (b.matches(".why")) snowInfo();                               // 적설 뜻 · 대설 기준 설명(이름이 .inf 면 도움말 풍선(08)이 가로채 안 열린다)
       else if (b.matches(".rot")) snowRot(!SNOW_ROT);                  // ⟳ — 지도 적설 딱지 돌려 보기
       else if (b.dataset.look) setSnowLook(b.dataset.look);
       else snowTable(b.dataset.s);                                     // 지점 · ❄ · [전체 표]
@@ -350,7 +350,7 @@ function snowList() {
     : ico(`<small>${tm}<br>${SNS.length}곳</small>`) + item(a, " top", `<span class="v">${num(a)}<u>cm</u>${plus(a)}</span><span class="nm">${snowNm(a)}${snowTa(a.ta)}</span>`)
       + (SNS.length > 1 ? `<div class="g">${SNS.slice(1, 9).map(s => item(s, "", `<span class="nm">${snowNm(s)}</span>${num(s)}${snowTa(s.ta) || "<i></i>"}`)).join("")}</div>` : ""))
     + `<div class="mn"><button type="button" class="all">전체 표</button><button type="button" class="rot${SNOW_ROT ? " on" : ""}" title="지도의 적설 딱지를 4초마다 지금 쌓인 → 3시간 → 24시간 → 오늘 새로 쌓인 양으로">⟳ <span>${SNOW_ROT ? "" : "돌려 보기"}</span></button>
-      <span class="lk" title="모양">${[["big", "1위 크게"], ["hill", "눈 언덕"]].map(([v, l]) => `<button type="button" data-look="${v}" aria-pressed="${hill === (v === "hill")}">${l}</button>`).join("")}</span><button type="button" class="why" title="숫자 색 — 대설특보 기준 설명">대설 기준</button></div>`;
+      <span class="lk" title="모양">${[["big", "1위 크게"], ["hill", "눈 언덕"]].map(([v, l]) => `<button type="button" data-look="${v}" aria-pressed="${hill === (v === "hill")}">${l}</button>`).join("")}</span><button type="button" class="why" title="누적적설 · 신적설의 뜻과 숫자 색(대설특보 기준)">ⓘ 뜻 · 기준</button></div>`;
   box.hidden = false;
   box.className = (hill ? "hill" : "big") + (box.matches(".lo") ? " lo" : "") + (SNS.some(s => s.d3 > 0) ? " up" : "") + (SNOW.sample ? " smp" : "");
   if (box.snWas !== html) { box.innerHTML = box.snWas = html; box.snN = 0; }    // 같으면 다시 쓰지 않는다 — 움직이던 눈과 마우스 올린 상태가 끊긴다
@@ -471,7 +471,12 @@ function snowLvTag(s) {
   const lab = t.over ? "경보 기준 넘음" : `${s.mt && t.name === "경보" ? "▲" : ""}${t.name} ${t.pct}%`;
   return `<span class="th ${t.lv}${t.lv === "w1" && t.pct < 50 ? " lo" : ""}" title="${escH(`24시간 새로 쌓인 눈 ${snowTxt(t.d)}cm ÷ 대설${t.name} 기준 ${t.base}cm${s.mt ? "(산지)" : ""} — 관측 참고, 특보는 예상으로 낸다`)}">${lab}</span>`;
 }
-/* [대설 기준] — 숫자 색 · % 셈법. 목록 아래에 펼친다. 바깥 · Esc 로 닫는다 */
+/* 적설 낱말의 뜻 — 목록의 [ⓘ 뜻 · 기준]과 전체 표의 ⓘ 가 같이 쓴다(사용자 12-28 "신적설 · 누적적설 차이가 뭐지") */
+const snowDefs = () => `<dl class="sndf"><dt>누적적설</dt><dd>지금 땅에 <b>쌓여 있는 눈의 깊이</b>. 며칠 전에 온 눈까지 합친 값이고, 녹거나 다져지면 줄어듭니다. 그냥 '적설'이라고도 합니다.</dd>
+    <dt>신적설</dt><dd>정해진 시간 동안 <b>새로 쌓인 눈</b>. 3시간 · 24시간은 지금부터 거꾸로 센 것이고, 오늘은 0시부터입니다. 눈이 그친 뒤 녹으면 이 값도 줄 수 있습니다.</dd>
+    <dt>예</dt><dd>10cm 쌓여 있던 곳에 오늘 3cm가 더 쌓이면 <b>누적적설 13cm · 신적설 3cm</b>.</dd>
+    <dt>강수량</dt><dd>눈을 녹인 <b>물의 양(㎜)</b>이라 적설(cm)과는 다른 값입니다.</dd></dl>`;
+/* [ⓘ 뜻 · 기준] — 적설 뜻 · 숫자 색 · % 셈법. 목록 아래에 펼친다. 바깥 · Esc 로 닫는다 */
 function snowInfo(close) {
   let w = $("sninfo");
   if (close || (w && !w.hidden)) { if (w) w.hidden = true; return; }
@@ -480,11 +485,12 @@ function snowInfo(close) {
     document.addEventListener("pointerdown", ev => { if (!w.hidden && !ev.target.closest?.("#sninfo, #snowlist .why")) w.hidden = true; }, true);
     addEventListener("keydown", ev => { if (ev.key === "Escape" && !w.hidden) { w.hidden = true; ev.stopPropagation(); } }, true);
   }
-  w.innerHTML = `<div class="it">대설특보 기준 — 숫자 색은 무엇인가요</div>
-    <table><tr><th></th><th>24시간 새로 쌓인 눈</th></tr><tr><td><b class="watch">노랑</b> 주의보</td><td>${SN_WATCH}cm 이상</td></tr>
+  w.innerHTML = `<div class="it">누적적설과 신적설</div>${snowDefs()}
+    <div class="it">숫자 색 — 대설특보 기준</div>
+    <table><tr><th></th><th>24시간 신적설</th></tr><tr><td><b class="watch">노랑</b> 주의보</td><td>${SN_WATCH}cm 이상</td></tr>
     <tr><td><b class="warn">빨강</b> 경보</td><td>${SN_WARN}cm 이상 <small>(산지 ${SN_WARN_MT}cm 이상)</small></td></tr></table>
-    <ul><li>숫자 색은 <b>지금까지 24시간 동안 새로 쌓인 눈</b>이 그 기준을 넘었다는 뜻입니다. 색이 없으면 아직 안 넘은 곳입니다.</li>
-    <li><b>전체 표의 %</b> = 24시간 새로 쌓인 눈 ÷ 기준 — 예: 4.0cm ÷ 주의보 ${SN_WATCH}cm = 80%</li>
+    <ul><li>숫자 색은 <b>24시간 신적설</b>이 그 기준을 넘었다는 뜻입니다. 색이 없으면 아직 안 넘은 곳입니다.</li>
+    <li><b>전체 표의 %</b> = 24시간 신적설 ÷ 기준 — 예: 4.0cm ÷ 주의보 ${SN_WATCH}cm = 80%</li>
     <li>주의보 기준에 닿으면 경보 기준(${SN_WARN} · 산지 ${SN_WARN_MT}cm)으로 넘어가 셉니다.</li>
     <li>▲ 산지 지점(해발 ${MT_NOTE}m 이상)은 경보를 ${SN_WARN_MT}cm 로 셉니다. 공식 산지 구역과는 다를 수 있습니다.</li>
     <li>특보는 기상청이 <b>예상</b>으로 발표합니다. 여기 색과 %는 <b>관측값</b>이라 특보와 꼭 맞지는 않습니다 — 참고용.</li>
@@ -594,13 +600,17 @@ function smWake() {
 }
 addEventListener("pointermove", () => smWake(), { passive: true });
 addEventListener("resize", () => placeSnowMsg());
-/* 가운데 전체 표 — 모든 지점(쌓인 눈 많은 순, 0cm 는 뒤에). 바깥 · Esc 로 닫는다 */
+/* 가운데 전체 표 — 모든 지점(누적적설 많은 순, 0cm 는 뒤에) · 누적적설과 신적설(3시간 · 24시간 · 오늘)을 나란히, ⓘ 는 그 뜻. 바깥 · Esc 로 닫는다 */
 function snowTable(pick) {
   let w = $("sntbl");
   if (!SNOW) return;
   if (!w) {
     w = document.createElement("div"); w.id = "sntbl"; w.hidden = true; $("stage").appendChild(w); snowShield(w);
-    w.addEventListener("click", ev => { if (ev.target === w || ev.target.closest(".x")) snowTable(false); });
+    w.addEventListener("click", ev => {
+      if (ev.target === w || ev.target.closest(".x")) { snowTable(false); return; }
+      const b = ev.target.closest(".dfb");
+      if (b) { const d = w.querySelector(".df"); d.hidden = !d.hidden; b.setAttribute("aria-expanded", String(!d.hidden)); }
+    });
     addEventListener("keydown", ev => { if (ev.key === "Escape" && !w.hidden) { snowTable(false); ev.stopPropagation(); } }, true);
   }
   if (pick === false) { w.hidden = true; return; }
@@ -608,10 +618,12 @@ function snowTable(pick) {
   const tm = /^\d{12}$/.test(SNOW.tm || "") ? `${SNOW.tm.slice(4, 6)}.${SNOW.tm.slice(6, 8)} ${SNOW.tm.slice(8, 10)}:${SNOW.tm.slice(10)} 관측` : "";
   const cell = (v, plus) => v == null ? "결측" : v > 0 ? (plus ? "+" : "") + snowTxt(v) : "—";
   w.innerHTML = `<div class="pn" role="dialog" aria-label="적설 전체 표"><div class="hd"><b>적설 전체 표</b><span>${SNOW.sample ? "샘플 — 실제 관측이 아님" : escH(tm)} · 단위 cm</span>
-      ${SNOW.alert?.length ? `<em>대설특보 ${escH(SNOW.alert.join(" · "))}</em>` : ""}<button type="button" class="x" aria-label="닫기">✕</button></div>
-    <div class="tb"><table><thead><tr><th>시군</th><th>지점</th><th>해발</th><th>지금 쌓인</th><th>3시간</th><th>24시간</th><th>오늘</th><th>기온</th><th>대설 기준</th></tr></thead><tbody>
+      ${SNOW.alert?.length ? `<em>대설특보 ${escH(SNOW.alert.join(" · "))}</em>` : ""}<button type="button" class="dfb" aria-expanded="false" title="누적적설 · 신적설이 무엇인지">ⓘ 뜻</button><button type="button" class="x" aria-label="닫기">✕</button></div>
+    <div class="df" hidden>${snowDefs()}<p><b>대설 기준 %</b> = 24시간 신적설 ÷ 특보 기준. 주의보 ${SN_WATCH}cm부터 세고, 넘으면 경보 ${SN_WARN}cm(▲ 산지 ${SN_WARN_MT}cm)로 셉니다.<br><b>—</b> 새로 쌓인 눈이 없음(0.5cm 미만 포함) · <b>결측</b> 자료를 못 받음</p></div>
+    <div class="tb"><table><thead><tr><th rowspan="2">시군</th><th rowspan="2">지점</th><th rowspan="2">해발</th><th rowspan="2" class="sum">누적적설<small>지금 깊이</small></th><th colspan="3" class="nw">신적설 <small>새로 쌓인 눈</small></th><th rowspan="2">기온</th><th rowspan="2">대설 기준</th></tr>
+      <tr class="s2"><th>3시간</th><th>24시간</th><th>오늘</th></tr></thead><tbody>
     ${all.map(s => `<tr data-s="${escH(s.stn)}" class="${s.sd > 0 ? "" : "z"}${(s.d24 || 0) >= 5 ? " ov" : ""}${pick === s.stn ? " sel" : ""}"><td>${escH(s.sigun)}</td><td>${s.mt ? "▲ " : ""}${escH(s.name)}</td><td>${s.ht != null ? Math.round(s.ht) + "m" : "—"}</td><td>${s.sd == null ? "결측" : s.sd > 0 ? snowTxt(s.sd) : "0"}</td><td>${cell(s.d3, 1)}</td><td>${cell(s.d24)}</td><td>${cell(s.day)}</td><td>${snowTa(s.ta) || "—"}</td><td>${snowLvTag(s) || "—"}</td></tr>`).join("")}
-    </tbody></table></div><div class="ft">▲ 산지(해발 ${MT_NOTE}m 이상) · 굵게 = 24시간 5cm 이상(대설주의보 기준) · 3시간·24시간·오늘은 새로 쌓인 양</div></div>`;
+    </tbody></table></div><div class="ft">▲ 산지(해발 ${MT_NOTE}m 이상) · 굵게 = 24시간 신적설 5cm 이상(대설주의보 기준)</div></div>`;
   w.hidden = false;
   w.querySelectorAll("tbody tr").forEach(tr => { tr.onmouseenter = () => snowHl(tr.dataset.s); });
   w.querySelector(".tb")?.querySelector("tr.sel")?.scrollIntoView({ block: "center" });
