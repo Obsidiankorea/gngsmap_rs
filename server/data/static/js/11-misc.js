@@ -46,7 +46,8 @@ $("stage").addEventListener("contextmenu", ev => {
   const rc = $("stage").getBoundingClientRect();
   const mx = (ev.clientX - rc.left - MT.tx) / MT.sc, my = (ev.clientY - rc.top - MT.ty) / MT.sc;
   if (snowIconAt(mx, my)) { ev.preventDefault(); stnPop(null); setSnowIcon(false); return; }      // 눈 내리는 구름 위 — 구름을 모두 숨긴다
-  const st = stationAt(mx, my);
+  const st = stationAt(mx, my), sn = snowMarkAt(mx, my);
+  if (sn) { ev.preventDefault(); $("tip").hidden = true; snowMenu(ev, sn, st?.key ? st : null); return; }      // 적설 딱지 · 점 — 무엇으로 볼지
   if (st && st.key) { ev.preventDefault(); $("tip").hidden = true; stnMenu(ev, st); return; }
   // 지구 · 시군 위 — 상황판단 창으로(왼쪽 클릭은 시군 · 읍면동 고르기라 여기로 옮겼다)
   const dz = districtAt(mx, my)?.dz, sg = sigunAt(V.fromX(mx), V.fromY(my));
@@ -198,6 +199,15 @@ $("stage").addEventListener("mousemove", ev => {
   $("stage").style.cursor = td || sp || rv || sf?.res || sf?.dz || sigunAt(gx, gy) ? "pointer" : "";
   if (td) {                              // 조위 표식 위 — 짧은 요약만. 누르면 팝업
     tip.innerHTML = tideTip(td);
+    tip.hidden = false;
+    tip.style.left = Math.min(V.W - tip.offsetWidth - 6, x + 16) + "px";
+    tip.style.top = tipTop(tip, y) + "px";
+    return;
+  }
+  const sn = sp ? null : snowMarkAt(mx, my);
+  if (sn) {                              // 적설 딱지 — 네 값과 바꾸는 법
+    tip.classList.remove("hudtip");
+    tip.innerHTML = `${escH(snowTip(sn)).replace(" — ", "<div>")}</div><div class="d">${snowName()} 표시 중 · 오른쪽 클릭하면 바꾸기</div>`;
     tip.hidden = false;
     tip.style.left = Math.min(V.W - tip.offsetWidth - 6, x + 16) + "px";
     tip.style.top = tipTop(tip, y) + "px";

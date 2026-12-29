@@ -1008,7 +1008,7 @@ body.sm-idle #layers > .ly-ic, body.sm-idle #ly-act { opacity: 0; pointer-events
 /* 비활성화한 AWS — 계산에서 뺐다. 회색 속 · 빨간 빗금(오른쪽 클릭 → 다시 켜기) */
 #over .st.off path { fill: color-mix(in oklab, var(--ink-3) 30%, transparent); stroke: var(--lv-fail); stroke-width: 1.4; }
 #over .st.off line { stroke: var(--lv-fail); stroke-width: 1.8; stroke-linecap: round; }
-#stn-pop { z-index: 40; }
+#stn-pop { z-index: 40; } #stn-pop .sk { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; } #stn-pop .sk small { font-variant-numeric: tabular-nums; }
 #prefs .pf-on { font: 600 12.5px var(--sans); color: var(--ink); background: transparent; border: 1px solid var(--line);
   border-radius: 7px; padding: 3px 10px; cursor: pointer; margin-left: auto; }
 #prefs .pf-on:hover { background: color-mix(in oklab, var(--accent) 16%, transparent); }
@@ -2894,7 +2894,8 @@ body:not(.tools-auto) #snowlist.lo, body.moving #snowlist.lo { top: var(--lo); }
 #snowlist.big { align-items: center; gap: 2.4em; }
 #snowlist.big .ic { display: grid; justify-items: center; gap: .3em; margin-right: -1.2em; } #snowlist.big .ic svg { width: 2.9em; height: 2.9em; }
 #snowlist.big .ic small { font: 500 1.05em/1.2 var(--sans); color: var(--ink-3); text-align: center; }
-#snowlist.big .top { display: grid; }
+#snowlist.big .ic small b { font-weight: 700; color: var(--ink-2); }
+#snowlist.big .top { display: grid; } #snowlist.big .none .v { font: 600 1.7em/1.3 var(--sans); color: var(--ink-2); } #snowlist.big .none .nm { font-size: 1.2em; color: var(--ink-3); }
 #snowlist.big .top .n { font: 700 3.6em/1 var(--sans); letter-spacing: -.015em; } #snowlist.big .top u { margin-left: .12em; font: 600 1.9em/1 var(--sans); text-decoration: none; color: var(--ink-2); }
 #snowlist.big .top sup { font-size: 1.25em; top: -1.25em; margin-left: -1.6em; }
 #snowlist.big .top .nm { font-size: 1.3em; line-height: 1.35; color: var(--ink-2); } #snowlist.big .top .t { margin-left: .5em; }
@@ -2969,10 +2970,10 @@ body:not(.tools-auto) #snowlist.lo, body.moving #snowlist.lo { top: var(--lo); }
 #sntbl th { text-align: right; vertical-align: bottom; color: var(--ink-3); font-weight: 600; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 #sntbl td { text-align: right; padding: 5px 8px; border-bottom: 1px solid color-mix(in oklab, var(--line) 60%, transparent); }
 #sntbl tr:not(.s2) > th:nth-child(-n+3), #sntbl td:nth-child(-n+3) { text-align: left; }
-#sntbl th small { font-size: .88em; font-weight: 500; } #sntbl th.sum { color: var(--accent); } #sntbl th.sum small { display: block; color: var(--ink-3); } #sntbl th.nw { text-align: center; color: var(--ink-2); padding-bottom: 2px; border-bottom: 0; } #sntbl .s2 th { padding-top: 0; }
-#sntbl td:nth-child(4) { color: var(--accent); font-weight: 800; } #sntbl tr.ov td { font-weight: 800; } #sntbl tr.z td { color: var(--ink-3); font-weight: 500; } #sntbl tr.z td:nth-child(4) { color: var(--ink-3); }
+#sntbl th small { font-size: .88em; font-weight: 500; } #sntbl th.k { color: var(--accent); } #sntbl th.sum small { display: block; color: var(--ink-3); } #sntbl th.nw { text-align: center; color: var(--ink-2); padding-bottom: 2px; border-bottom: 0; } #sntbl .s2 th { padding-top: 0; }
+#sntbl td.k { color: var(--accent); font-weight: 800; } #sntbl tr.ov td { font-weight: 800; } #sntbl tr.z td { color: var(--ink-3); font-weight: 500; } #sntbl tr.z td.k { color: var(--ink-3); }
 #sntbl tr:hover td, #sntbl tr.sel td { background: color-mix(in oklab, var(--accent) 14%, transparent); }
-#sntbl .ft { padding: 8px 16px 12px; color: var(--ink-3); font: 500 11.5px var(--sans); }
+#sntbl .ft { padding: 8px 16px 12px; color: var(--ink-3); font: 500 11.5px var(--sans); } #sntbl .ft i { font-style: normal; color: var(--accent); }
 #lg-pop .snpal button { width: 24px; height: 24px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; } #lg-pop .snpal button.on { border-color: var(--ink); }
 #lg-pop .snpal input { width: 34px; height: 26px; padding: 1px; border: 1px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
 #lg-pop .rs { display: block; width: calc(100% - 20px); margin: 0 10px 8px; }

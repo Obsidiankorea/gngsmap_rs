@@ -13,7 +13,7 @@ const OVL = [
   { id: "tide", label: "조위", short: "조위", key: "O" },
   { id: "temp", label: "기온", short: "기온", key: "E" },
   { id: "snow", label: "눈 · 적설(구름 · cm)", short: "눈", key: "" },
-  { id: "snowonly", label: "적설 — 쌓인 눈 깊이(시군 테두리 색)", short: "적설", key: "7", parent: "snow" },
+  { id: "snowonly", label: "적설 — 많이 온 정도(시군 테두리 색)", short: "적설", key: "7", parent: "snow" },
   { id: "relief", label: "지형 음영(산 · 골짜기)", short: "지형", key: "Y", grp: "geo" },
   { id: "low", label: "저지대(표고 10m 이하)", short: "저지대", key: "Z", grp: "geo" },
   { id: "water", label: "강 · 호수 · 저수지", short: "물", key: "", grp: "geo" },
@@ -47,7 +47,7 @@ const TIPS = new Map([
     18개 시군이 모두 같은 특보면 지도 위에 크게 하나. 면은 칠하지 않는다 — 강수 청색 면과 섞이지 않게.
     바다 특보 · 예비특보 · 발효 예정은 왼쪽 특보 줄과 바다 위젯 [특보] 탭에. 재현 사례에서는 <b>산출</b> 특보.`],
   ["ov-snow", `<b>눈 · 적설</b> — 지금 눈이 오는 시군은 이름 옆에 <b>눈 내리는 구름</b>(비/눈이면 눈송이 + 빗방울 — 오른쪽 클릭하면 모두 숨긴다), 눈이 오는 땅에는 옅은 <b>점무늬</b>(비/눈은 점 + 빗금 — 밑의 '움직임'에서 천천히 내리게 할 수 있다).
-    색은 비와 같은 강수량 색이다(눈은 녹은 물 ㎜). 테두리가 없는 그림은 지금 날씨, 테두리가 있으면 특보다. 눈 쌓인 지점은 'cm' 딱지, 앞으로 3시간 안에 눈이 될 시군은 점선 칩.
+    색은 비와 같은 강수량 색이다(눈은 녹은 물 ㎜). 테두리가 없는 그림은 지금 날씨, 테두리가 있으면 특보다. 적설계는 'cm' 딱지 — 기본은 <b>오늘(0시부터) 신적설</b>이고 딱지를 오른쪽 클릭하면 24시간 · 3시간 · 누적적설 · 번갈아 보기로 바꾼다(빈 점은 새로 온 눈 없이 쌓여 있기만 한 곳). 앞으로 3시간 안에 눈이 될 시군은 점선 칩.
     눈이 관측되거나 대설특보가 나면 저절로 켜진다. 강수형태는 기상청 동네예보 실황(5km 격자).`],
   ["ov-stations", `<b>관측소</b> — 경남 AWS 55곳의 실측을 지금 그린 격자와 <b>같은 시각</b>으로.
     마름모 속은 지도와 같은 색 단계라 둘레와 색이 다르면 격자와 실측이 어긋난 곳이다.
@@ -1122,7 +1122,7 @@ function swGrid() {
   const tide = OV.has("tide") ? (TID?.rows || []).filter(s => s.x != null) : [];
   const stops = ["legend", "play", "lefttop", "tools", "testrib"].map(at), al = at("ly-alerts");
   if (al) stops.push([al[0], al[1], al[2], V.H]);          // 특보 판은 특보가 늘면 아래로 길어진다 — 그 밑줄은 처음부터 비워 둔다
-  if (snowOn() && (SNOW.stations || []).some(s => s.sd > 0)) stops.push([0, 0, V.W, 84 * k]);      // 쌓인 눈 목록이 앉는 맨 윗줄
+  if (snowOn() && (SNOW.stations || []).some(s => s.sd > 0 || snowV(s) > 0)) stops.push([0, 0, V.W, 84 * k]);      // 적설 목록이 앉는 맨 윗줄
   const key = [V.W, V.H, V.s.toFixed(3), V.ox | 0, V.oy | 0, m.sc.toFixed(3), m.tx | 0, m.ty | 0, tlOn, SET.panel, tide.length, ...stops.map(q => q && q.map(v => v >> 3))].join("|");
   if (SW_GRID?.key === key) return SW_GRID;
   const nx = Math.ceil(V.W / C), ny = Math.ceil(V.H / C), cv = document.createElement("canvas"); cv.width = nx; cv.height = ny;

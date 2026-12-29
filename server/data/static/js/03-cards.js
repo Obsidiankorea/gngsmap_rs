@@ -714,7 +714,7 @@ function renderAcc(less = 0) {
     const vpos = inside ? `right:calc(${(100 - o - f).toFixed(1)}% + 6px)`
       : lead ? `left:max(calc(${(o + f).toFixed(1)}% + 6px), ${lead + 8}px)` : `left:calc(${(o + f).toFixed(1)}% + 6px)`;
     const sk = cmIn || sf ? `<div class="sk${sf ? ` sn-${sf}` : ""}" aria-hidden="true">${cmIn ? `<b class="cm">${snowTxt(sw.cm)}<u>cm</u></b>` : ""}${sf ? `<i class="wm"><i>❄</i><i>❄</i><i>❄</i></i>` : ""}</div>` : "";
-    const stt = sf || sw.cm > 0 ? `${sf ? `지금 ${sf === "snow" ? "눈" : "비/눈"}(동네예보 실황 강수형태)` : ""}${sf && sw.cm > 0 ? " · " : ""}${sw.cm > 0 ? `쌓인 눈 ${snowTxt(sw.cm)}cm(${sw.at})` : ""} · 막대 값은 녹은 물 ㎜ — ` : "";
+    const stt = sf || sw.cm > 0 ? `${sf ? `지금 ${sf === "snow" ? "눈" : "비/눈"}(동네예보 실황 강수형태)` : ""}${sf && sw.cm > 0 ? " · " : ""}${sw.cm > 0 ? `${snowName()} ${snowTxt(sw.cm)}cm(${sw.at})` : ""} · 막대 값은 녹은 물 ㎜ — ` : "";
     return `<div class="ar${r.det ? " det" : ""}${g0 ? " g0" : ""}${A.basis === "aws" && r.org === "kma" ? " kma" : ""}" data-s="${r.sig}" data-k="${r.sig}|${r.stn}"${at} title="${r.det ? "" : `${r.sig} — 눌러서 이 시군 ${A.basis === "grid" ? "읍면동" : "지점"} 보기`}">
       <div class="nm2"><small>${r.tag ?? r.sig}</small>${r.stn}${sf ? snowDot(sf) : ""}</div>
       <div class="abar" title="${stt}막대를 누르면 색 — ${tone ? "한 색으로" : "지도 범례 색조로(값마다 그 범주 색)"}"${tone && tcol(r.sum) ? ` style="--tc:${tcol(r.sum)}"` : ""}><div class="o${fore ? (o > 0 ? " fb" : "") : hw >= o - 0.05 && !r.fc ? " all" : ""}" style="width:${o.toFixed(1)}%"></div>
