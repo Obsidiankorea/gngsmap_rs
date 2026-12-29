@@ -2870,8 +2870,8 @@ body.bv #bv-b::after { animation: bvGlow 1.4s .9s ease-out; }
 /* ── 쌓인 눈 목록(위쪽) · 가운데 전체 표 ──
    크기는 전부 em(1em = 10px × 화면 배율 --k). 늘 글자뿐 — 상자도 선도 없다(사용자 12-26 "테두리 없는게 깔끔해"). 바다색을 번지게 깔아 어느 땅 위에서도 읽힌다.
    마우스를 올리거나 키보드로 들어가면 글자 단추 줄(.mn)이 밑에 나오고 번진 바탕이 거기까지 넓어진다. 자리와 곳 수는 06f placeSnowList */
-:root { --t-lo: #8CCBFF; --t-hi: #FFC08A; --dr-a: #FFFFFF; --dr-b: #CFE4FF; --dr-e: transparent; }
-:root[data-theme="light"] { --t-lo: #1F6FB8; --t-hi: #B4530A; --dr-b: #9CC3EC; --dr-e: #6FA3D8; }
+:root { --t-lo: #8CCBFF; --t-hi: #FFC08A; --dr-a: #FFFFFF; --dr-s: #C9DBF2; --dr-o: #6F97C6; --dr-e: transparent; }
+:root[data-theme="light"] { --t-lo: #1F6FB8; --t-hi: #B4530A; --dr-s: #E3EEFA; --dr-o: #8DB6E2; --dr-e: #6FA3D8; }
 :is(#snowlist, #sntbl, #sninfo) .t { font-style: normal; color: var(--t-lo); } :is(#snowlist, #sntbl, #sninfo) .t.p { color: var(--t-hi); } :is(#snowlist, #sntbl) .t em { margin-left: .05em; font-size: .82em; font-style: normal; }
 #snowlist { position: absolute; top: var(--y, 12px); left: 12px; z-index: 4; width: max-content; display: flex; isolation: isolate; transition: top .25s var(--ease);
   font: 600 calc(10px * var(--k, 1))/1.25 var(--sans); font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; user-select: none;
@@ -2894,24 +2894,28 @@ body:not(.tools-auto) #snowlist.lo, body.moving #snowlist.lo { top: var(--lo); }
 #snowlist.big { align-items: center; gap: 2.4em; }
 #snowlist.big .ic { display: grid; justify-items: center; gap: .3em; margin-right: -1.2em; } #snowlist.big .ic svg { width: 2.9em; height: 2.9em; }
 #snowlist.big .ic small { font: 500 1.05em/1.2 var(--sans); color: var(--ink-3); text-align: center; }
-#snowlist.big .ic small b { font-weight: 700; color: var(--ink-2); }
-#snowlist.big .top { display: grid; } #snowlist.big .none .v { font: 600 1.7em/1.3 var(--sans); color: var(--ink-2); } #snowlist.big .none .nm { font-size: 1.2em; color: var(--ink-3); }
-#snowlist.big .top .n { font: 700 3.6em/1 var(--sans); letter-spacing: -.015em; } #snowlist.big .top u { margin-left: .12em; font: 600 1.9em/1 var(--sans); text-decoration: none; color: var(--ink-2); }
+#snowlist .n.z { color: var(--ink-3); } #snowlist .k2 .n { color: var(--ink-2); } #snowlist .k2 .n.z { color: var(--ink-3); }      /* 0 · 못 받음은 흐리게, 같이 보이는 값(.k2 — 누적)은 한 단계 낮게 */
+#snowlist.big .top { display: grid; grid-template-columns: auto auto; justify-content: start; column-gap: 2em; } #snowlist.big .top .nm { grid-column: 1 / -1; }
+#snowlist.big .c { display: grid; grid-template-rows: auto 1fr; } #snowlist.big .c .v { align-self: end; } #snowlist.big :is(.c small, .h) { font: 600 1.1em/1.2 var(--sans); color: var(--ink-3); }
+#snowlist.big .top .n { font: 700 3.3em/1 var(--sans); letter-spacing: -.015em; } #snowlist.big .top .k2 .n { font-size: 2.6em; line-height: 1.1; } #snowlist.big .top .k2 u { font-size: 1.5em; } #snowlist.big .top .n.na { font-size: 1.7em; line-height: 1.7; } #snowlist.big .top u { margin-left: .12em; font: 600 1.9em/1 var(--sans); text-decoration: none; color: var(--ink-2); }
 #snowlist.big .top sup { font-size: 1.25em; top: -1.25em; margin-left: -1.6em; }
 #snowlist.big .top .nm { font-size: 1.3em; line-height: 1.35; color: var(--ink-2); } #snowlist.big .top .t { margin-left: .5em; }
-#snowlist.big .g { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); gap: .7em 2.6em; }
-#snowlist.big .g .sl { display: grid; grid-template-columns: 1fr minmax(1.9em, auto) 4.4em; column-gap: .7em; align-items: baseline; }
+#snowlist.big .g { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, auto); gap: .35em 2.6em; }
+#snowlist.big .g :is(.sl, .h) { display: grid; grid-template-columns: 1fr 3.4em 3em 4.4em; column-gap: .5em; align-items: baseline; } #snowlist.big .g .h { font-size: 1em; } #snowlist.big .h i { font-style: normal; text-align: right; }
+#snowlist.big .g .k2 { text-align: right; } #snowlist.big .g .k2 .n { font-size: 1.45em; font-weight: 600; }
 #snowlist.big .g .nm { font-size: 1.3em; font-weight: 500; color: var(--ink-2); } #snowlist.big .g .n { font: 700 1.65em/1.15 var(--sans); text-align: right; } #snowlist.big .g .t { font-size: 1.2em; text-align: right; }
-/* 눈 언덕 — 숫자 밑이 그만큼 높다(--h). 이름 + 기온 두 줄이 3em 이라 언덕은 그 위에 앉는다 */
-#snowlist.hill { align-items: flex-end; gap: 1.6em; }
-#snowlist.hill .ic { display: flex; align-items: center; gap: .8em; margin-bottom: .5em; } #snowlist.hill .ic svg { width: 2.4em; height: 2.4em; }
-#snowlist.hill .ic b { display: block; font: 700 1.3em/1.25 var(--sans); } #snowlist.hill .ic small { display: block; font: 500 1.1em/1.3 var(--sans); color: var(--ink-3); }
-#snowlist .dr { position: relative; display: flex; align-items: flex-end; } #snowlist .dr > svg { position: absolute; z-index: -1; left: 0; bottom: 2.9em; height: 5.8em; overflow: visible; }
-#snowlist .dr .a { stop-color: var(--dr-a); } #snowlist .dr .b { stop-color: var(--dr-b); stop-opacity: .82; } #snowlist .dr .c { stop-color: var(--dr-b); stop-opacity: .1; }
+/* 눈 언덕(기본) — 위 숫자 = 신적설, 언덕 높이(--h) = 누적적설, 바로 밑 숫자 = 누적적설. 아래 세 줄(누적 1.9 · 이름 1.6 · 기온 1.4em)이 4.9em 이라 언덕은 그 위에 앉고, 왼쪽 이름표도 그 줄에 맞춘다 */
+#snowlist.hill { align-items: flex-end; gap: 1.4em; }
+#snowlist.hill .ic { display: grid; justify-items: end; margin-bottom: 1.4em; } #snowlist.hill .ic svg { width: 2.4em; height: 2.4em; margin-bottom: .5em; }
+#snowlist.hill .lg { display: flex; align-items: center; gap: .45em; font: 600 1.15em/1.65 var(--sans); color: var(--ink-2); } #snowlist.hill .ic small { font: 500 1.05em/1.52 var(--sans); color: var(--ink-3); }
+#snowlist .q { width: .8em; height: .8em; border-radius: .22em; background: var(--dr-a); box-shadow: 0 0 0 1px var(--dr-e); } #snowlist .q.o { background: linear-gradient(var(--dr-a) 45%, var(--dr-o) 45%); }      /* 누적 = 두 층을 합친 높이 */
+#snowlist .dr { position: relative; display: flex; align-items: flex-end; } #snowlist .dr > svg { position: absolute; z-index: -1; left: 0; bottom: 4.9em; height: 8em; overflow: visible; }
+#snowlist .dr .a { stop-color: var(--dr-a); } #snowlist .dr .a2 { stop-color: var(--dr-s); } #snowlist .dr .un { fill: var(--sea); } #snowlist .dr .b { stop-color: var(--dr-o); } #snowlist .dr .c { stop-color: var(--dr-o); stop-opacity: .3; }     /* un = 옅어지는 아래층 밑으로 흰 층이 비치지 않게 */
 #snowlist .dr .e { fill: none; stroke: var(--dr-e); stroke-width: 1.4; }                 /* 밝은 테마 — 흰 언덕이 바탕에 묻혀 능선을 긋는다 */
 #snowlist .dr .sl { position: relative; width: 7em; display: grid; justify-items: center; }
-#snowlist .dr .v { margin-bottom: calc(var(--h, 1em) + .35em); } #snowlist .dr .n { font: 700 1.9em/1 var(--sans); } #snowlist .dr sup { top: -.75em; }
-#snowlist .dr .nm { font-size: 1.2em; line-height: 1.35; color: var(--ink-2); } #snowlist .dr .t { font-size: 1.15em; line-height: 1.2; }
+#snowlist .dr .v { margin-bottom: calc(var(--h, 1em) + .35em); } #snowlist .dr .n { font: 700 2em/1 var(--sans); } #snowlist .dr sup { top: -.75em; }
+#snowlist .dr .ac .n { display: block; font: 700 1.4em/1.357 var(--sans); color: var(--ink-2); }
+#snowlist .dr .nm { font-size: 1.2em; line-height: 1.333; color: var(--ink-2); } #snowlist .dr .t { font-size: 1.15em; line-height: 1.217; }
 /* 더 쌓이는 곳의 눈송이 — 숫자와 숫자 사이로만. 흰 점은 소수점으로 읽혀서(".0.5") 하늘색 눈송이 꼴로 */
 #snowlist .dr .up .v::before, #snowlist .dr .up .v::after { content: "\2744\FE0E"; position: absolute; top: 0; left: -.35em; font: 400 .85em/1 var(--sans); color: var(--t-lo); opacity: 0; animation: sn-fall 2.8s linear infinite; }
 #snowlist .dr .up .v::after { left: 7.5em; animation-delay: -1.5s; }

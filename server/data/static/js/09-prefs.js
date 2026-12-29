@@ -94,7 +94,7 @@ function openPrefs() {
     <div class="row"><span class="k"></span><span class="note">경남 · 부산 · 울산 땅 밖(바다 · 그 너머) 칸을 옅게 — 땅 · 바다가 갈리게. 흐리게는 다가오는 비 띠가 보일 만큼(35%).</span></div>
     <div class="row"><span class="k">적설 숫자</span><span class="seg">${[...Object.entries(SNOW_KEYS).map(([k, [l, n, d]]) => [k, l, `${n} — ${d}`]), ["rot", "번갈아", "지도 딱지만 4초마다 네 값을 차례로"]].map(([v, l, t]) => `<button data-snk="${v}" class="${v === (SNOW_ROT ? "rot" : SNOW_KEY) ? "on" : ""}" title="${t}">${l}</button>`).join("")}</span></div>
     <div class="grid2">
-    <div class="row"><span class="k">적설 목록</span>${seg("snow_look", [["big", "1위 크게"], ["hill", "눈 언덕"]])}</div>
+    <div class="row"><span class="k">적설 목록</span>${seg("snow_look", [["hill", "눈 언덕"], ["big", "1위 크게"]])}</div>
     <div class="row"><span class="k">이름 옆 눈 그림</span><span class="seg">${SNOW_ICONS.map(([v, l, t]) => `<button data-sni="${v}" class="${SNOW_ICON === (v === "on") ? "on" : ""}" title="${t}">${l}</button>`).join("")}</span></div>
     <div class="row"><span class="k">눈 점무늬</span><span class="seg">${SNOW_MOVES.map(([v, l, t]) => `<button data-snm="${v}" class="${SNOW_MOVE === v ? "on" : ""}" title="${t}">${l}</button>`).join("")}</span></div>
     <div class="row"><span class="k">바다 위젯</span>${seg("sea_w", [["off", "끔"], ["fc", "예측 상위"], ["now", "지금 오는 비"], ["avg", "시군 평균"], ["alert", "특보"]])}</div>
@@ -102,7 +102,7 @@ function openPrefs() {
     <div class="row"><span class="k">위젯 돌리기</span>${seg("sea_rot", [[0, "끔"], [10, "10초"], [15, "15초"], [20, "20초"], [30, "30초"], [60, "1분"]])}</div>
     <div class="row"><span class="k">위젯 예측</span>${seg("sea_per", [[1, "시군당 1곳"], [2, "시군당 2곳"]])}</div>
     </div>
-    <div class="row"><span class="k"></span><span class="note">적설 숫자 — 지도 딱지와 위쪽 목록의 cm. 오늘은 0시부터 새로 쌓인 눈. 적설 딱지를 오른쪽 클릭해도 바뀐다. 눈 점무늬 — 눈 · 비/눈이 오는 땅의 점 · 빗금. 내림은 천천히 내리게, 없음은 이름 옆 구름만. 이 화면에만 기억한다(레이어 메뉴 눈 밑 '움직임'과 같다).
+    <div class="row"><span class="k"></span><span class="note">적설 숫자 — 지도 딱지와 위쪽 목록의 cm(목록에는 누적도 함께). 오늘은 0시부터 새로 쌓인 눈. 적설 딱지를 오른쪽 클릭해도 바뀐다. 눈 점무늬 — 눈 · 비/눈이 오는 땅의 점 · 빗금. 내림은 천천히 내리게, 없음은 이름 옆 구름만. 이 화면에만 기억한다(레이어 메뉴 눈 밑 '움직임'과 같다).
       바다 위젯(W) — 평소에는 내용만 보이고, 마우스를 올리면 위에서 메뉴(탭 · 돌리기 · 꼴 · 닫기)가 내려온다. 모양이 글자만이면 테두리 · 바탕도 그때만 보인다.
       경남 땅을 가장 적게 덮는 빈자리를 스스로 찾는다(좁고 길면 세로로 길쭉하게). 빈 곳을 끌면 옮겨지고, 옆 · 아래 변을 끌면 너비 · 줄 수가, 아래 모서리를 끌면 글자까지 커지고 작아진다. 이 화면에 기억한다(메뉴를 두 번 누르면 다시 자동), ⇔ · ⇕ 로 꼴을 바꾼다.
       예측 상위 · 지금 오는 비는 오른쪽 패널(카드)과 같은 자료, 특보는 왼쪽 특보 줄과 같은 자료(이름 색이 등급).
