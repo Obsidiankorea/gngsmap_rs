@@ -402,7 +402,7 @@ const snowNew = () => SNOW_KEY === "sd" ? "day" : SNOW_KEY;             // ì–¸ë
 const snowDeep = s => s.sd ?? s[snowNew()] ?? 0;
 function snowUp(s) {
   const top = Math.max(5, ...SNS.slice(0, 10).map(snowDeep));
-  return 5 + Math.max(34, Math.min(61, V.H / V.k * 0.0565)) * Math.sqrt(snowDeep(s) / top);
+  return 4 + Math.max(27, Math.min(49, V.H / V.k * 0.0452)) * Math.sqrt(snowDeep(s) / top);
 }
 function snowDrift(box, n) {
   const key = `${n} ${Math.round(V.H / V.k)}`;
