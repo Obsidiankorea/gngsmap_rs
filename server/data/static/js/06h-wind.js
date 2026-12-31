@@ -320,17 +320,22 @@ function wtblRows() {
   if (!on.length) return { t: "바람 센 곳", rows: top(P), out: null };
   return { t: Object.values(galeBy()).flat().some(a => /^태풍/.test(a.name)) ? "강풍 · 태풍특보" : "강풍특보", rows: top(on), out: P.filter(p => !galeLv(p)).sort(by)[0] || null };
 }
+/* 표 밑의 풍속 범례 — 칸마다 같은 너비, 숫자는 그 색이 시작하는 값(순간풍속). 20 · 26 은 주의보 · 경보 기준 */
+const windKey = () => `<div class="wk" title="순간풍속 m/s — 20 부터 강풍주의보 기준, 26 부터 경보 기준"><div>${WD_GUST.map(([, c]) => `<i style="background:${c}"></i>`).join("")}</div><p>${WD_GUST.slice(1).map(([v, c], i) =>
+  `<span style="left:${((i + 1) / WD_GUST.length * 100).toFixed(2)}%"${v >= 20 ? ` class="${v >= 26 ? "warn" : "watch"}"` : ""}>${v}</span>`).join("")}<em>m/s</em></p></div>`;
 let WT_WAS = "";
 function renderWtbl() {
   const box = $("wtbl"), was = box.hidden;
   box.hidden = !windLayer() || !WD_TBL || !V?.s || !WND || BV.on;
   if (box.hidden) { if (!was) { box.innerHTML = WT_WAS = ""; marksLate(); } return; }
   const k = V.k, st = $("stage").getBoundingClientRect(), lg = $("legend").getBoundingClientRect(), { t, rows, out } = wtblRows(), at = dataAt(WND.tm, 30);
-  const W = 214, RH = 28, HD = 24, x = (lg.width ? lg.right - st.left : 22 * k) + 26 * k, low = swLow(x, x + W * k, V.H * 0.5), bottom = low < V.H - 8 ? V.H - low + 4 : 22 * k;      // 재생 막대가 밑에 있으면 그 위로
+  const RH = 25, HD = 24, KEY = 26, x0 = lg.width ? lg.right - st.left : 22 * k;
+  let W = 214, x = x0 + 26 * k;
+  const low = swLow(x, x + W * k, V.H * 0.5), bottom = low < V.H - 8 ? V.H - low + 4 : 22 * k;      // 재생 막대가 밑에 있으면 그 위로
   // 경남 땅 · 특보 줄과 겹치지 않는 줄 수 — 적어도 세 줄
   const al = $("ly-alerts"), ar = !al.hidden && al.offsetHeight ? al.getBoundingClientRect() : null;
   const land = n => {
-    const top = V.H - bottom - (HD + RH * n + (n < want || want < rows.length ? 26 : 8)) * k;      // 줄을 줄이면 '외 N곳' 줄이 붙는다
+    const top = V.H - bottom - (HD + RH * n + KEY + (n < want || want < rows.length ? 26 : 8)) * k;      // 줄을 줄이면 '외 N곳' 줄이 붙는다
     if (ar && x < ar.right - st.left && top < ar.bottom - st.top + 8) return true;
     for (let i = 0; i <= 8; i++) for (let j = 0; j <= n; j++) if (gnLand((x + (W + 10) * k * i / 8 - MT.tx) / MT.sc, (top + (HD + RH * j) * k * 0.98 - MT.ty) / MT.sc)) return true;
     return false;
@@ -338,6 +343,12 @@ function renderWtbl() {
   const want = Math.min(10, rows.length + (out ? 1 : 0));
   let n = want;
   while (n > 3 && !CAM && land(n)) n--;
+  if (n < want && !CAM) {                                                        // 화면이 작아 줄이 모자라면 범례에 붙이고 좁게 — 그래서 더 보이면 그렇게
+    const was = [n, W, x];
+    W = 190; x = x0 + 12 * k; n = want;
+    while (n > 3 && land(n)) n--;
+    if (n <= was[0]) [n, W, x] = was;
+  }
   if (CAM) n = Math.min(n, 6);
   box.classList.toggle("pl", !!CAM || land(n));                                  // 지도 위에 얹힐 때만 바탕
   const list = rows.slice(0, out ? n - 1 : n), more = rows.length - list.length, mx = 30;
@@ -348,7 +359,7 @@ function renderWtbl() {
       + `<u><i style="width:${Math.min(100, (v ?? 0) / mx * 100).toFixed(1)}%;background:${wdMix(c)};opacity:.45"></i><i style="width:${Math.min(100, (p.ws ?? 0) / mx * 100).toFixed(1)}%;background:${wdMix(c)}"></i><s style="left:${(20 / mx * 100).toFixed(1)}%"></s></u></div>`;
   };
   const html = `<div class="wh"><b>${t}</b><span class="${at.old ? "oldt" : ""}">${at.t}</span>${windMvBtn()}<button type="button" class="wmv" data-wx title="바람 층 끄기 (0)" aria-label="바람 층 끄기">✕</button><i class="inf" data-tip="ov-wind" aria-label="설명">i</i><span class="r">평균</span><span class="r g">순간</span></div>`
-    + (list.length ? list.map(p => row(p)).join("") + (out ? row(out, true) : "") + (more > 0 ? `<div class="wn">외 ${more}곳</div>` : "") : `<div class="wn">${escH(WND.err || "바람 자료가 아직 없다")}</div>`);
+    + (list.length ? list.map(p => row(p)).join("") + (out ? row(out, true) : "") + (more > 0 ? `<div class="wn">외 ${more}곳</div>` : "") + windKey() : `<div class="wn">${escH(WND.err || "바람 자료가 아직 없다")}</div>`);
   box.style.left = (x / k).toFixed(1) + "px"; box.style.bottom = (bottom / k).toFixed(1) + "px"; box.style.width = W + "px";
   box.classList.toggle("oldv", at.old);
   if (html === WT_WAS) return;

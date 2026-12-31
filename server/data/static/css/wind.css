@@ -12,13 +12,19 @@
 #wtbl { position: absolute; z-index: 5; zoom: var(--k, 1); font: 600 13px var(--sans); color: var(--ink); text-shadow: 0 0 3px var(--sea), 0 0 3px var(--sea), 0 0 6px var(--sea); }
 #wtbl .wh { display: flex; align-items: center; gap: 6px; height: 22px; font-size: 11px; font-weight: 500; color: var(--ink-3); white-space: nowrap; }
 #wtbl .wh b { font-size: 13.5px; font-weight: 700; color: var(--ink); } #wtbl .wh .r { margin-left: auto; } #wtbl .wh .g { margin-left: 0; width: 38px; text-align: right; color: var(--ink-2); }
-#wtbl .wh :is(.wmv, .inf) { opacity: 0; transition: opacity .15s; } #wtbl:hover .wh :is(.wmv, .inf), #wtbl .wmv:focus-visible { opacity: 1; }
-#wtbl .wr { display: grid; grid-template-columns: 14px auto 1fr auto 38px; align-items: center; column-gap: 5px; height: 28px; padding-bottom: 2px; box-sizing: border-box; border-radius: 6px; cursor: pointer; }
+/* 단추는 올렸을 때만 — 그동안은 '평균 · 순간' 머리글 자리를 쓴다(평소에는 자리도 차지하지 않게) */
+#wtbl:not(:hover, :focus-within) .wh :is(.wmv, .inf) { position: absolute; opacity: 0; pointer-events: none; }
+#wtbl:is(:hover, :focus-within) .wh .r { display: none; } #wtbl .wh span + .wmv { margin-left: auto; }
+#wtbl .wr { display: grid; grid-template-columns: 14px auto 1fr auto 38px; align-items: center; column-gap: 5px; height: 25px; padding-bottom: 1px; box-sizing: border-box; border-radius: 6px; cursor: pointer; }
 #wtbl .wr small { font-size: 11px; font-weight: 500; color: var(--ink-3); white-space: nowrap; } #wtbl .wr b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #wtbl .wr span { font: 600 12px var(--mono); color: var(--ink-3); font-variant-numeric: tabular-nums; } #wtbl .wr em { font: 700 14.5px var(--mono); font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
 #wtbl .wr u { position: relative; grid-column: 2 / -1; height: 3.5px; border-radius: 2px; background: color-mix(in oklab, var(--ink) 13%, transparent); }
 #wtbl .wr u i { position: absolute; inset: 0 auto 0 0; border-radius: 2px; } #wtbl .wr u s { position: absolute; top: -2px; bottom: -2px; width: 1.5px; background: var(--al-watch); }
 #wtbl .wr:hover b, #wtbl .wr.hov b { color: var(--accent); } #wtbl .wr.o { margin-top: 3px; } #wtbl .wr.o b { color: var(--ink-2); }
+#wtbl .wk { margin-top: 5px; } #wtbl .wk div { display: flex; height: 6px; border-radius: 3px; overflow: hidden; } #wtbl .wk i { flex: 1; }
+#wtbl .wk p { position: relative; height: 13px; margin: 2px 0 0; font: 600 10px/13px var(--mono); color: var(--ink-2); }
+#wtbl .wk span { position: absolute; transform: translateX(-50%); } #wtbl .wk .watch { color: var(--wf-watch); } #wtbl .wk .warn { color: var(--wf-warn); }
+#wtbl .wk em { position: absolute; left: 0; font: 500 9px/13px var(--sans); color: var(--ink-3); }
 #wtbl .wn { font-size: 11px; font-weight: 500; color: var(--ink-3); }
 body.heat #wtbl, body.bv #wtbl, body.sj-on #wtbl { display: none; }
 #stage.zooming #wtbl { opacity: 0; }
