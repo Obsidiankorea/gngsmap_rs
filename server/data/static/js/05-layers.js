@@ -1541,7 +1541,7 @@ function alRows() {
   }
   return out;
 }
-/* 지도 범례 맨 밑(결측 · 비 없음 줄이 있던 자리, 12-26) — 지도에 있는 것만 두 칸씩: 테두리(등급) · 구름(지금 눈). 종류 그림은 왼쪽 특보 줄과 위젯이 이름과 함께 보여 준다 */
+/* 지도 범례 맨 밑(결측 · 비 없음 줄이 있던 자리, 12-26) — 지도에 있는 것만 한 줄씩 세로로(27-01-01, 범례가 넓어지지 않게): 테두리(등급) · 구름(지금 눈). 종류 그림은 왼쪽 특보 줄과 위젯이 이름과 함께 보여 준다 */
 function markKeys() {
   const al = OV.has("alerts") && ALERTS && !ALERTS.err ? new Set(ALERTS.land.map(g => g.lv)) : new Set(), sn = new Set(FEAT ? ORDER_GN().map(s => snowFall(s)) : []);
   const row = (tip, svg, t, at = "") => `<div title="${tip}"${at}>${svg}${t}</div>`;

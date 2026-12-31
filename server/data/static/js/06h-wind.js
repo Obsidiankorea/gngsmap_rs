@@ -337,7 +337,7 @@ function renderWtbl() {
   const land = n => {
     const top = V.H - bottom - (HD + RH * n + KEY + (n < want || want < rows.length ? 26 : 8)) * k;      // 줄을 줄이면 '외 N곳' 줄이 붙는다
     if (ar && x < ar.right - st.left && top < ar.bottom - st.top + 8) return true;
-    for (let i = 0; i <= 8; i++) for (let j = 0; j <= n; j++) if (gnLand((x + (W + 10) * k * i / 8 - MT.tx) / MT.sc, (top + (HD + RH * j) * k * 0.98 - MT.ty) / MT.sc)) return true;
+    for (let i = 0; i <= 20; i++) for (let y = 2; y <= HD + RH * n; y += 12) if (gnLand((x + (W + 8) * k * i / 20 - MT.tx) / MT.sc, (top + y * k - MT.ty) / MT.sc)) return true;
     return false;
   };
   const want = Math.min(10, rows.length + (out ? 1 : 0));

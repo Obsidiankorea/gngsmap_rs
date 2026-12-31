@@ -585,10 +585,11 @@ function buildLegend() {
   const x4b = kind !== "obs15" ? "" : kma
     ? `<button id="b-x4" class="on" disabled title="기상청 레이더 색은 시간당(㎜/h) 자라 15분 값을 ×4 로 본다 — 청색으로 돌리면 고를 수 있다">×4 환산</button>`
     : `<button id="b-x4" class="${x4 ? "on" : ""}" title="15분 값을 ×4 — 시간당 기세로 60분치·특보 기준과 같은 자로 본다">${x4 ? "×4 환산" : "그대로"}</button>`;
+  // 눈금을 어떻게 골랐는지와 지금 최대는 색 띠에 올리면 — 늘 적어 두니 범례만 넓어졌다(사용자 27-01-01: 쓸데없이 자리를 차지한다)
+  const sc = !ACCK.has(kind) || (CASE && !accFix()) ? "" : `\n\n${accFix() ? `고정 눈금 ${scTop()}㎜(${ACC_FIXED_NOTE[scTop()]})${SLIDE_SC ? " — 화면 재생에서 이 화면만" : " — 화면 모두 같이"}` : `자동 눈금 · 끝 ${st.at(-1)}㎜ — 경남 시군 최대가 끝 눈금 근처에 오게`}${ACC_HI[kind] != null && !CASE ? ` · 지금 최대 ${(+ACC_HI[kind]).toFixed(ACC_HI[kind] >= 100 ? 0 : 1)}㎜` : ""}\n오른쪽 클릭 — 색 · 눈금(자동 · 30 · 60 · 150 · 300 · 800㎜) 고르기`;
   lg.innerHTML = `<div class="lt">${unit}${x4b}</div>
-    <div class="rows" style="--ch:${ch.toFixed(1)}px"><div class="band" title="${tip}" style="height:${bh}px">${cells}</div><div class="ticks">${ticks}</div></div>
+    <div class="rows" style="--ch:${ch.toFixed(1)}px"><div class="band" title="${tip}${sc}" style="height:${bh}px">${cells}</div><div class="ticks">${ticks}</div></div>
     ${PAL !== "blue" && !kma ? `<div class="note">기상청 색을 아직 못 받았다 — 예측 분포 그림을 한 번 받으면 생긴다. 지금은 청색</div>` : ""}
-    ${ACCK.has(kind) && (!CASE || accFix()) ? `<div class="note" title="${accFix() ? `눈금을 ${scTop()}㎜ 끝으로 고정했다(${ACC_FIXED_NOTE[scTop()]})${SLIDE_SC ? " — 화면 재생에서 이 화면만" : " — 화면 모두 같이"}. ` : "누적 눈금은 자료 크기에 맞춰 자동으로 고른다 — 경남 시군 최대 중 가장 큰 값이 끝 눈금 근처에 오게. 갱신해서 커지면 곧바로, 작아지면 다 들 때 바뀐다. "}범례를 오른쪽 클릭하면 색(청색 · 기상청 색 · 다양한 색조)과 눈금(자동 · 30 · 60 · 150 · 300 · 800㎜)을 고른다">${accFix() ? `고정 눈금 ${scTop()}㎜${SLIDE_SC ? " · 이 화면" : ""}` : richOn() ? `자동 눈금 · 끝 ${st.at(-1)}` : "자동 눈금"}${ACC_HI[kind] != null && !CASE ? ` · 최대 ${(+ACC_HI[kind]).toFixed(ACC_HI[kind] >= 100 ? 0 : 1)}㎜` : ""}</div>` : ""}
     <div id="lg-wx">${markKeys()}</div>${snowLegend()}`;
   const b = $("b-x4");
   if (b && !kma) b.onclick = () => { x4 = !x4; saveSetting({ x4 }); buildLegend(); draw(); paintHead(); };
