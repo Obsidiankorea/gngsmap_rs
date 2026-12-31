@@ -535,12 +535,12 @@ function testAlerts() {
               { kind: "pre", name: "태풍", reg: "거제시", sigun: "거제", when: "26일 오후(12~18시)" },
               { kind: "pre", name: "태풍", reg: "통영시", sigun: "통영", when: "26일 오후(12~18시)" }] } };
 }
-/* 새 특보 알림 — 게임 미니맵 핑처럼 그 시군 둘레가 크게 떠서 좁혀 들어오고(주의보 노랑 · 경보 노랑→빨강) 땅이 깜박인다.
-   열쇠 = 시군|특보 이름|단계 — 처음 열 때 이미 있던 특보는 두르지 않고, 새로 들거나 주의보가 경보로 오르면 두른다.
+/* 새 특보 알림 — 게임 미니맵 핑처럼 그 시군(세부구역이 있는 군은 그 구역만) 둘레가 크게 떠서 좁혀 들어오고(주의보 노랑 · 경보 노랑→빨강) 땅이 깜박인다.
+   열쇠 = 시군|세부|특보 이름|단계 — ⚠️ 예전에는 시군까지만 봐서, 산청 북 · 서남부에 강풍주의보가 있으면 동남부에 새로 나도 깜박이지 않았다(01-01). 처음 열 때 이미 있던 특보는 두르지 않고, 새로 들거나 주의보가 경보로 오르면 두른다.
    ?ping=1 이면 처음 연 때의 특보도 두른다(?test=1 과 함께 보기 · 시연).
    설정 › 화면 › 특보 알림 — 핑(네 번 · 한 번 · 끔) · 소리(끔 · 작게 · 보통 · 크게). 이 화면(브라우저)마다 기억(벽면 화면만 소리를 켜게) */
 let ALERT_SEEN = null;
-const PING = new Map();                                        // 시군 → { lv, until, demo }
+const PING = new Map();                                        // 시군|세부 → { sig, sub, lv, until, demo }
 let PING_ANIM = "4", PING_SND = 0, PING_SAY = false;           // 소리 0 끔 · 1 작게 · 2 보통 · 3 크게 / SAY 신호음 뒤에 말로도
 try { PING_ANIM = localStorage.getItem("gn-ping-anim") || "4"; PING_SND = Math.max(0, Math.min(3, +localStorage.getItem("gn-ping-snd") || 0)); PING_SAY = localStorage.getItem("gn-ping-say") === "1"; } catch {}
 const pingMs = () => PING_ANIM === "1" ? 2800 : 10600;         // 한 바퀴 2.6초 × 1 · 4
@@ -548,7 +548,7 @@ function setPing(anim, snd, say) {
   if (anim != null) PING_ANIM = anim;
   if (say != null) { PING_SAY = !!say; if (say && !PING_SND) snd = 2; }        // 말로 듣겠다면 소리도 켠다
   if (snd != null) {
-    if (snd && !PING_SND && !OV.has("alerts")) ALERT_ALL = null;          // 소리도 레이어도 끈 동안은 안 봤다 — 옛것과 견주지 않고 지금부터
+    if (snd && !PING_SND && !ALPOP && !OV.has("alerts")) ALERT_ALL = null;          // 소리도 레이어도 끈 동안은 안 봤다 — 옛것과 견주지 않고 지금부터
     PING_SND = snd;
   }
   try { localStorage.setItem("gn-ping-anim", PING_ANIM); localStorage.setItem("gn-ping-snd", PING_SND); localStorage.setItem("gn-ping-say", PING_SAY ? "1" : "0"); } catch {}
@@ -556,16 +556,17 @@ function setPing(anim, snd, say) {
 }
 function alertPing(a) {
   const keys = new Set();
-  for (const [sig, list] of Object.entries(a.bySig)) for (const it of list) keys.add(`${sig}|${it.name}|${it.lv}`);
+  for (const [sig, list] of Object.entries(a.bySig)) for (const it of list)
+    for (const sub of !SUBZ[sig] ? [""] : SUBZ[sig].includes(it.sub) ? [it.sub] : SUBZ[sig]) keys.add(`${sig}|${sub}|${it.name}|${it.lv}`);
   if (ALERT_SEEN || Q.get("ping") === "1") {
     const now = performance.now(), ms = pingMs();
     let any = false;
     for (const k of keys) {
       if (ALERT_SEEN?.has(k) || PING_ANIM === "off") continue;
-      const [sig, , lv] = k.split("|"), old = PING.get(sig);
+      const [sig, sub, name, lv] = k.split("|"), id = `${sig}|${sub}`, old = PING.get(id);
       any = true;
-      MARK_NEW.add(k);                                         // 이름 옆 그림도 한 번 튀어나온다(drawMarks)
-      if (!old || old.until < now || LVRANK[lv] > LVRANK[old.lv]) PING.set(sig, { lv, until: now + ms });
+      MARK_NEW.add(`${sig}|${name}|${lv}`);                                         // 이름 옆 그림도 한 번 튀어나온다(drawMarks)
+      if (!old || old.until < now || LVRANK[lv] > LVRANK[old.lv]) PING.set(id, { sig, sub, lv, until: now + ms });
     }
     if (any) setTimeout(drawPing, ms + 50);
   }
@@ -575,12 +576,18 @@ function drawPing() {
   const g = $("wping");
   if (!g) return;
   g.classList.toggle("once", PING_ANIM === "1");
-  const now = performance.now(), out = [];
-  for (const [sig, p] of PING) {
-    if (p.until <= now) { PING.delete(sig); continue; }
-    const ft = (p.demo || OV.has("alerts")) && PATH && FEAT.find(f => f.properties.sigun === sig);
-    if (!ft) continue;
-    const d = PATH(ft);
+  const now = performance.now(), out = [], by = new Map();        // 같은 군 · 같은 단계의 세부구역은 한 덩이로
+  for (const [id, p] of PING) {
+    if (p.until <= now) { PING.delete(id); continue; }
+    if (!(p.demo || OV.has("alerts")) || !PATH) continue;
+    const k = p.sig + p.lv;
+    if (!by.has(k)) by.set(k, { ...p, subs: [] });
+    if (p.sub) by.get(k).subs.push(p.sub);
+  }
+  if (!ETOPO && [...by.values()].some(p => p.subs.length)) ensureEmd().then(() => { if (ETOPO) drawPing(); });
+  for (const p of by.values()) {
+    const geo = zoneGeom(p.sig, p.subs), d = geo && PATH(geo);
+    if (!d) continue;
     out.push(`<g class="wp ${p.lv === "watch" ? "watch" : p.lv === "severe" ? "severe" : "warn"}"><path class="f" d="${d}"/>`
       + `<path class="r" d="${d}"/></g>`);
   }
@@ -600,9 +607,11 @@ function alertSound(a) {
   const was = ALERT_ALL;
   ALERT_ALL = now;
   try { sessionStorage.setItem("gn-alert-all", JSON.stringify(now)); } catch {}
-  if (!PING_SND || !Array.isArray(was)) return;
+  if (!Array.isArray(was)) return;
   const { up, down } = alertDiff(was, now);
-  if (up.length || down.length) alertBeep(up.length ? (up.some(x => x.n.includes("경보")) ? 2 : 1) : 0, down.length, now.join(), alertWords(up, down));
+  if (!up.length && !down.length) return;
+  alertPop(up, down, a);                                       // 가운데 팝업(05b)
+  if (PING_SND) alertBeep(up.length ? (up.some(x => x.n.includes("경보")) ? 2 : 1) : 0, down.length, now.join(), alertWords(up, down));
 }
 /* 두 때의 '구역|이름|단계'에서 { up: 새로 남 · 오름 · 발효 예정, down: 풀림 · 내림 · 예정 취소 } — 저마다 { r 구역, n 이름, how }.
    같은 구역 같은 종류는 가장 센 것 하나로 견준다 — 호우주의보가 경보로 오른 것은 '주의보 해제'가 아니다. 예정이던 것이 발효되면 발효만 */
@@ -624,22 +633,30 @@ function alertDiff(was, now) {
   for (const k of later(was)) if (!now.includes(k)) { const [r, n] = k.split("|"); if (!rose.has(kind(n))) down.push({ r, n, how: "발효 예정 취소" }); }
   return { up, down };
 }
-/* 읽어 줄 말 — 이름 · 어떻게가 같은 것끼리 한 마디. 곳이 많으면 앞의 다섯만 */
-function alertWords(up, down) {
-  const by = new Map(), all = ORDER_GN();
-  for (const x of [...up, ...down]) { const k = `${x.n}${x.how.startsWith("로 ") ? "" : " "}${x.how}`; by.set(k, [...(by.get(k) || []), x.r]); }
-  const some = (l, unit) => l.length > 6 ? `${l.slice(0, 5).join(", ")} 등 ${l.length}${unit}` : l.join(", ");
-  return [...by].map(([head, regs]) => {
-    const land = {}, sea = [];
-    for (const r of new Set(regs)) { const [s, sub] = regSig(r); if (s) (land[s] ||= []).push(sub); else sea.push(seaShort(r).replace(/\u00a0/g, " ")); }
-    const whole = s => land[s].includes("") || !SUBZ[s] || SUBZ[s].every(x => land[s].includes(x)), sigs = all.filter(s => land[s]);
-    const at = sigs.length === all.length && sigs.every(whole) ? "경남 전역" : some(sigs.map(s => whole(s) ? s : `${s} ${SUBZ[s].filter(x => land[s].includes(x)).join(", ")}부`), "개 시군");
-    return `${head}. ${[at, some(sea, "개 바다")].filter(Boolean).join(", ")}.`;
-  }).join(" ");
+/* 이름 · 어떻게가 같은 것끼리 모은다(팝업 05b · 읽어 줄 말) — [{ n, how, up, lv, sigs: [[시군, [세부…]]] 관제순(세부가 비면 전체), seas, all: 경남 전역 }] */
+function alertGroups(up, down) {
+  const by = new Map(), order = ORDER_GN();
+  for (const [l, isUp] of [[up, true], [down, false]]) for (const x of l) {
+    const k = x.n + x.how;
+    if (!by.has(k)) by.set(k, { n: x.n, how: x.how, up: isUp, lv: /중대경보$/.test(x.n) ? "severe" : /경보$/.test(x.n) ? "warn" : "watch", regs: new Set() });
+    by.get(k).regs.add(x.r);
+  }
+  return [...by.values()].map(({ regs, ...g }) => {
+    const land = {}, seas = [];
+    for (const r of regs) { const [s, sub] = regSig(r); if (s) (land[s] ||= []).push(sub); else seas.push(seaShort(r).replace(/\u00a0/g, " ")); }
+    const sigs = order.filter(s => land[s]).map(s => [s, land[s].some(x => !SUBZ[s]?.includes(x)) || SUBZ[s].every(x => land[s].includes(x)) ? [] : SUBZ[s].filter(x => land[s].includes(x))]);
+    return { ...g, sigs, seas, all: sigs.length === order.length && sigs.every(s => !s[1].length) };
+  });
 }
-/* 지도에 지금 특보를 안 그릴 때(레이어 끔 · 재현 사례)도 소리를 켰으면 바뀌는지는 본다 */
+/* 읽어 줄 말 — 곳이 많으면 앞의 다섯만 */
+function alertWords(up, down) {
+  const some = (l, unit) => l.length > 6 ? `${l.slice(0, 5).join(", ")} 등 ${l.length}${unit}` : l.join(", ");
+  return alertGroups(up, down).map(g => `${g.n}${g.how.startsWith("로 ") ? "" : " "}${g.how}. `
+    + `${[g.all ? "경남 전역" : some(g.sigs.map(([s, subs]) => subs.length ? `${s} ${subs.join(", ")}부` : s), "개 시군"), some(g.seas, "개 바다")].filter(Boolean).join(", ")}.`).join(" ");
+}
+/* 지도에 지금 특보를 안 그릴 때(레이어 끔 · 재현 사례)도 소리나 팝업을 켰으면 바뀌는지는 본다 */
 async function alertListen() {
-  if (!PING_SND || test) return;
+  if (!(PING_SND || ALPOP) || test) return;
   try { alertSound(parseAlerts(await getJson("/api/alerts"))); } catch {}
 }
 /* 소리 장치 — 울릴 때만 깨우고 곧 재운다(켜 두면 PC 가 '소리 나는 중'으로 알고 절전에 못 든다).
@@ -764,7 +781,7 @@ function pingDemo() {
   const want = ["거창", "진주", "하동"].filter(s => have.has(s));
   const sigs = want.length === 3 ? want : ORDER_GN().filter(s => have.has(s)).slice(0, 3);
   const now = performance.now();
-  sigs.forEach((s, i) => PING.set(s, { lv: ["watch", "warn", "severe"][i], until: now + ms, demo: true }));
+  sigs.forEach((s, i) => PING.set(s + "|", { sig: s, sub: "", lv: ["watch", "warn", "severe"][i], until: now + ms, demo: true }));
   $("wping") && ($("wping").innerHTML = "");               // 처음부터 다시 돌게
   requestAnimationFrame(drawPing);
   setTimeout(drawPing, ms + 50);

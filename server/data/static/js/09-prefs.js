@@ -123,6 +123,9 @@ function openPrefs() {
     <div class="row"><span class="k">새 특보 핑</span><span class="seg">${[["4", "네 번"], ["1", "한 번"], ["off", "끔"]]
       .map(([v, l]) => `<button data-ping="${v}" class="${PING_ANIM === v ? "on" : ""}">${l}</button>`).join("")}</span>
       <span class="seg"><button data-pdemo="1">미리 보기 ▶</button></span></div>
+    <div class="row"><span class="k">특보 팝업</span><span class="seg">${[[0, "끔"], [5, "5초"], [10, "10초"], [20, "20초"], [-1, "누를 때까지"]]
+      .map(([v, l]) => `<button data-alpop="${v}" class="${ALPOP === v ? "on" : ""}">${l}</button>`).join("")}</span>
+      <span class="seg"><button data-alpopd="1">미리 보기 ▶</button></span></div>
     <div class="row"><span class="k">특보 소리</span><span class="seg">${["끔", "작게", "보통", "크게"]
       .map((l, v) => `<button data-psnd="${v}" class="${PING_SND === v ? "on" : ""}">${l}</button>`).join("")}</span>
       <span class="seg"><button data-pson="on"${PING_SND ? "" : " disabled"}>새 특보 ▶</button><button data-pson="off"${PING_SND ? "" : " disabled"}>해제 ▶</button></span></div>
@@ -133,7 +136,8 @@ function openPrefs() {
       .map(([v, l]) => `<button data-wxmv="${v}" class="${WX.moving() === (v === "1") ? "on" : ""}">${l}</button>`).join("")}</span></div>
     <div class="row"><span class="k">특보 줄 자리</span><span class="seg">${[["below", "아이콘 밑"], ["rail", "아이콘 자리 — 마우스를 움직이면 아이콘"]]
       .map(([v, l]) => `<button data-alrail="${v}" class="${AL_RAIL === v ? "on" : ""}">${l}</button>`).join("")}</span></div>
-    <div class="row"><span class="k"></span><span class="note">핑 — 새로 뜨거나 격상된 시군 특보만, 그 시군 둘레가 좁혀 들어오며 깜박인다(주의보 노랑 · 경보 빨강 · 중대경보 보라). 고르면 미리 보기가 돈다(설정창이 잠깐 비켜 준다).
+    <div class="row"><span class="k"></span><span class="note">팝업 — 특보가 새로 나거나 오르거나 풀리면 화면 가운데에 어디 · 무엇인지 작은 지도와 함께 띄우고 저절로 닫는다. 마우스를 올리면 멈추고, 누르면 바로 닫힌다(예비특보는 뺀다).
+      <br>핑 — 새로 뜨거나 격상된 시군(세부구역이면 그 구역) 특보만, 그 둘레가 좁혀 들어오며 깜박인다(주의보 노랑 · 경보 빨강 · 중대경보 보라). 고르면 미리 보기가 돈다(설정창이 잠깐 비켜 준다).
       <br>소리 — 새로 나거나 오르면 '삐비빅'(경보는 두 번), 풀리거나 내리면 낮은 '띠로링'. 바다와 발효 예정까지, 예비특보에는 울리지 않는다. 왼쪽 특보 줄 제목 옆 스피커로도 켜고 끈다.
       음성 안내는 그 뒤에 '강풍주의보 발효. 합천 남부, 산청 북부.'처럼 읽는다 — 이 PC 에 깔린 한국어 음성을 먼저 쓰므로 내부망에서도 난다.
       회사 PC 앱의 대시보드 창은 바로 나고, 인터넷 브라우저는 화면을 한 번 눌러야 난다(막혀 있으면 스피커가 노랗다).
@@ -256,6 +260,8 @@ function openPrefs() {
   for (const b of $("prefs").querySelectorAll("button[data-pson]")) b.onclick = () => (b.dataset.pson === "on" ? alertBeep(1, 0, null, SAY_DEMO) : alertBeep(0, 1, null, SAY_OFF));
   for (const b of $("prefs").querySelectorAll("button[data-psay]")) b.onclick = () => { setPing(null, null, b.dataset.psay === "1"); openPrefs(); if (PING_SAY) alertBeep(1, 0, null, SAY_DEMO); };
   for (const b of $("prefs").querySelectorAll("button[data-wxmv]")) b.onclick = () => { setWxMove(b.dataset.wxmv === "1"); openPrefs(); };
+  for (const b of $("prefs").querySelectorAll("button[data-alpop]")) b.onclick = () => { setAlpop(+b.dataset.alpop); openPrefs(); if (ALPOP) popDemo(); };
+  for (const b of $("prefs").querySelectorAll("button[data-alpopd]")) b.onclick = () => popDemo();
   for (const b of $("prefs").querySelectorAll("button[data-pdemo]")) b.onclick = () => pingDemo();
   for (const b of $("prefs").querySelectorAll("button[data-alrail]")) b.onclick = () => { setAlRail(b.dataset.alrail); openPrefs(); };
   for (const b of $("prefs").querySelectorAll("#pf-rng")) b.onchange = () => { const [f, h] = RNG_OPTS[+b.value]; setRange(f, h); openPrefs(); };
