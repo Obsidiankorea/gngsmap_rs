@@ -173,6 +173,7 @@ function setSel(list) {
   if (!$("ly-fc-pop").hidden) fcLoad();
   selLabel();
   if (zoomOn()) ensureEmd();
+  renderGale();                                           // 바람 순위도 고른 시군으로(06h — 안 보이면 지나간다)
   if (SET.panel === "timeline") { camGo(true); return; }  // 타임라인 패널은 시군 줄이 이미 다 있다 — 테두리(·확대)만
   if (!tlOn) { CARDS = null; if (selOn()) setTL(true, false); else camGo(true); return; }   // 닫혀 있으면 연다(설정에는 안 남긴다)
   camGo(true);

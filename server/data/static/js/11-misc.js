@@ -560,7 +560,7 @@ $("aiw-f").onsubmit = ev => {
   aiAsk({ text: t }, t);
 };
 $("aiw-in").addEventListener("keydown", ev => { if (ev.key === "Escape") { ev.stopPropagation(); aiToggle(false); } });
-$("acc-h").onclick = toggleBasis;
+$("acc-h").onclick = ev => (CASE || ev.target.closest(".bs") ? toggleBasis() : nextRail());      // 강수 → 바람 순위 → 강수 + 바람(06h). 기준(AWS ↔ 격자)은 옆 단추 · B. 재현 사례에는 바람이 없다
 $("acc-fc").onclick = ev => { ev.stopPropagation(); toggleAccFc(); };
 $("acc-sub").onclick = ev => { if ($("acc-sub").classList.contains("pick")) { ev.stopPropagation(); rangePop(); } };
 document.addEventListener("pointerdown", ev => {
@@ -569,7 +569,8 @@ document.addEventListener("pointerdown", ev => {
 $("acc-h1").onclick = ev => { ev.stopPropagation(); toggleAccH1(); };
 /* 위 카드 패널 가득 — 아래 두 카드를 감춘다(서버 설정 acc_full — 벽면 화면도 같이). 다시 누르면 돌아온다 */
 function applyAccFull() {
-  const on = !!SET.acc_full, q = qpfOn();
+  const wind = !CASE && RAIL > 0, on = !wind && !!SET.acc_full, q = !wind && qpfOn();      // 바람을 보는 동안은 아래 칸을 바람이 쓴다
+  $("rail").classList.toggle("rv-wind", wind && RAIL === 1); $("rail").classList.toggle("rv-both", wind && RAIL === 2);
   $("rail").classList.toggle("accfull", on);
   $("acc-full").classList.toggle("on", on); $("acc-full").setAttribute("aria-pressed", on);
   $("rail").classList.toggle("qpf", q);
@@ -578,6 +579,7 @@ function applyAccFull() {
   if (q && !on) loadQpf(); else qpfStop(true);
 }
 function toggleAccFull() {
+  if (!CASE && RAIL > 0) { SET.acc_full = false; setRail(0); }      // 바람을 보던 중이면 강수로 돌아와 켠다
   SET.acc_full = !SET.acc_full;
   saveSetting({ acc_full: SET.acc_full });
   applyAccFull();
@@ -619,7 +621,7 @@ const QPF = { tmfc: null, efs: [], urls: [], idx: 0, timer: null, play: false, l
 const qpfTime = i => QPF.tmfc ? tOf(QPF.tmfc) + (QPF.efs[i] || 0) * 60e3 : null;
 const hmOf = ms => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 async function loadQpf() {
-  if (!qpfOn()) return;
+  if (!qpfOn() || RAIL > 0) return;
   let j;
   try { j = await getJson("/api/qpf"); } catch { j = { tmfc: null, frames: [] }; }
   if (j.tmfc !== QPF.tmfc || (j.frames || []).length !== QPF.efs.length) {
@@ -710,6 +712,7 @@ function qpfSyncOff() {
 }
 function toggleQpf() {
   if (CASE) return;
+  if (RAIL > 0) { SET.acc_qpf = false; setRail(0); }
   SET.acc_qpf = !SET.acc_qpf;
   saveSetting({ acc_qpf: SET.acc_qpf });
   if (SET.acc_qpf && SET.acc_full) { SET.acc_full = false; saveSetting({ acc_full: false }); }   // 둘은 함께 쓸 수 없다
@@ -775,7 +778,7 @@ function accCtx(ev) {
   const pop = $("acc-ctx");
   if (!ev) { pop.classList.remove("open"); pop.hidden = true; return; }
   const opts = [[1, "시군당 1곳"], [2, "시군당 2곳"], [3, "시군당 3곳"], [0, "시군 무관 · 전 지점 순위"]];
-  pop.innerHTML = `<div class="g">줄 세우기</div>`
+  pop.innerHTML = railItems() + `<div class="sep"></div><div class="g">줄 세우기</div>`
     + opts.map(([n, l], i) => `<button data-n="${n}" class="${accPer() === n ? "on" : ""}" style="--i:${i}">${l}</button>`).join("")
     + `<div class="sep"></div><button data-a="full" class="${SET.acc_full ? "on" : ""}">패널 가득 <small>(G)</small></button>`
     + `<button data-a="qpf" class="${SET.acc_qpf ? "on" : ""}">아래에 초단기예측 이미지 재생 <small>(Q)</small></button>`
@@ -789,6 +792,7 @@ function accCtx(ev) {
   for (const b of pop.querySelectorAll("button")) b.onclick = e => {
     e.stopPropagation();
     accCtx(null);
+    if (b.dataset.r) { setRail(+b.dataset.r); return; }
     if (b.dataset.a === "full") { toggleAccFull(); return; }
     if (b.dataset.a === "qpf") { toggleQpf(); return; }
     const n = +b.dataset.n;
@@ -887,7 +891,7 @@ new ResizeObserver(relayout).observe($("stage"));
 let accH = 0, accRz = null;
 new ResizeObserver(() => {
   const h = $("acc-b").clientHeight;
-  if (Math.abs(h - accH) < 2) return;
+  if (!h || Math.abs(h - accH) < 2) return;
   accH = h;
   clearTimeout(accRz);
   accRz = setTimeout(() => { if (CARDS && !CARDS.err && tlOn && SET.panel !== "timeline") { renderAcc(); drawRanks(); cardsPlayhead(); } }, 80);

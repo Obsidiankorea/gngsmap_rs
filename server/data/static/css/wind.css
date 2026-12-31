@@ -60,6 +60,14 @@ body.heat.gale #ht-lg.pl, #wtbl.pl { padding: 8px 10px; margin: 0 0 -8px -10px; 
 #ht-lg .gl { margin-top: 4px; font: 500 11px var(--sans); } #ht-lg .gl svg { width: 26px; height: 10px; } #ht-lg .gl path { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; }
 #ht-lg .gl path.z { stroke: var(--al-watch); stroke-width: 2.6; stroke-dasharray: 7 5; }
 @container (max-width: 500px) { .gwr { grid-template-columns: calc(118px * var(--k, 1)) minmax(0, 1fr) repeat(3, calc(38px * var(--k, 1))) calc(42px * var(--k, 1)); gap: calc(6px * var(--k, 1)); } .gwr > span em { display: none; } }
+/* 호우 화면의 오른쪽 패널에 바람(06h RAIL) — 바람만(rv-wind) · 강수와 반씩(rv-both, 아래 예측 그림 대신) */
+body:not(.heat) #rail.rv-wind > .card:not(.gc), body:not(.heat) #rail.rv-both > .card:not(#c-acc, #c-gw) { display: none !important; }
+body:not(.heat) #rail:is(.rv-wind, .rv-both) > .gc { display: flex; }
+body:not(.heat) #rail.rv-both > :is(#c-acc, #c-gw) { flex: 1 1 0; }
+#rail > .card:has(.rng-pop.open) { z-index: 5; }
+#acc-h:not(.nosw), body:not(.heat) #gw-h { cursor: pointer; }
+:is(#acc-h:not(.nosw) #acc-t, body:not(.heat) #gw-h)::after { content: " ⇄"; font-size: .72em; font-weight: 600; color: var(--ink-3); } :is(#acc-h:hover #acc-t, body:not(.heat) #gw-h:hover) { color: var(--accent); }
+.rng-pop button[data-r] small { display: block; margin-top: 1px; font: 500 11.5px var(--sans); color: var(--ink-3); }
 /* 화면을 바꿀 때 — 바람 줄기가 왼쪽에서 오른쪽으로 */
 #modefx.wind { background: linear-gradient(90deg, rgba(40, 120, 120, .42), rgba(20, 60, 80, .25)); animation: fxRainBg 1.6s ease-out forwards; }
 #modefx.wind i { position: absolute; left: -520px; height: 2.5px; border-radius: 2px; background: linear-gradient(90deg, rgba(220, 250, 245, 0), rgba(230, 255, 250, .95)); animation: fxGale cubic-bezier(.35, .1, .5, 1) 2 both; }

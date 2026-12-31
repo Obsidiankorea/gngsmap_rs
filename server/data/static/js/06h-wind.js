@@ -28,7 +28,22 @@ const windDir = d => (d == null ? "" : WD_DIR[Math.round(d / 22.5) % 16] + "풍"
 /* 불어 가는 쪽을 가리키는 화살 — 풍향은 불어 오는 쪽이다 */
 const windArw = (d, c) => `<svg class="wa" viewBox="-10 -10 20 20" aria-hidden="true">${d == null ? `<circle r="2.4" style="fill:${wdMix(c)}"/>` : `<path transform="rotate(${Math.round(d) + 90})" d="M-9-1.6H1.5V-6L9.5 0 1.5 6V1.6H-9z" style="fill:${wdMix(c)}"/>`}</svg>`;
 const windLayer = () => !HEAT && !CASE && OV.has("wind");
-const windOn = () => !CASE && (GALE || windLayer());
+/* 호우 화면의 오른쪽 패널 — 강수(0) · 바람 순위(1) · 강수 + 바람(2, 바람이 아래 예측 그림 자리에). 강수 누적 · 지금 바람 제목을 누를 때마다 다음 것, 오른쪽 클릭은 바로 고르기.
+   이 화면(브라우저)에만 기억 — 벽면 화면은 벽면대로 */
+const RAIL_KO = ["강수", "바람 순위", "강수 + 바람"], RAIL_SUB = ["누적 순위 · 아래는 예측", "시군마다 가장 센 곳 · 강풍특보", "아래 예측 자리에 바람"];
+let RAIL = 0;
+try { RAIL = Math.max(0, ["rain", "wind", "both"].indexOf(Q.get("rail") || localStorage.getItem("gn-rail"))); } catch {}
+const windPanel = () => RAIL > 0 && !HEAT && !CASE && SET.panel !== "timeline";
+function setRail(n) {
+  RAIL = n;
+  try { localStorage.setItem("gn-rail", ["rain", "wind", "both"][n]); } catch {}
+  applyAccFull();                                          // 칸을 여닫고(11), 줄 수는 새 높이로 다시 센다
+  if (CARDS && !CARDS.err) renderCards();
+  loadWind(); renderWtbl();
+}
+const nextRail = () => setRail((RAIL + 1) % 3);
+const railItems = () => `<div class="g">오른쪽 패널</div>` + RAIL_KO.map((t, i) => `<button data-r="${i}" class="${RAIL === i ? "on" : ""}">${t} <small>${RAIL_SUB[i]}</small></button>`).join("");
+const windOn = () => !CASE && (GALE || windLayer() || windPanel());
 const one1 = v => (v == null ? "—" : v.toFixed(1));
 
 /* 관측 줄에 자리(칸 좌표) · 읍면을 붙인다. 자리를 모르는 지점은 뺀다 */
@@ -50,14 +65,18 @@ async function loadWind() {
   if (!windOn()) { WND = null; drawWind(); return; }
   try { WND = test ? windSample() : await getJson("/api/wind"); }
   catch (e) { WND = { ...(WND || { rows: [] }), err: e.message }; }            // 못 받으면 앞에 받은 것을 시각과 함께 그대로 둔다
-  if (GALE) renderGale();
+  if (windPanel()) {                                       // 특보 칸 — 지도의 특보 층이 켜져 있으면 그것, 꺼져 있으면 따로 받는다
+    if (OV.has("alerts") && ALERTS) HT_AL = ALERTS;
+    else try { HT_AL = parseAlerts(test ? testAlerts() : await getJson("/api/alerts")); } catch (e) { HT_AL = { err: e.message }; }
+  }
+  renderGale();
   drawHeat();
   clearTimeout(WD_T);
   WD_T = setTimeout(loadWind, 60e3);
 }
 
 /* ── 강풍 · 태풍 특보가 걸린 자리 ── 지도의 특보 층이 켜져 있으면 그것(1분마다 새것), 아니면 화면이 따로 받은 것 */
-const galeAl = () => (OV.has("alerts") && ALERTS && !ALERTS.err ? ALERTS : HEAT ? HT_AL : null);
+const galeAl = () => (OV.has("alerts") && ALERTS && !ALERTS.err ? ALERTS : HEAT || windPanel() ? HT_AL : null);
 const isGale = n => /^(강풍|태풍)/.test(n);
 let GALE_BY = null;
 function galeBy() {
@@ -116,7 +135,7 @@ function windAt(a, gx, gy) {
    1초에 서른 번. 느린 PC 는 알갱이를 줄이고, 그래도 느리면 세운다. 창이 가려지면 브라우저가 멈춘다 */
 const FL = { L: 18, key: "", raf: 0 };
 const flowStill = () => !WD_MOVE || FL.slow || matchMedia("(prefers-reduced-motion: reduce)").matches;
-const flowShown = () => windOn() && windPts().length > 3 && !BV.on;
+const flowShown = () => (GALE || windLayer()) && windPts().length > 3 && !BV.on;
 function flowStop() {
   cancelAnimationFrame(FL.raf); FL.raf = 0; FL.key = "";
   const c = $("wflow");
@@ -239,6 +258,7 @@ function drawWind() {
   if (!GALE) { const g = $("wgal"); if (g) g.innerHTML = ""; if (WD_IMG) { WD_IMG = ""; if (GL_OK) glCanvas("wind"); } }
   drawFlow();
   renderWtbl();
+  if (windPanel() && OV.has("alerts") && ALERTS && HT_AL !== ALERTS) renderGale();      // 특보가 새로 왔다
 }
 let WD_IMG = "";
 /* 색면 — 500m 칸, 경남 땅만. 기준(주의보) 밑은 이어지게, 기준부터는 딱 갈리게 */
@@ -332,6 +352,7 @@ function renderWtbl() {
   const RH = 25, HD = 24, KEY = 26, x0 = lg.width ? lg.right - st.left : 22 * k;
   let W = 214, x = x0 + 26 * k;
   const low = swLow(x, x + W * k, V.H * 0.5), bottom = low < V.H - 8 ? V.H - low + 4 : 22 * k;      // 재생 막대가 밑에 있으면 그 위로
+  const slim = windPanel() && tlOn;                                              // 오른쪽 패널에 같은 순위가 크게 있다 — 범례만 남긴다
   // 경남 땅 · 특보 줄과 겹치지 않는 줄 수 — 적어도 세 줄
   const al = $("ly-alerts"), ar = !al.hidden && al.offsetHeight ? al.getBoundingClientRect() : null;
   const land = n => {
@@ -340,7 +361,7 @@ function renderWtbl() {
     for (let i = 0; i <= 20; i++) for (let y = 2; y <= HD + RH * n; y += 12) if (gnLand((x + (W + 8) * k * i / 20 - MT.tx) / MT.sc, (top + y * k - MT.ty) / MT.sc)) return true;
     return false;
   };
-  const want = Math.min(10, rows.length + (out ? 1 : 0));
+  const want = slim ? 0 : Math.min(10, rows.length + (out ? 1 : 0));
   let n = want;
   while (n > 3 && !CAM && land(n)) n--;
   if (n < want && !CAM) {                                                        // 화면이 작아 줄이 모자라면 범례에 붙이고 좁게 — 그래서 더 보이면 그렇게
@@ -358,8 +379,8 @@ function renderWtbl() {
       + `${windArw(p.wd, c)}<small>${o ? "특보 밖 " : ""}${p.sigun}</small><b>${escH(p.name)}</b><span>${one1(p.ws)}</span><em${hot}>${one1(v)}</em>`
       + `<u><i style="width:${Math.min(100, (v ?? 0) / mx * 100).toFixed(1)}%;background:${wdMix(c)};opacity:.45"></i><i style="width:${Math.min(100, (p.ws ?? 0) / mx * 100).toFixed(1)}%;background:${wdMix(c)}"></i><s style="left:${(20 / mx * 100).toFixed(1)}%"></s></u></div>`;
   };
-  const html = `<div class="wh"><b>${t}</b><span class="${at.old ? "oldt" : ""}">${at.t}</span>${windMvBtn()}<button type="button" class="wmv" data-wx title="바람 층 끄기 (0)" aria-label="바람 층 끄기">✕</button><i class="inf" data-tip="ov-wind" aria-label="설명">i</i><span class="r">평균</span><span class="r g">순간</span></div>`
-    + (list.length ? list.map(p => row(p)).join("") + (out ? row(out, true) : "") + (more > 0 ? `<div class="wn">외 ${more}곳</div>` : "") + windKey() : `<div class="wn">${escH(WND.err || "바람 자료가 아직 없다")}</div>`);
+  const html = `<div class="wh"><b>${slim ? "순간풍속" : t}</b><span class="${at.old ? "oldt" : ""}">${at.t}</span>${windMvBtn()}<button type="button" class="wmv" data-wx title="바람 층 끄기 (0)" aria-label="바람 층 끄기">✕</button><i class="inf" data-tip="ov-wind" aria-label="설명">i</i>${slim ? "" : `<span class="r">평균</span><span class="r g">순간</span>`}</div>`
+    + (slim ? windKey() : list.length ? list.map(p => row(p)).join("") + (out ? row(out, true) : "") + (more > 0 ? `<div class="wn">외 ${more}곳</div>` : "") + windKey() : `<div class="wn">${escH(WND.err || "바람 자료가 아직 없다")}</div>`);
   box.style.left = (x / k).toFixed(1) + "px"; box.style.bottom = (bottom / k).toFixed(1) + "px"; box.style.width = W + "px";
   box.classList.toggle("oldv", at.old);
   if (html === WT_WAS) return;
@@ -377,10 +398,14 @@ const windRow = () => !OV.has("wind") ? "" : [["움직임", "wdm", WD_MOVE, "흐
 
 /* ── 강풍 화면의 카드 ── */
 function renderGale() {
-  if (!GALE) return;
-  const L = WD_LY[WD_M], k = V?.k || 1, P = windPts(), at = dataAt(WND?.tm, 30, " 관측");
-  $("ht-mark").hidden = true;
-  putAt($("ht-time"), { old: at.old, t: WND?.tm ? `${at.t} · AWS ${WND.n}곳 · 흐르는 선은 10분 평균 바람` : WND?.err ? "관측 자료 없음" : "관측 자료 받는 중" });
+  if (!GALE && !windPanel()) return;
+  if (!GALE && OV.has("alerts") && ALERTS) HT_AL = ALERTS;
+  // 시군을 골랐으면 그 시군 관측소를 다(강수 누적 카드와 같은 규칙)
+  const L = WD_LY[WD_M], k = V?.k || 1, sel = selOn(), P = windPts().filter(p => !sel || isSel(p.sigun)), at = dataAt(WND?.tm, 30, " 관측");
+  $("gw-h").title = GALE ? "" : `눌러서 ${RAIL_KO[(RAIL + 1) % 3]} 보기로 · 오른쪽 클릭 — 강수 · 바람 · 강수 + 바람 고르기`;
+  $("gw-sub").textContent = sel ? `${selName()} 관측소 · m/s` : "시군마다 가장 센 곳 · m/s";
+  if (GALE) $("ht-mark").hidden = true;
+  if (GALE) putAt($("ht-time"), { old: at.old, t: WND?.tm ? `${at.t} · AWS ${WND.n}곳 · 흐르는 선은 10분 평균 바람` : WND?.err ? "관측 자료 없음" : "관측 자료 받는 중" });
   putAt($("gw-bt"), at);
   $("gw-ly").innerHTML = Object.entries(WD_LY).map(([m, l]) => `<button type="button" data-gw="${m}" aria-pressed="${m === WD_M}" class="${m === WD_M ? "on" : ""}">${l.t}</button>`).join("");
   const body = $("gw-b");
@@ -391,7 +416,7 @@ function renderGale() {
       + sea.map(g => `<div class="ht-al ${g.lv}"><b>${escH(g.name)}</b><span>${(g.regions || []).map(r => escH(seaShort(r))).join(" · ")}</span></div>`).join("") + htAlTail() : htAlNone("강풍 · 풍랑 · 태풍특보"))
     + `<div class="ht-crit">강풍주의보 풍속 14m/s 또는 순간 20m/s 이상(산지 17 · 25) · 경보 21 또는 26 이상(산지 24 · 30)이 예상될 때 — 기준을 넘었다고 특보가 난 것은 아니다(발표는 기상청)</div>`;
   const best = {};
-  for (const p of P) if (L.k(p) != null && (!best[p.sigun] || L.k(p) > L.k(best[p.sigun]))) best[p.sigun] = p;
+  for (const p of P) { const s = sel ? p.stn : p.sigun; if (L.k(p) != null && (!best[s] || L.k(p) > L.k(best[s]))) best[s] = p; }
   const rows = Object.values(best).sort((a, b) => L.k(b) - L.k(a));
   if (!rows.length) body.innerHTML = `<div class="ht-none"><b>${WND ? "바람 자료가 아직 없다" : "바람 자료 받는 중"}</b><span>${WND?.err ? escH(WND.err) : WND ? "매분 관측이 모이면 시군별 바람이 여기 나온다." : ""}</span></div>`;
   else {
@@ -399,23 +424,49 @@ function renderGale() {
     const kpi = [[one1(a?.g60), a ? `1시간 최대 순간 · ${a.sigun} ${escH(a.name)}` : "1시간 최대 순간", a && wdCol(WD_GUST, a.g60)], [one1(b?.ws), b ? `최대 평균 · ${b.sigun} ${escH(b.name)}` : "최대 평균", b && wdCol(WD_AVG, b.ws)],
                  [one1(c?.gd), c ? `오늘 최대 순간 · ${c.sigun} ${escH(c.name)} ${c.gd_tm.slice(11)}` : "오늘 최대 순간", c && wdCol(WD_GUST, c.gd)], [over, "주의보 기준 넘은 곳", over ? wdCol(WD_GUST, 20) : ""]]
       .map(([v, l, cl]) => `<div><b${cl ? ` style="--c:${cl}" class="kc"` : ""}>${v}</b><span>${l}</span></div>`).join("");
-    const room = body.clientHeight - 104 * k, rh = Math.max(23 * k, Math.min(38 * k, room / rows.length));
+    const kp = GALE || RAIL !== 2 || body.clientHeight > 330 * k;                // 강수와 반씩 쓰는 낮은 화면은 네 칸 요약을 빼고 줄을 더
+    const room = body.clientHeight - (kp ? 104 : 26) * k, rh = Math.max(23 * k, Math.min(38 * k, room / rows.length));
     const all = Math.floor(room / rh) >= rows.length, nr = all ? rows.length : Math.max(1, Math.floor((room - 22 * k) / rh)), mx = L.R === WD_AVG ? 24 : 32;
     const cell = (v, lo, hi) => `<span class="${v >= hi ? "warn" : v >= lo ? "watch" : ""}">${one1(v)}</span>`;
-    body.innerHTML = `<div class="ht-kpi cd-kpi gw-kpi">${kpi}</div>`
+    body.innerHTML = (kp ? `<div class="ht-kpi cd-kpi gw-kpi">${kpi}</div>` : "")
       + `<div class="gwr h"><span>시군 · 가장 센 곳</span><span class="ax"><i class="l" style="left:${L.lo / mx * 100}%">주의 ${L.lo}</i><i style="left:${L.hi / mx * 100}%">${L.hi} 경보</i></span><span>평균</span><span>지금</span><span>1시간</span><span>오늘 최대</span></div>`
       + rows.slice(0, nr).map(p => {
         const v = L.k(p), lv = galeLv(p);
-        return `<div class="gwr det" data-s="${p.sigun}" data-x="${p.x}" data-y="${p.y}" style="height:${rh.toFixed(1)}px" title="${escH(`${p.sigun} ${p.name} — ${windDir(p.wd)}${lv ? ` · 강풍 ${LVNAME[lv]} 구역` : ""}`)}">`
-          + `<div class="nm2">${windArw(p.wd, wdCol(L.R, v))}<small>${p.sigun}</small>${escH(p.name)}${lv ? `<i class="gz ${lv}"></i>` : ""}</div>`
+        return `<div class="gwr${sel ? " det" : ""}" data-s="${p.sigun}" data-x="${p.x}" data-y="${p.y}" style="height:${rh.toFixed(1)}px" title="${escH(`${p.sigun} ${p.name} — ${windDir(p.wd)}${lv ? ` · 강풍 ${LVNAME[lv]} 구역` : ""}`)}">`
+          + `<div class="nm2">${windArw(p.wd, wdCol(L.R, v))}<small>${sel && SELS.length === 1 ? escH(p.emd || p.sigun) : p.sigun}</small>${escH(p.name)}${lv ? `<i class="gz ${lv}"></i>` : ""}</div>`
           + `<div class="gb"><u style="width:${Math.min(100, v / mx * 100).toFixed(1)}%;background:${wdMix(wdCol(L.R, v))}"></u><s style="left:${L.lo / mx * 100}%"></s><s class="w" style="left:${L.hi / mx * 100}%"></s></div>`
           + cell(p.ws, 14, 21) + cell(p.g, 20, 26) + cell(p.g60, 20, 26) + `<span class="${p.gd >= 26 ? "warn" : p.gd >= 20 ? "watch" : ""}">${one1(p.gd)}<em>${p.gd_tm ? p.gd_tm.slice(11) : ""}</em></span></div>`;
       }).join("") + (nr < rows.length ? `<div class="case-note">외 ${rows.length - nr}곳 — 약한 순이라 생략</div>` : "");
     rowEvents(body);
   }
+  if (!GALE) return;
   $("ht-lg").innerHTML = `<b>${L.h} m/s</b>` + [...L.R].reverse().map(([v, c]) => `<div><i style="background:${c}"></i>${v}${v === L.hi ? "<em>경보</em>" : v === L.lo ? "<em>주의보</em>" : ""}</div>`).join("")
     + `<div class="gl"><svg viewBox="0 0 34 12"><path d="M2 8C9 3 15 11 22 6S30 4 32 5"/></svg>평균 바람${windMvBtn()}</div>`
     + (Object.keys(galeBy()).length ? `<div class="gl"><svg viewBox="0 0 34 12"><path class="z" d="M2 6H32"/></svg>강풍특보</div>` : "");
+}
+$("gw-h").onclick = () => { if (!HEAT) nextRail(); };
+/* 바람 카드 오른쪽 클릭 — 강수 누적 카드의 메뉴(11 accCtx)와 같은 자리 · 같은 고르기 */
+function railPop(ev) {
+  const pop = $("gw-ctx");
+  if (!ev) { pop.classList.remove("open"); pop.hidden = true; return; }
+  pop.innerHTML = railItems();
+  const cb = $("c-gw").getBoundingClientRect(), k = V?.k || 1;
+  pop.hidden = false;
+  pop.style.left = Math.max(4, Math.min(ev.clientX - cb.left, cb.width - pop.offsetWidth * k - 4)) / k + "px";
+  pop.style.top = Math.max(4, Math.min(ev.clientY - cb.top, cb.height - pop.offsetHeight * k - 4)) / k + "px";
+  void pop.offsetWidth; pop.classList.add("open");
+  for (const b of pop.querySelectorAll("button")) b.onclick = e => { e.stopPropagation(); railPop(null); setRail(+b.dataset.r); };
+}
+$("c-gw").addEventListener("contextmenu", ev => { if (HEAT || CASE) return; ev.preventDefault(); railPop(ev); });
+document.addEventListener("pointerdown", ev => { if (!$("gw-ctx").hidden && !ev.target.closest?.("#gw-ctx")) railPop(null); });
+/* 카드 높이가 바뀌면 줄 수를 다시 센다(창 크기 · 강수와 반씩) */
+{
+  let was = 0, t = null;
+  new ResizeObserver(() => {
+    const h = $("gw-b").clientHeight;
+    if (!h || Math.abs(h - was) < 2) return;
+    was = h; clearTimeout(t); t = setTimeout(renderGale, 80);
+  }).observe($("gw-b"));
 }
 $("gw-ly").onclick = ev => {
   const b = ev.target.closest("[data-gw]");

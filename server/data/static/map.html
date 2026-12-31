@@ -73,7 +73,7 @@
   <svg id="links"></svg>
   <div id="rail" aria-label="강수 모니터링">
     <section class="card" id="c-acc">
-      <div class="ch"><span class="live"></span><h3 id="acc-h" title="눌러서 기준 바꾸기 — AWS 관측소 ↔ 격자(500m)"><span id="acc-t">강수 누적</span><span class="bs"><b data-b="aws" title="AWS 관측소 — 지점(좌표) 값"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.3"/><path d="M8 1.3v3M8 11.7v3M1.3 8h3M11.7 8h3"/><circle class="f" cx="8" cy="8" r="1.2"/></svg></b><b data-b="grid" title="격자 500m — 칸 값"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="2.2" width="11.6" height="11.6" rx="1.2"/><path d="M6.07 2.2v11.6M9.93 2.2v11.6M2.2 6.07h11.6M2.2 9.93h11.6"/></svg></b></span></h3>
+      <div class="ch"><span class="live"></span><h3 id="acc-h" title="눌러서 바람 순위로"><span id="acc-t">강수 누적</span><span class="bs"><b data-b="aws" title="AWS 관측소 — 지점(좌표) 값"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.3"/><path d="M8 1.3v3M8 11.7v3M1.3 8h3M11.7 8h3"/><circle class="f" cx="8" cy="8" r="1.2"/></svg></b><b data-b="grid" title="격자 500m — 칸 값"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="2.2" width="11.6" height="11.6" rx="1.2"/><path d="M6.07 2.2v11.6M9.93 2.2v11.6M2.2 6.07h11.6M2.2 9.93h11.6"/></svg></b></span></h3>
         <button id="acc-fc" class="fctg on" aria-pressed="true" title="예상(앞으로 6시간) 보이기 — 막대의 연한 부분(+값) · 선 그래프 점선 (F)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 12.5 7.5 8"/><path class="d" d="M8 8l5.5-5"/></svg></button>
         <button id="acc-h1" class="fctg on" aria-pressed="true" title="최근 1시간 — 실측 막대 끝 빗금 + 줄 맨 오른쪽 1h 칩(시우량 색) (H)"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.6"/><path d="M8 5v3.2l2.2 1.4"/></svg></button>
         <button id="acc-full" class="fctg" aria-pressed="false" title="이 카드를 패널 가득 — 지금 오는 비 · 예측 상위를 감춘다. 다시 누르면 돌아온다 (G)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
@@ -116,9 +116,10 @@
       <div class="cb" id="cd-ab"></div>
     </section>
     <section class="card gc" id="c-gw">
-      <div class="ch"><h3>지금 바람</h3><span class="sub">시군마다 가장 센 곳 · m/s</span><span class="sp"></span><span class="bt" id="gw-bt">—</span></div>
+      <div class="ch"><h3 id="gw-h">지금 바람</h3><span class="sub" id="gw-sub">시군마다 가장 센 곳 · m/s</span><span class="sp"></span><span class="bt" id="gw-bt">—</span></div>
       <div class="cd-ly" id="gw-ly" role="group" aria-label="지도 색 · 차례의 기준"></div>
       <div class="cb" id="gw-b"></div>
+      <div class="rng-pop" id="gw-ctx" hidden role="menu"></div>
     </section>
     <section class="card gc" id="c-ga">
       <div class="ch"><h3>강풍 특보</h3><span class="sub">강풍 · 풍랑 · 태풍</span></div>

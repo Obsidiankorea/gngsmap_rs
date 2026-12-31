@@ -558,18 +558,18 @@ function spTime(t0, t1) {
   return { bands, days, ticks };
 }
 /* 강수 누적 — 종합 화면 '강수 타임라인'을 한 줄짜리로 */
-function renderAcc(less = 0) {
+function renderAcc(less = 0, was = null) {
   const A = CARDS.acc, k = V.k, body = $("acc-b");
   for (const b of $("acc-h").querySelectorAll(".bs b")) b.classList.toggle("on", b.dataset.b === (A.basis || ACC_BASIS));
   $("acc-sel").hidden = !A.sel;
   $("acc-sel").textContent = A.sel ? `${A.sel} ✕` : "";
   const fcOn = fcShown() && !A.day && !A.moment;
   $("acc-t").textContent = A.title || "강수 누적";
-  $("acc-h").classList.toggle("day", !!A.day);
+  $("acc-h").classList.toggle("day", !!A.day); $("acc-h").classList.toggle("nosw", !!CASE);
   $("acc-h").parentElement.classList.toggle("fail", !!A.fail);        // 못 받았으면 초록 점을 끈다
   $("acc-h").title = A.day ? "지도 단기 층의 그날 예보 합 — 실측 층을 고르면 강수 누적으로 돌아간다"
-    : A.moment ? "지도와 같은 층 · 같은 시각 — 눌러서 자료 바꾸기(AWS 관측소 ↔ 격자, 지도도 같이). 누적 층을 고르면 강수 누적으로"
-    : "눌러서 기준 바꾸기 — AWS 관측소 ↔ 격자(500m)";
+    : A.moment ? "지도와 같은 층 · 같은 시각. 누적 층을 고르면 강수 누적으로" : "";
+  $("acc-h").title = CASE ? "눌러서 기준 바꾸기 — AWS 관측소 ↔ 격자(500m)" : [`눌러서 ${RAIL_KO[(RAIL + 1) % 3]} 보기로 · 오른쪽 클릭 — 강수 · 바람 · 강수 + 바람 고르기`, "기준(AWS 관측소 ↔ 격자)은 옆 단추 · B", $("acc-h").title].filter(Boolean).join("\n");
   $("acc-fc").hidden = !!CASE || !!A.day || !!A.moment;   // 사례에는 예상이 없다 · 단기는 전부 예보다 · '그 시각'은 한 장이다
   const h1On = h1Shown() && !A.day && !A.moment;
   $("acc-h1").hidden = !!A.day || !!A.moment;
@@ -631,7 +631,7 @@ function renderAcc(less = 0) {
     + tl.days.map(t => `<line class="sp-day" x1="${sx(t).toFixed(1)}" x2="${sx(t).toFixed(1)}" y1="-2" y2="${(SH + 2).toFixed(1)}"/>`).join("");
   const tnow = NOWD().getTime(), xn = A.day ? (tnow > t0 && tnow < t1 ? sx(tnow) : -99) : sx(rows[0].dt.at(-1));
   // 다시 그리기 전 줄 자리 — 예상을 켜고 끄거나(합이 바뀐다) 시각이 바뀌어 순서가 달라지면 새 자리로 미끄러지게
-  const before = new Map([...body.querySelectorAll(".ar[data-k]")].map(e => [e.dataset.k, e.getBoundingClientRect().top]));
+  const before = was || new Map([...body.querySelectorAll(".ar[data-k]")].map(e => [e.dataset.k, e.getBoundingClientRect().top]));
   const lastNum = d => { for (let j = d.length - 1; j >= 0; j--) if (typeof d[j] === "number") return d[j]; return 0; };
   // 봉우리(최대 시우량) — 줄마다 실측 중 가장 많이 온 시각에 점과 값. **줄마다 다**(0 · 결측은 빼고).
   // ⚠️ 예전에는 봉우리가 큰 5줄만 적었다 — 다른 줄도 보고 싶다는 말에 다 적는다(10-27). 줄마다 제 칸이라 서로 겹치지 않는다
@@ -737,7 +737,8 @@ function renderAcc(less = 0) {
           ? (rows.some(r => r.org !== "kma") ? `<span><i class="p"></i>경남 AWS</span>` : "") + (rows.some(r => r.org === "kma") ? `<span><i class="pk"></i>기상청 AWS</span>` : "")
           : `<span><i class="p"></i>실측</span>`}${tone ? `<span title="막대를 누르면 한 색으로"><i class="tn" style="background:linear-gradient(90deg, ${tSteps.map(v => rampColor(v, tSteps, tHr) || "transparent").join(", ")})"></i>지도 범례 색</span>` : ""}${h1On ? `<span><i class="h"></i>그중 최근 1시간</span><span><i class="c1"></i>1h · 많을수록 밝게</span>` : ""}${fcOn && rows.some(r => r.fc) ? `<span><i class="f"></i>앞으로 6시간</span>` : ""}${snowOn() && rows.slice(0, n).some(r => { const w = rowSnow(r, A); return w.k || w.cm > 0; }) ? `<span title="동네예보 실황 강수형태 · 적설계 — 막대 값은 눈도 녹은 물 ㎜">${snowDot("snow")}지금 눈 ${snowDot("mix")}비/눈 <b class="cm">cm</b> 쌓인 눈</span>` : ""}${anyAvg ? `<span title="선 그래프 — 점은 최대 시우량, 점선은 실측 구간 평균 시우량(누적 ÷ 시간)"><i class="av"></i>평균 시우량</span>` : ""}</div>`);
   // bh 에는 '외 N곳' 줄이 없다 — 묵은 날 그 줄에 밀려 맨 아래 범례가 잘렸으면 한 줄 덜 그린다(평소 화면은 그대로 둔다)
-  if (A.old && n > 1 &&n < rows.length && body.querySelector(".acc-lg").getBoundingClientRect().bottom > body.getBoundingClientRect().bottom) return renderAcc(less + 1);
+  // 맨 아래 범례가 카드 밖으로 잘리면 줄을 하나씩 줄인다(낮은 화면 · 바람과 반씩 쓸 때 · 범례가 두 줄일 때)
+  if (!A.sel && n > 1 && (body.querySelector(".acc-lg")?.getBoundingClientRect().bottom ?? 0) > body.getBoundingClientRect().bottom + 1) return renderAcc(less + 1, before);
   rowEvents(body);
   hovEvents(body);
   for (const b of body.querySelectorAll(".abar")) b.onclick = ev => {     // 막대 = 색 바꾸기(줄의 나머지는 그대로 시군 고르기)
@@ -979,7 +980,7 @@ function drawRanks() {
   const g = $("ranks"), was = RANK_S.join();
   if (!g) return;
   RANK_S = [];
-  if (!tlOn || SET.panel === "timeline" || !CARDS || CARDS.err || !CARDS.acc || !V) { g.innerHTML = ""; return; }
+  if ((windPanel() && RAIL === 1) || !tlOn || SET.panel === "timeline" || !CARDS || CARDS.err || !CARDS.acc || !V) { g.innerHTML = ""; return; }
   const det = !!CARDS.acc.sel;
   const tot = r => r.sum + (fcShown() ? r.fc : 0);
   const seen = new Set();                 // 시군당 n · 시군 무관이면 한 시군이 여러 줄 — 시군 이름 옆 원은 시군마다 한 번
