@@ -771,6 +771,7 @@ pub(crate) fn storage(db: &crate::db::Db) -> anyhow::Result<Value> {
         ("obs_minute", Some("tm")),
         ("bangjae_hourly", Some("tm")),
         ("bangjae_rain", Some("tm")),
+        ("bangjae_temp", Some("tm")),
         ("fcst_rn1", None),
         ("fcst_short", None),
         ("qpf_frame", None),

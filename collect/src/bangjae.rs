@@ -10,10 +10,12 @@
 //! - 시군 평균 + 다우지점: `dt090/list3` → `bangjae_rain`(기간 누적, 어제 00시~지금). 시각은 `as_of`.
 //! - 지점별 시간강우: `dt096/list`(toTime=23) → `bangjae_hourly`(스방 시각 그대로). 00시 칸은 '일' 줄 00시로 메운다.
 //!   지난 날은 그 날이 끝난 뒤에 받아 둔 것이 있으면 다시 받지 않는다.
+//! - 시군 현재기온: `dt091/list1` → `bangjae_temp`(정시마다 시군 한 값, 48시간). 강수를 받은 뒤 이어서. 로그인 없이 오는 자리라 빈 답이어도
+//!   로그인을 시도하지 않는다. 며칠씩 비어 올 때가 있다 — 그러면 `/api/temp` 는 기상청 값으로 답한다.
 //! - 실패는 '자료 없음'으로 저장하지 않는다(collect_log 에 실패로만). 계정 · 값은 글에 내지 않는다.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::Path,
     sync::{
         Mutex,
@@ -178,6 +180,14 @@ pub fn parse_dt096(rows: &[Value]) -> Vec<Station> {
                 mm,
             ))
         })
+        .collect()
+}
+
+/// dt091/list1 → [(짧은 시군, ℃)] — 경남 열여덟 시군만, 고장 값(-99.9 따위)은 버린다
+pub fn parse_temps(rows: &[Value]) -> Vec<(String, f64)> {
+    rows.iter()
+        .filter_map(|o| Some((short_sigun(&txt(&o["org_name"])), num(&o["nowtmpt_val"])?)))
+        .filter(|(s, ta)| SHORT.contains(&s.as_str()) && -50.0 < *ta && *ta < 60.0)
         .collect()
 }
 
@@ -552,6 +562,69 @@ pub async fn collect(c: &mut Client, state: &Path, now: NaiveDateTime) -> Result
     ))
 }
 
+/// 화면(기온 층)이 거슬러 보는 깊이
+const TEMP_HOURS: i64 = 48;
+/// 이만큼 이어서 비어 오면 그만 묻는다 — 스방 기온은 며칠씩 통째로 빌 때가 있다
+const TEMP_BLANKS: usize = 3;
+/// 비어 온 지난 정시 — 한 시간 동안 다시 묻지 않는다
+static TEMP_EMPTY: Mutex<BTreeMap<NaiveDateTime, std::time::Instant>> = Mutex::new(BTreeMap::new());
+
+/// 시군 현재기온 — 가까운 정시부터 못 받은 것을 `max` 번까지 묻는다. 최근 두 정시는 늦게 채워질 수 있어 늘 다시. 넣은 정시 수
+async fn temps(c: &mut Client, state: &Path, now: NaiveDateTime, max: usize) -> Result<usize> {
+    let hour = now.date().and_hms_opt(now.hour(), 0, 0).context("정시")?;
+    let key = |t: NaiveDateTime| t.format("%Y-%m-%d %H:%M").to_string();
+    let have: BTreeSet<String> = Store::open(state)?
+        .con
+        .prepare("SELECT DISTINCT tm FROM bangjae_temp WHERE tm >= ?1")?
+        .query_map([key(hour - CDuration::hours(TEMP_HOURS))], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let empty = |t: &NaiveDateTime| {
+        let m = TEMP_EMPTY.lock().unwrap_or_else(|e| e.into_inner());
+        m.get(t)
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(3600))
+    };
+    let ask: Vec<NaiveDateTime> = (0..TEMP_HOURS)
+        .map(|i| (i, hour - CDuration::hours(i)))
+        .filter(|(i, t)| *i < 2 || !(have.contains(&key(*t)) || empty(t)))
+        .map(|(_, t)| t)
+        .take(max)
+        .collect();
+    let (mut n, mut blank) = (0, 0);
+    for t in ask {
+        let q = [
+            ("toDate", t.format("%Y%m%d").to_string()),
+            ("toTime", t.format("%H").to_string()),
+        ];
+        // get 이 아니라 once — 빈 답에 로그인을 시도하지 않는다(실패가 쌓이면 계정이 잠긴다)
+        let v = c.once("/dt091/list1", &q).await?;
+        let rows = parse_temps(v.as_array().map_or(&[][..], Vec::as_slice));
+        if rows.is_empty() {
+            TEMP_EMPTY
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(t, std::time::Instant::now());
+            blank += 1;
+            if blank >= TEMP_BLANKS {
+                break;
+            }
+            continue;
+        }
+        blank = 0;
+        let mut st = Store::open(state)?;
+        let tx = st.con.transaction()?;
+        for (s, ta) in &rows {
+            tx.execute(
+                "INSERT INTO bangjae_temp(tm, sigun, ta, fetched_at) VALUES(?1,?2,?3,?4)
+                 ON CONFLICT(tm, sigun) DO UPDATE SET ta=excluded.ta, fetched_at=excluded.fetched_at",
+                params![key(t), s, ta, key(now)],
+            )?;
+        }
+        tx.commit()?;
+        n += 1;
+    }
+    Ok(n)
+}
+
 fn tracing_warn(s: &str) {
     eprintln!("[스방] {s}");
 }
@@ -646,8 +719,16 @@ pub async fn run_loop(conf: Conf, state: std::path::PathBuf) {
         if let Ok(st) = Store::open(&state) {
             let _ = st.log_collect("bangjae", ok, &at, &detail);
         }
+        // 기온은 가장 가까운 정시만 먼저(화면이 '받음'을 보고 다시 읽을 때 있게), 지난 것은 끝났다고 알린 뒤에
+        let mut warm = temps(&mut c, &state, now, 2).await;
         let end = chrono::Local::now().format("%H:%M").to_string();
         prog(|p| p.end(ok, &end, &detail));
+        if warm.is_ok() {
+            warm = temps(&mut c, &state, now, TEMP_HOURS as usize).await;
+        }
+        if let Err(e) = warm {
+            tracing_warn(&format!("시군 기온 실패: {}", plain(&e.to_string())));
+        }
         // 다음 바퀴까지 10분(못 받았으면 2분) — 그 사이 5초마다 지난 날 부탁(want_days)을 하루씩 받는다
         for _ in 0..if ok { 120 } else { 24 } {
             tokio::time::sleep(Duration::from_secs(5)).await;
@@ -742,6 +823,88 @@ mod tests {
         assert_eq!(s[0].3[0], Some(1.0)); // 00시 = 일 줄
         assert_eq!(s[0].3[1], Some(2.5));
         assert_eq!(s[0].3[2], None);
+    }
+
+    #[test]
+    fn 시군_기온_줄() {
+        let r = parse_temps(&[
+            json!({"org_name": "창원시", "nowtmpt_val": "3.2"}),
+            json!({"org_name": "거창군", "nowtmpt_val": -5.7}),
+            json!({"org_name": "진주시", "nowtmpt_val": ""}),
+            json!({"org_name": "통영시", "nowtmpt_val": "-99.9"}),
+            json!({"org_name": "경상남도", "nowtmpt_val": "1.0"}),
+        ]);
+        assert_eq!(r, [("창원".to_string(), 3.2), ("거창".to_string(), -5.7)]);
+    }
+
+    /// 기온 — 최근부터 채우고, 받은 정시는 다시 묻지 않고(최근 둘만), 이어서 비면 멈추고, 로그인은 하지 않는다
+    #[tokio::test]
+    async fn 시군_기온을_모은다() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        let asked = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+        let log = asked.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut s, _) = l.accept().await.unwrap();
+                let mut b = vec![0u8; 4096];
+                let k = s.read(&mut b).await.unwrap();
+                let q = String::from_utf8_lossy(&b[..k])
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .to_string();
+                // 그제(12-30)는 통째로 비어 온다
+                let body = if q.contains("toDate=20261230") {
+                    json!([])
+                } else {
+                    json!([{"org_name": "창원시", "nowtmpt_val": "3.2"}, {"org_name": "거창군", "nowtmpt_val": "-5.7"}])
+                }
+                .to_string();
+                log.lock().unwrap().push(q);
+                let r = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(r.as_bytes()).await;
+            }
+        });
+        let d = std::env::temp_dir().join(format!("gn-bjt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let mut c = Client::new(Conf {
+            base,
+            cred: Some(("u".into(), "p".into())),
+        })
+        .unwrap();
+        let now = NaiveDateTime::parse_from_str("2027-01-01 02:10", "%Y-%m-%d %H:%M").unwrap();
+        assert_eq!(temps(&mut c, &d, now, 2).await.unwrap(), 2);
+        assert!(
+            asked.lock().unwrap()[0].contains("toDate=20270101&toTime=02"),
+            "{asked:?}"
+        );
+        // 1일 02 · 01(다시) · 00시, 31일 24칸 → 그제에서 세 번 비고 멈춘다
+        assert_eq!(temps(&mut c, &d, now, 48).await.unwrap(), 27);
+        assert_eq!(asked.lock().unwrap().len(), 2 + 27 + 3);
+        // 다음 바퀴 — 최근 둘과, 아직 안 물어본 그제 칸 셋만
+        assert_eq!(temps(&mut c, &d, now, 48).await.unwrap(), 2);
+        assert_eq!(asked.lock().unwrap().len(), 32 + 2 + 3);
+        assert!(
+            !asked
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|q| q.contains("loginProcess"))
+        );
+        let st = Store::open(&d).unwrap();
+        let n: i64 = st
+            .con
+            .query_row("SELECT COUNT(*) FROM bangjae_temp", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 27 * 2);
+        drop(st);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     /// 가짜 스방 — list3 는 로그인 없이 주고(로그인 전 쿠키도 붙인다), dt096 은 로그인해야 준다. 2026-12-22 행망에서 지도만 비던 꼴

@@ -2,11 +2,14 @@
 /* ── 기온 층(E) — 호우 화면에서 시군 기온을 가늠하게 ─────────────────────────────
    지도: 시군명을 그 시군 평균 기온 색으로, 이름 아래에 막대(그 시군 최저 ~ 최고 지점, 흰 금 = 평균)와 평균 기온(사용자 27-01-01 시안 B). 최저 · 최고 숫자는 왼쪽 목록에 다 있어 옵션(양옆 작은 글자).
    왼쪽: 마우스가 3초 쉬면 아이콘 자리에 시군별 목록(평균 · 최저 · 최고)과 온도 범례. 차례는 관제순 · 평균 오름 · 내림. 움직이면 사라지고 아이콘이 나온다.
-   자료는 /api/temp(기상청 AWS 정시, 48시간). 재생하면 그 시각 것으로. 막대의 자는 열여덟 시군이 같다(그 시각 가장 낮은 값 ~ 가장 높은 값).
+   자료는 /api/temp(기상청 AWS 정시, 48시간). 내부망 PC 에서는 스방 시군 현재기온(src "bangjae") — 시군마다 한 값이라 '평균' 자리가 그 시각 기온, 막대는 그날 0시부터의 최저 ~ 최고.
+   스방 기온이 비면 기상청 값이 오고, 내부망이면 어느 자료인지 목록 머리에 적는다. 재생하면 그 시각 것으로. 막대의 자는 열여덟 시군이 같다(그 시각 가장 낮은 값 ~ 가장 높은 값).
    폭염 · 겨울 화면의 기온은 06c · 06g. 고르는 곳은 레이어 메뉴, 이 화면(브라우저)에만 기억 */
 /* TP_NAME 0 그대로 · 1 평균 · 2 최저 · 평균 · 최고 / TP_SORT gn 관제순 · up 낮은 것부터 · down 높은 것부터(안 골랐으면 추운 철 up, 더운 철 down) */
 let TP = null, TP_NAME = 1, TP_LIST = true, TP_SORT = "";
 try { TP_NAME = +(localStorage.getItem("gn-temp-name") ?? 1); TP_LIST = localStorage.getItem("gn-temp-list") !== "0"; TP_SORT = localStorage.getItem("gn-temp-sort") || ""; } catch {}
+const tpBj = () => TP?.src === "bangjae", tpAv = () => (tpBj() ? "지금" : "평균");
+const tpSrc = () => (tpBj() ? ["스방", "스방 시군 현재기온 — 최저 · 최고는 오늘 0시부터"] : BJ?.on ? ["기상청", "스방 기온이 비어 있어 기상청 AWS 값입니다 — 최저 · 최고는 그 시군에서 가장 낮은 · 높은 지점"] : ["", ""]);
 const tpOn = () => !HEAT && !CASE && OV.has("temp");
 /* 온도 → 색. 글자에 쓰므로 밝기가 비슷하다. 영하 보라 · 파랑, 0도 언저리 청록, 더우면 주황 · 빨강 — 날마다 같은 자 */
 const TP_RAMP = [[-13, "#D58BFF"], [-9, "#A98BFF"], [-6, "#7C93FF"], [-4, "#4FA6FF"], [-2.5, "#37C6FF"], [-1, "#3FE0D2"], [1, "#66E39A"], [6, "#A6E37A"], [13, "#DDE07A"], [20, "#FFC66B"], [27, "#FF9A5C"], [31, "#FF7350"], [34, "#FF4F62"], [37, "#F0489A"]]
@@ -92,7 +95,7 @@ function tpList() {
   box.style.setProperty("--rh", RH.toFixed(1) + "px");
   box.classList.toggle("oldv", N.at.old);
   const steps = [N.lo, Math.round((N.lo + N.hi) / 2), N.hi];
-  box.innerHTML = `<div class="r c"><span class="${N.at.old ? "oldt" : ""}">${N.at.t}</span><span>평균</span><span>최저</span><span></span><span>최고</span></div>`
+  box.innerHTML = `<div class="r c"><span class="${N.at.old ? "oldt" : ""}">${N.at.t}</span><span>${tpAv()}</span><span>최저</span><span class="src" title="${tpSrc()[1]}">${tpSrc()[0]}</span><span>최고</span></div>`
     + rows.map(([s, [lo, av, hi]]) => `<div class="r"><b ${c(av)}>${s}</b><em ${c(av)}>${tpTxt(av)}</em><i ${c(lo)}>${tpTxt(lo)}</i><div class="t"><u style="left:${pc(lo)}%;width:${Math.max(5, pc(hi) - pc(lo)).toFixed(1)}%;background:linear-gradient(90deg,${tpCol(lo)},${tpCol(hi)})"></u><s style="left:${pc(av)}%"></s></div><i class="x" ${c(hi)}>${tpTxt(hi)}</i></div>`).join("")
     + (rows.length < all.length ? `<div class="h"><small>외 ${all.length - rows.length}곳</small></div>` : "")
     + `<div class="g"><div style="background:linear-gradient(90deg,${Array.from({ length: 9 }, (_, i) => tpCol(N.lo + (N.hi - N.lo) * i / 8)).join(",")})"></div><p>${steps.map((v, i) => `<span>${(Number.isInteger(v) ? String(v) : v.toFixed(1)).replace("-", "−")}${i === 2 ? "℃" : ""}</span>`).join("")}</p></div>`;
@@ -122,9 +125,9 @@ function tpWake(ev) {
 for (const ev of ["pointermove", "pointerdown", "keydown"]) document.addEventListener(ev, tpWake, { passive: true });
 /* 레이어 메뉴 '기온' 밑의 줄 — 시군명 · 왼쪽 목록 · 목록 차례 */
 const tempRow = () => !OV.has("temp") ? "" : [
-  ["시군명", "name", String(TP_NAME), [["1", "평균", "색 · 막대 · 평균 기온"], ["2", "최저·최고", "막대 밑에 최저 · 평균 · 최고"], ["0", "끔", "시군명을 그대로"]]],
+  ["시군명", "name", String(TP_NAME), [["1", tpAv(), `색 · 막대 · ${tpAv()} 기온`], ["2", "최저·최고", `막대 밑에 최저 · ${tpAv()} · 최고`], ["0", "끔", "시군명을 그대로"]]],
   ["왼쪽 목록", "list", TP_LIST ? "1" : "0", [["1", "보기", "마우스가 3초 쉬면 아이콘 자리에"], ["0", "숨김", "목록을 띄우지 않는다"]]],
-  ...(TP_LIST ? [["목록 차례", "sort", tpSort(tpNow()), [["gn", "관제순", "시군 관제순"], ["up", "오름", "평균 기온 낮은 것부터"], ["down", "내림", "평균 기온 높은 것부터"]]]] : []),
+  ...(TP_LIST ? [["목록 차례", "sort", tpSort(tpNow()), [["gn", "관제순", "시군 관제순"], ["up", "오름", `${tpAv()} 기온 낮은 것부터`], ["down", "내림", `${tpAv()} 기온 높은 것부터`]]]] : []),
 ].map(([t, k, on, l]) => `<div class="ly-it ly-snp"><span></span><b>${t}</b><span class="seg">${l.map(([v, n, tip]) => `<button type="button" data-tp="${k}" data-v="${v}" title="${tip}" class="${v === on ? "on" : ""}" aria-pressed="${v === on}">${n}</button>`).join("")}</span></div>`).join("");
 function setTemp(k, v) {
   if (k === "name") TP_NAME = +v; else if (k === "list") TP_LIST = v === "1"; else TP_SORT = v;

@@ -14,6 +14,7 @@ body.tp-noal #ly-alerts, body.tp-nosm #snowmsg { visibility: hidden; }
 #tplist .r { display: grid; grid-template-columns: 23px 27px 25px 1fr 25px; gap: 4px; align-items: center; height: var(--rh, 17px); }
 #tplist .r.c { height: 13px; font-size: 9px; color: var(--ink-3); text-align: right; } #tplist .r.c span:is(:first-child, :last-child) { text-align: left; white-space: nowrap; }
 #tplist .h small { font-size: 9px; color: var(--ink-3); }
+#tplist .r.c .src { text-align: center; white-space: nowrap; }
 #tplist b { font-size: 11.5px; font-weight: 700; white-space: nowrap; } #tplist em { font-size: 11.5px; font-weight: 700; font-style: normal; text-align: right; }
 #tplist i { font-size: 10px; font-style: normal; text-align: right; } #tplist i.x { text-align: left; }
 #tplist .t { position: relative; height: 3px; border-radius: 2px; background: color-mix(in oklab, var(--ink) 16%, transparent); }

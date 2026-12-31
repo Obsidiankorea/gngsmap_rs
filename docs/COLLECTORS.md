@@ -59,7 +59,7 @@ tags: [gn-monitor-rs, rust, 수집기, 기상청]
 | `odam` | 600초 | `typ01/cgi-bin/url/nph-dfs_odam_grd` tmfc vars=RN1 · `nph-aws2_min` | 1~2 + 매분 0~1 | 144~290 + 매분 ≤144 | 격자 `cache/grid/odam/` · `obs_minute` · `collect_log` | |
 | `snow` | 600초 | `typ01/url/stn_snow.php`(하루 1) · `typ01/url/kma_snow1.php` sd=tot(늘) · 3hr · 24h · day(눈 · 대설특보 때) · `nph-dfs_odam_grd` vars=PTY(11~3월 또는 눈) | 1~6 | 144(평시) ~ 1,000 남짓(겨울 · 눈) | `snapshot('snow')` · 설정 `snow_stn` · `collect_log` | 특보 스냅숏(대설)을 읽는다 |
 | `prefetch` | 600초 | `typ01/url/sfc_aws_day.php` obs=ws_ins_max disp=0 help=0 | 2 | 288 | `kma_raw` · `collect_log` | 보고서 서버가 `/api/kma/raw` 로 가져간다 |
-| `bangjae` | 600초 | 기상청 아님(스방, 내부망) | — | — | `bangjae_rain` · `bangjae_hourly` · `collect_log` | 경남 AWS 꺼 두면 건너뛴다 |
+| `bangjae` | 600초 | 기상청 아님(스방, 내부망) | — | — | `bangjae_rain` · `bangjae_hourly` · `bangjae_temp`(시군 현재기온, 내부망 PC 의 `/api/temp`) · `collect_log` | 경남 AWS 꺼 두면 건너뛴다 |
 | `tide` | 600초 | 기상청 아님(공공데이터포털 `apis.data.go.kr/1192136/surveyTideLevel/GetSurveyTideLevelApiService`) | 오늘 6곳 × 1 + 그날 첫 실행에 앞날 예측 6곳 × 10일 + 대조기 30(시간 간격) | 864 + 90 = **954**(시간 초과면 그 요청만 한 번 더) | 메모리 `_LIVE` · `_PRED` 만(파일 · DB 안 씀 — 예외를 내지 않아 run_one 의 collect_log 도 안 생긴다) | 12-04 Rust 서버에 옮김 — 스위치 `GN_TIDE=1`, 아래 '조위' |
 | `nuri` | 600초(설정 `intervals` 밖) | 기상청 아님(날씨누리 `www.weather.go.kr` — `warning.do` · `special-report/list.do?stn=159&kind=cmt` · `repositary/image/…`) | 목록 2 + 바뀐 그림만(0~3) | ~290 + 수십 | `nuri_img`(7일 · 300장) · `collect_log` | 12-07 보고서 서버용 — `GN_COLLECT_NURI_BASE` 가 있을 때만, 읽기는 `/api/report-data/nuri` · [[REPORT-DATA]] |
 

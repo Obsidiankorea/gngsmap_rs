@@ -91,6 +91,15 @@ CREATE TABLE IF NOT EXISTS bangjae_hourly (
 );
 CREATE INDEX IF NOT EXISTS idx_bjh_tm ON bangjae_hourly(tm);
 
+-- 스방 시군 현재기온(dt091/list1) — 내부망 PC 의 기온 층(/api/temp)이 기상청 AWS 대신 쓴다. 시군마다 정시에 한 값
+CREATE TABLE IF NOT EXISTS bangjae_temp (
+  tm         TEXT NOT NULL,           -- 'YYYY-MM-DD HH:00' (조회한 정시)
+  sigun      TEXT NOT NULL,           -- 관제순 짧은 이름('창원')
+  ta         REAL NOT NULL,           -- ℃
+  fetched_at TEXT NOT NULL,
+  PRIMARY KEY (tm, sigun)
+);
+
 -- 기상청 원문 보관(app/kma.py RAW_PATHS) — 매분 관측 · 초단기 격자를 받은 그대로(zlib), 30시간.
 -- 재난상황보고서 서버가 같은 요청을 기상청 대신 여기서 받는다(/api/kma/raw). key = 경로 + 정리한 인자(raw_key)
 CREATE TABLE IF NOT EXISTS kma_raw (

@@ -357,14 +357,14 @@ async fn kma_rows(o: &Origin, query: Option<&str>) -> Option<serde_json::Value> 
     serde_json::from_slice(&b).ok()
 }
 
-/// 스방 경로를 이 PC DB 에서 — `/api/bangjae` · `/api/rain?src=bangjae`. 답을 못 만들면 None(서버에 묻는다 — 거기엔 스방이 없어 기상청으로 물러선다)
+/// 스방 경로를 이 PC DB 에서 — `/api/bangjae` · `/api/rain?src=bangjae` · `/api/temp`(시군 현재기온). 답을 못 만들면 None(서버에 묻는다 — 거기엔 스방이 없어 기상청으로 물러선다)
 async fn bangjae_here(
     o: &Origin,
     state: &std::path::Path,
     path: &str,
     query: Option<&str>,
 ) -> Option<Response> {
-    if !matches!(path, "/api/bangjae" | "/api/rain") {
+    if !matches!(path, "/api/bangjae" | "/api/rain" | "/api/temp") {
         return None;
     }
     let kma = if path == "/api/rain" {
@@ -383,6 +383,8 @@ async fn bangjae_here(
         con.busy_timeout(std::time::Duration::from_secs(5))?;
         if path == "/api/bangjae" {
             crate::layers::bangjae_rain(&con)
+        } else if path == "/api/temp" {
+            crate::temp::bangjae(&con, crate::clock::now())
         } else {
             crate::rain::bangjae_local(&con, query.as_deref(), kma.as_ref())
         }

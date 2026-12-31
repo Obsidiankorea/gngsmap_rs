@@ -1,5 +1,8 @@
 //! GET /api/temp — 시군마다 매시 최저 · 평균 · 최고 기온(기상청 AWS 정시, 48시간).
 //!
+//! 내부망 PC(스방을 모으는 곳)에서는 스방 시군 현재기온으로 답한다(`src: "bangjae"`, 사용자 2027-01-01 '내부망일때는 내부망이어야함').
+//! 스방은 시군마다 한 값이라 가운데가 그 시각 기온, 최저 · 최고는 그날 0시부터 그 시각까지다. 스방 기온이 세 시간 넘게 비면 기상청으로.
+//!
 //! 호우 화면의 '기온' 층(시군명 색 · 왼쪽 목록)이 쓴다. 평균은 그 시군 지점들의 산술 평균 — 산 위 지점(지리산 · 가야산)도 한 곳으로 친다.
 //! 이미 모아 둔 정시 자료(obs_hourly)를 읽을 뿐 기상청을 더 부르지 않는다.
 
@@ -22,6 +25,8 @@ use crate::{
 
 const FMT: &str = "%Y-%m-%d %H:%M";
 const SPAN_H: i64 = 48;
+/// 스방 기온이 이보다 묵으면 기상청 값을 쓴다
+const BJ_OLD_H: i64 = 3;
 
 pub async fn handle(
     State(app): State<AppState>,
@@ -29,6 +34,11 @@ pub async fn handle(
     req: Request,
 ) -> Response {
     ported::read(app, peer, req, |_, con| {
+        if gn_collect::bangjae::enabled()
+            && let Some(v) = bangjae(con, crate::clock::now())?
+        {
+            return Ok(Some(ported::json(&v)));
+        }
         Ok(status(con)?.map(|v| ported::json(&v)))
     })
     .await
@@ -62,6 +72,56 @@ fn status(con: &Connection) -> anyhow::Result<Option<Value>> {
         .filter_map(|(stn, tm, ta)| site(&stn).map(|(name, sig)| (name, sig, tm, ta)))
         .collect();
     Ok(Some(build(&obs)))
+}
+
+/// 스방 시군 현재기온 — 없거나 묵었으면 None(부르는 쪽이 기상청으로)
+pub(crate) fn bangjae(con: &Connection, now: NaiveDateTime) -> anyhow::Result<Option<Value>> {
+    let from = (now - TimeDelta::hours(SPAN_H)).format(FMT).to_string();
+    let obs = con
+        .prepare("SELECT sigun, tm, ta FROM bangjae_temp WHERE tm >= ?1 ORDER BY tm, sigun")?
+        .query_map([&from], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<Vec<(String, String, f64)>>>()?;
+    let last = obs.last().map(|o| o.1.clone());
+    let fresh = last
+        .as_deref()
+        .and_then(|t| NaiveDateTime::parse_from_str(t, FMT).ok())
+        .is_some_and(|t| now - t <= TimeDelta::hours(BJ_OLD_H));
+    if !fresh {
+        return Ok(None);
+    }
+    let tms: BTreeSet<&str> = obs.iter().map(|o| o.1.as_str()).collect();
+    let rows: Vec<Value> = ORDER
+        .iter()
+        .filter_map(|sig| {
+            let own: Vec<(&str, f64)> = obs
+                .iter()
+                .filter(|o| o.0 == *sig)
+                .map(|o| (o.1.as_str(), o.2))
+                .collect();
+            let v: Vec<Value> = tms
+                .iter()
+                .map(|t| {
+                    let Some(ta) = own.iter().find(|o| o.0 == *t).map(|o| o.1) else {
+                        return Value::Null;
+                    };
+                    // 그날 0시부터 그 시각까지 — '05:00' 꼴의 때를 지점 이름 자리에
+                    let day: Vec<(f64, &str)> = own
+                        .iter()
+                        .filter(|o| o.0[..10] == t[..10] && o.0 <= *t)
+                        .map(|o| (o.1, &o.0[11..]))
+                        .collect();
+                    let mut s = spread(&day);
+                    s[1] = json!(ta);
+                    s
+                })
+                .collect();
+            (!own.is_empty()).then(|| json!({"sigun": sig, "v": v}))
+        })
+        .collect();
+    let n = obs.iter().filter(|o| Some(&o.1) == last.as_ref()).count();
+    Ok(Some(
+        json!({"src": "bangjae", "tm": last, "n": n, "tms": tms, "rows": rows, "err": null}),
+    ))
 }
 
 /// (지점 이름, 시군, 시각, 기온) — 시각 차례
@@ -172,6 +232,47 @@ mod tests {
         );
         assert_eq!(r[1][5], 2);
         assert_eq!(row(&v, "통영")["v"][1], Value::Null);
+    }
+
+    /// 스방 — 가운데는 그 시각 기온, 최저 · 최고는 그날 0시부터. 어제 값은 섞이지 않고, 묵으면 기상청으로
+    #[test]
+    fn 내부망은_스방_기온으로() {
+        let con = db(&[]);
+        for (s, tm, ta) in [
+            ("창원", "2026-12-31 23:00", -9.0),
+            ("창원", "2027-01-01 00:00", -1.0),
+            ("창원", "2027-01-01 05:00", -3.5),
+            ("창원", "2027-01-01 07:00", -2.0),
+            ("거창", "2027-01-01 07:00", -6.1),
+        ] {
+            con.execute(
+                "INSERT INTO bangjae_temp(tm, sigun, ta, fetched_at) VALUES(?1,?2,?3,'x')",
+                rusqlite::params![tm, s, ta],
+            )
+            .expect("넣기");
+        }
+        let at = |t: &str| NaiveDateTime::parse_from_str(t, FMT).expect("때");
+        let v = bangjae(&con, at("2027-01-01 07:20"))
+            .expect("답")
+            .expect("값");
+        assert_eq!(
+            (&v["src"], &v["tm"], &v["n"]),
+            (&json!("bangjae"), &json!("2027-01-01 07:00"), &json!(2))
+        );
+        assert_eq!(v["tms"].as_array().map(Vec::len), Some(4));
+        let r = &row(&v, "창원")["v"];
+        assert_eq!(r[0], json!([-9.0, -9.0, -9.0, "23:00", "23:00", 1]));
+        assert_eq!(r[3], json!([-3.5, -2.0, -1.0, "05:00", "00:00", 3]));
+        assert_eq!(row(&v, "거창")["v"][2], Value::Null);
+        assert!(
+            bangjae(&con, at("2027-01-01 10:30")).expect("답").is_none(),
+            "묵었다"
+        );
+        assert!(
+            bangjae(&db(&[]), at("2027-01-01 07:20"))
+                .expect("답")
+                .is_none()
+        );
     }
 
     /// 그 시군의 n 번째 지점 번호

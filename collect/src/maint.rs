@@ -45,11 +45,12 @@ const BACKUP_KEEP: usize = 2;
 /// maint.MINUTE_THIN_DAYS
 const MINUTE_THIN_DAYS: i64 = 2;
 /// maint._AGED — (표, 시각칸)
-const AGED: [(&str, &str); 4] = [
+const AGED: [(&str, &str); 5] = [
     ("obs_hourly", "tm"),
     ("obs_minute", "tm"),
     ("bangjae_hourly", "tm"),
     ("bangjae_rain", "tm"),
+    ("bangjae_temp", "tm"),
 ];
 /// gridstore.GRID_OF 차례
 const GRID_LAYERS: [&str; 6] = ["obs15", "obs60", "obsday", "odam", "vsrt", "shrt"];

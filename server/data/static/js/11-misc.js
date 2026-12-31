@@ -1039,6 +1039,7 @@ async function bjWatch() {
     if (!j.on) { b.hidden = true; return; }
     if (SET.gn_off) { SET.gn_off = false; if (CUR) { STNC.clear(); show(); } if (CARDS) loadCards(); }
     if (was && j.oks > was.oks) {
+      if (tpOn()) { loadHeat(); if (!was.oks) setTimeout(loadHeat, 60000); }      // 스방 기온 — 처음에는 지난 시각을 뒤이어 받는다
       if (!was.oks) {
         hideAt = Date.now() + 5000; setTimeout(paint, 5100);
         GRIDS.clear(); STATS.clear(); OFF.clear(); EMDC.clear(); STNC.clear(); show(); loadCards();

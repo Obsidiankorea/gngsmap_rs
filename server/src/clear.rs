@@ -8,11 +8,12 @@ use std::path::Path;
 use rusqlite::{Connection, OpenFlags};
 
 /// 비우는 표 — 모두 기상청 · 스방에서 다시 받는 것. 여기 없는 표는 건드리지 않는다
-const TABLES: [&str; 16] = [
+const TABLES: [&str; 17] = [
     "obs_hourly",
     "obs_minute",
     "bangjae_hourly",
     "bangjae_rain",
+    "bangjae_temp",
     "fcst_rn1",
     "fcst_short",
     "fcst_short_run",
