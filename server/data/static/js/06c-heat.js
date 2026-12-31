@@ -38,14 +38,15 @@ function htAlNone(what) {
 const htAlTail = () => { const old = htAlOld(); return old ? `<div class="ht-crit">특보는 ${old}에 확인한 것 — 그 뒤는 못 받았다</div>` : ""; };
 async function loadHeat() {
   clearTimeout(HT_T);
-  if (!HEAT && !OV.has("temp")) { HT = null; drawHeat(); marksLate(); return; }
-  if (GALE) await loadWind();
+  if (!HEAT && !OV.has("temp")) { HT = null; drawHeat(); tpList(); marksLate(); return; }
+  if (!HEAT) await loadTemp();                             // 호우 화면의 '기온' 층(06i)
+  else if (GALE) await loadWind();
   else if (COLD) { try { CD = await getJson("/api/cold"); } catch (e) { CD = { err: e.message, rows: [] }; } }
   else { try { HT = await getJson("/api/heat"); } catch (e) { HT = { err: e.message, rows: [] }; } }
   if (HEAT) {
     try { const j = test ? testAlerts() : await getJson("/api/alerts"); HT_AL = parseAlerts(j); } catch (e) { HT_AL = { err: e.message }; }
   }
-  drawHeat(); marksLate(); renderHeat();
+  drawHeat(); tpList(); marksLate(); renderHeat();
   clearTimeout(HT_T);                                      // 그사이 화면을 바꿔 두 번 불렸다 — 시계는 하나만
   HT_T = setTimeout(loadHeat, (GALE ? 2 : 5) * 60 * 1000);
 }
@@ -83,15 +84,17 @@ function setMode(n, save = true) {
   if (!HEAT) drawHeat();
   if (V) placeSw();
 }
-/* 지도 — 폭염 화면이면 시군 면 + 큰 숫자, 호우 화면에서 '기온'을 켰으면 시군 이름 밑에 작은 숫자 */
+/* 지도 — 폭염 화면이면 시군 면 + 큰 숫자, 호우 화면에서 '기온'을 켰으면 시군명 색과 막대(06i) */
 /* 기온 글자 자리 — 이름 옆 그림 · 강수 값이 비킨다 */
 function tempBoxes() {
-  return !HT || !(OV.has("temp") || HEAT) ? [] : FEAT.filter(t => t.properties.kind !== "nb").map(({ properties: p }) => {
+  if (!HEAT) return tpBoxes();
+  return !HT ? [] : FEAT.filter(t => t.properties.kind !== "nb").map(({ properties: p }) => {
     const x = V.toX(p.lx), y = V.toY(p.ly), f = FSN; return { x0: x - f * 0.85, x1: x + f * 0.85, y0: y + f * 0.6, y1: y + f * 1.25 }; });
 }
 function drawHeat() {
   const t = $("tempg");
   if (!t) return;
+  const names = tpMap();                                   // 시군명 색 · 막대(다른 화면이면 색을 벗긴다)
   drawWind();
   if (GALE) return drawGale();
   if (COLD) return drawCold();
@@ -103,9 +106,9 @@ function drawHeat() {
   // 면 · 특보 둘레는 GL 층 'heat*'(01b) — 둘레는 면 위 층이라 옆 시군 면에 묻히지 않는다
   const fill = HEAT ? gn.map(ft => [ft, htCol(by[ft.properties.sigun].ta), lvOf[ft.properties.sigun] || ""]) : [];
   glData("heat", fill.map(([ft, c, lv]) => ft.properties.sigun + c + lv).join(), () => fill.map(([ft, col, lv]) => glF(ft.geometry, { col, lv })));
-  t.innerHTML = !(HEAT || OV.has("temp")) ? "" : gn.map(ft => {
-    const p = ft.properties, r = by[p.sigun], fs = FSN * (HEAT ? .78 : .52), x = V.toX(p.lx), y = V.toY(p.ly) + FSN * .62 + fs * .62;
-    return `<text class="${HEAT ? "b" : ""}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" style="font-size:${fs.toFixed(1)}px;stroke-width:${(fs * .2).toFixed(1)}px${HEAT ? "" : `;fill:${r.ta >= HT_ST[3] ? htCol(r.ta) : "var(--ink)"}`}">${r.ta.toFixed(1)}°</text>`;
+  t.innerHTML = !HEAT ? names : gn.map(ft => {
+    const p = ft.properties, r = by[p.sigun], fs = FSN * .78, x = V.toX(p.lx), y = V.toY(p.ly) + FSN * .62 + fs * .62;
+    return `<text class="b" x="${x.toFixed(1)}" y="${y.toFixed(1)}" style="font-size:${fs.toFixed(1)}px;stroke-width:${(fs * .2).toFixed(1)}px">${r.ta.toFixed(1)}°</text>`;
   }).join("");
 }
 function htSpark(d) {

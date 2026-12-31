@@ -107,6 +107,7 @@ async function show(fade = false) {
   if (CASE && CASEM && CUR && tlOn && SET.panel !== "timeline") loadCards();
   refreshMoment();                       // 위 카드가 '그 시각' 값이면 지도와 같은 프레임으로
   cardsPlayhead();
+  tpHead();                              // 기온 층도 그 시각으로(06i)
   SWITCH_MS = performance.now() - t0;
   if (Q.get("debug") === "1") {
     $("dbg").hidden = false;

@@ -38,6 +38,7 @@
 <link rel="stylesheet" href="css/map.css?v={{V}}">
 <link rel="stylesheet" href="css/wx.css?v={{V}}">
 <link rel="stylesheet" href="css/wind.css?v={{V}}">
+<link rel="stylesheet" href="css/temp.css?v={{V}}">
 <link rel="stylesheet" href="css/rep.css?v={{V}}">
 
 <main id="stage">
@@ -168,6 +169,7 @@
       <div id="lsrc"></div>
     </div>
     <div id="layers">
+      <div id="tplist" aria-label="시군별 기온"></div>
       <button id="ly-btn" class="ly-ic" aria-haspopup="true" aria-expanded="false" aria-label="레이어" title="레이어 — 지도 위에 겹칠 것 (A: 기상특보 · S: 관측소)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="M2.5 12.5 12 17.5l9.5-5M2.5 16.5 12 21.5l9.5-5" opacity=".6"/></svg>
       </button>
@@ -274,6 +276,7 @@
 <script src="js/06f-snow.js?v={{V}}"></script>
 <script src="js/06g-cold.js?v={{V}}"></script>
 <script src="js/06h-wind.js?v={{V}}"></script>
+<script src="js/06i-temp.js?v={{V}}"></script>
 <script src="js/07-select-ai.js?v={{V}}"></script>
 <script src="js/07b-judge.js?v={{V}}"></script>
 <script src="js/07c-judge-plot.js?v={{V}}"></script>

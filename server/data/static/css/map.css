@@ -1555,6 +1555,10 @@ body.cam-edit #sw { opacity: .5; } :is(body.cam-edit, #stage:is(.zooming, .zoome
 #sw .swa .r + .r { border-top: 1px solid color-mix(in oklab, var(--line) 70%, transparent); }
 #sw .swa .c { flex: none; display: inline-flex; align-items: center; gap: .35em; font-weight: 700; white-space: nowrap; color: var(--ink); }
 #sw .swa .c.watch { color: var(--at-watch); } #sw .swa .c.warn { color: var(--at-warn); } #sw .swa .c.severe { color: var(--at-severe); } #sw .swa .c.pre { color: var(--ink-2); }
+#sw .swa .swc { flex: none; } #sw .swa .swn { display: none; } #sw .swa.flow .swc { display: contents; }
+/* 이름 밑 개수 — 숫자는 크게, 한글은 윗첨자로. 그림 + 이름 폭 안에서 */
+#sw .swa .r.m2 .swn { display: flex; justify-content: flex-end; gap: .26em; width: 0; min-width: 100%; line-height: 1.25; white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
+#sw .swa .swn sup { font-size: .66em; vertical-align: .46em; margin-left: .1em; color: var(--ink-2); font-weight: 600; }
 #sw .swa .c svg { width: 1.8em; height: 1.8em; margin: -.2em 0; }
 #sw .swa p { flex: 1; min-width: 0; margin: 0; word-break: keep-all; color: color-mix(in oklab, var(--ink) 82%, transparent); }
 #sw .swa .rg { white-space: nowrap; }

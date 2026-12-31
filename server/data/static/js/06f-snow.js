@@ -627,9 +627,9 @@ function placeSnowMsg() {
   const box = $("snowmsg"), st = $("stage");
   if (!box || box.hidden || !st) return;
   const k = V?.k || 1, sr = st.getBoundingClientRect(), al = $("ly-alerts");
-  const alOn = al && !al.hidden && al.offsetHeight > 0 && !document.body.classList.contains("al-idle");
-  const idle = document.body.classList.contains("sm-idle") && !alOn;
-  const parts = idle ? [$("ly-btn")] : [...document.querySelectorAll("#layers > .ly-ic, #ly-act"), ...(alOn ? [al] : [])];
+  const alOn = al && !al.hidden && al.offsetHeight > 0 && !document.body.classList.contains("al-idle") && !document.body.classList.contains("tp-noal");
+  const idle = document.body.classList.contains("sm-idle") && !alOn && !TP_IDLE;
+  const parts = TP_IDLE ? [$("tplist"), ...(alOn ? [al] : [])] : idle ? [$("ly-btn")] : [...document.querySelectorAll("#layers > .ly-ic, #ly-act"), ...(alOn ? [al] : [])];
   const rs = parts.filter(e => e && e.offsetHeight).map(e => e.getBoundingClientRect());
   if (!rs.length) return;
   const left = Math.min(...rs.map(r => r.left)), y = idle ? Math.min(...rs.map(r => r.top)) : Math.max(...rs.map(r => r.bottom)) + 12;
@@ -638,6 +638,7 @@ function placeSnowMsg() {
   box.style.bottom = "auto";
   const lg = $("legend")?.getBoundingClientRect(), bt = lg && lg.height ? lg.top - 12 : sr.bottom - 16;
   box.style.maxHeight = Math.max(90, (bt - y) / k).toFixed(0) + "px";
+  document.body.classList.toggle("tp-nosm", TP_IDLE && (bt - y) / k < 80);
 }
 let SM_IDLE_T = null;
 function smWake() {

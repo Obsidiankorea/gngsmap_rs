@@ -78,6 +78,7 @@ mod share;
 mod short;
 mod sites;
 mod situation;
+mod temp;
 mod terrain;
 mod tide;
 mod tiles;
@@ -338,6 +339,7 @@ fn router(state: AppState, writes: Option<Arc<write::Writes>>) -> Router {
         .route("/api/heat", any(obs::heat).layer(gzip.clone()))
         .route("/api/cold", any(obs::cold).layer(gzip.clone()))
         .route("/api/wind", any(wind::handle).layer(gzip.clone()))
+        .route("/api/temp", any(temp::handle).layer(gzip.clone()))
         .route("/api/snow", any(layers::snow).layer(gzip.clone()))
         .route("/api/bangjae", any(layers::bangjae).layer(gzip.clone()))
         .route("/api/bangjae/state", any(layers::bangjae_state))

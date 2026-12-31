@@ -63,7 +63,8 @@ const TIPS = new Map([
   ["ov-flood", `<b>침수흔적</b> — 2002년부터 실제 침수된 구역(행정안전부 침수흔적도)을 옅은 파랑 면으로. 마우스를 올리면 해 · 재해 이름 · 침수심.`],
   ["ov-district", `<b>우려지역 지구</b> — 위키 인명피해 우려지역 지구(산사태 · 하천 · 지하차도 · 해안 · 야영장 등)를 유형 색 점으로. 시군을 확대하면 필지 모양도.
     점에 마우스를 올리면 지구 이름 · 대피기준, 누르면 상황판단 창에서 그 지구를 연다. 좌표는 연속지적도 필지 중심(대표 한 점).`],
-  ["ov-temp", `<b>기온</b> — 시군 이름 밑에 그 시군 가장 더운 AWS 지점의 정시 기온. 33° 이상은 범례 색으로. 폭염 화면(M)은 시군 면과 오른쪽 패널까지 기온으로 바뀐다.`],
+  ["ov-temp", `<b>기온</b> — 시군명을 그 시군 평균 기온 색으로, 이름 아래 막대는 그 시군에서 가장 낮은 지점 ~ 가장 높은 지점(흰 금 · 숫자 = 평균, 최저 · 최고 숫자는 메뉴에서). 기상청 AWS 정시 기온이고 재생하면 그 시각 것으로 바뀐다. 산 위 지점(지리산 · 가야산)도 평균에 든다.
+    마우스가 3초 쉬면 왼쪽 아이콘 자리에 시군별 목록과 온도 범례가 나오고, 움직이면 사라진다. 목록 차례는 관제순 · 오름 · 내림. 모두 레이어 메뉴의 기온 밑에서 고른다. 폭염 화면(M)은 시군 면과 오른쪽 패널까지 기온으로 바뀐다.`],
   ["ov-wind", `<b>바람</b> — 흐르는 선은 기상청 AWS 55곳의 <b>10분 평균 바람</b>(방향 · 빠르기). 흰 선, 1시간 최대 순간풍속이 20m/s 를 넘은 곳은 <b>주황</b>, 26m/s 는 <b>빨강</b>.
     관측소 사이는 이어 그린 추정이라 관측소에서 멀면 흐려진다. 1분마다 갱신.
     범례 옆 표는 강풍특보가 걸린 시군마다 그 구역에서 가장 센 지점 — 막대는 평균(진하게)과 1시간 최대 순간(옅게), 노란 금은 주의보 기준 순간 20m/s. 끝줄은 특보 밖에서 가장 센 곳, 맨 밑 색 띠는 순간풍속 범례.
@@ -192,6 +193,7 @@ function renderLyIcons() {
 }
 /* 특보 줄 자리 — 아이콘들 밑에서 범례 위까지(범례가 바뀌면 다시 — 기상청 색 누적은 범례가 길다) */
 function fitAlCol() {
+  if (TP_IDLE) tpList();                                       // 시군 기온 목록도 범례 위까지 다시 잰다
   const al = $("ly-alerts"), box = $("ly-act");
   if (al.hidden || al.classList.contains("drag")) return;
   const last = box.offsetHeight ? box : $("ly-btn"), k = V?.k || 1;
@@ -202,10 +204,15 @@ function fitAlCol() {
   let r = al.getBoundingClientRect();
   if (r.top < st.top + 6) { al.style.top = parseFloat(al.style.top) + (st.top + 6 - r.top) / k + "px"; r = al.getBoundingClientRect(); }
   if (r.left < st.left + 4) { al.style.left = parseFloat(al.style.left) + (st.left + 4 - r.left) / k + "px"; r = al.getBoundingClientRect(); }
+  if (TP_IDLE) {                                               // 쉬는 동안 아이콘 자리에 시군 기온 목록(06i) — 겹치면 그 밑으로
+    const q = $("tplist").getBoundingClientRect();
+    if (r.left < q.right && r.right > q.left && r.top < q.bottom + 8) { al.style.top = parseFloat(al.style.top) + (q.bottom + 10 - r.top) / k + "px"; r = al.getBoundingClientRect(); }
+  }
   // 밑 끝 — 범례와 겹치는 세로 줄이면 범례 위까지, 아니면 판 밑까지
   const lg = $("legend").getBoundingClientRect();
   const bottom = r.left < lg.right && r.right > lg.left ? lg.top - 14 : st.bottom - 16;
   al.style.maxHeight = Math.max(100, (bottom - r.top) / k).toFixed(0) + "px";
+  document.body.classList.toggle("tp-noal", TP_IDLE && (bottom - r.top) / k < 96);
   if (typeof placeSnowMsg === "function") placeSnowMsg();     // '지금 볼 것'은 특보 줄 밑
 }
 /* 특보 줄 자리(설정 › 화면 › 특보 알림) — below: 아이콘들 밑(기본) · rail: 아이콘 자리.
@@ -247,7 +254,7 @@ function renderLayers() {
     <b>${o.label}</b>${o.key ? `<kbd>${o.key}</kbd>` : ""}<i class="inf" data-tip="ov-${o.id}" aria-label="설명">i</i></label>`;
   let html = "";
   for (const o of OVL) {
-    if (!o.grp) { html += item(o) + (o.id === "snow" ? snowPaintRow() : o.id === "wind" ? windRow() : ""); continue; }
+    if (!o.grp) { html += item(o) + (o.id === "snow" ? snowPaintRow() : o.id === "wind" ? windRow() : o.id === "temp" ? tempRow() : ""); continue; }
     if (OVL.find(x => x.grp === o.grp) !== o) continue;            // 묶음은 첫 항목 자리에 한 번
     const its = OVL.filter(x => x.grp === o.grp), top = its.filter(x => !x.parent), on = top.filter(x => OV.has(x.id)).length, open = LY_GOPEN.has(o.grp);
     const all = its.filter(x => OV.has(x.id)).length;
@@ -261,6 +268,7 @@ function renderLayers() {
   for (const b of $("ly-menu").querySelectorAll("button[data-snm]")) b.onclick = () => setSnowMove(b.dataset.snm);
   for (const b of $("ly-menu").querySelectorAll("button[data-wdm]")) b.onclick = () => setWindMove(b.dataset.wdm === "1");
   for (const b of $("ly-menu").querySelectorAll("button[data-wdt]")) b.onclick = () => setWindTbl(b.dataset.wdt === "1");
+  for (const b of $("ly-menu").querySelectorAll("button[data-tp]")) b.onclick = () => setTemp(b.dataset.tp, b.dataset.v);
   for (const b of $("ly-menu").querySelectorAll("button[data-sni]")) b.onclick = () => setSnowIcon(b.dataset.sni === "on");
   for (const c of $("ly-menu").querySelectorAll("input[data-gck]")) { c.indeterminate = !!c.dataset.mix; c.onchange = () => grpCycle(c.dataset.gck); }
   for (const b of $("ly-menu").querySelectorAll("button[data-grp]")) b.onclick = () => {
@@ -1195,14 +1203,26 @@ function renderAlertSw() {
   lg.innerHTML = `<span class="cap">${ALERTS.calc ? "산출 특보" : "발효"} ${on}종${rows.length > on ? ` · 예비 ${rows.length - on}` : ""}</span>`;
   if (!rows.length) return none(ALERTS.calc ? "호우 기준을 넘은 시군 없음" : alNone(ALERTS.base));
   body.classList.toggle("oldv", at.old);
-  const one = r => `<div class="r"><span class="c ${r.lv}">${WX.badge(r.name, r.lv)}${r.k === "pre" ? "예비 " : ""}${r.k === "later" ? r.name : r.name.replace(/(중대경보|주의보|경보)$/, "")}</span>`
+  // 이름 밑 개수(27-01-01) — 어디가 두 줄을 넘으면 몇 시군 · 몇 개소인지 세지 않아도 보이게. 구역이 안 나뉘어 둘이 같으면 시군만
+  const cnt = ([s, z]) => [[s, "시군"], [z === s ? 0 : z, "개소"]].filter(x => x[0]).map(([n, u]) => `<span>${n}<sup>${u}</sup></span>`).join("");
+  const one = r => `<div class="r"><div class="swc"><span class="c ${r.lv}">${WX.badge(r.name, r.lv)}${r.k === "pre" ? "예비 " : ""}${r.k === "later" ? r.name : r.name.replace(/(중대경보|주의보|경보)$/, "")}</span><span class="swn" title="시군 · 특보구역 수">${cnt(r.n)}</span></div>`
     + `<p>${r.where}${r.when ? ` <small>${r.when}</small>` : ""}</p></div> `;
   const put = ([f, g, flow], n = rows.length) => {
     body.innerHTML = `<div class="swa${["", " flow", " flow tt"][flow]}" style="--f:${f}px;--g:${g}px">` + rows.slice(0, n).map(one).join("")
       + (n < rows.length ? `<span class="more">외 ${rows.length - n}건 — 왼쪽 특보 줄에</span>` : "") + "</div>";
     return body.offsetHeight <= $("sw-bx").clientHeight + 1;
   };
-  if (SW_AL.some(s => put(s))) return;
+  if (SW_AL.some(s => put(s))) {
+    for (const r of body.querySelectorAll(".swa:not(.flow) .r")) {
+      const p = r.querySelector("p"), c = r.querySelector(".swn");
+      if (p.offsetHeight < parseFloat(getComputedStyle(p).lineHeight) * 1.6) continue;
+      r.classList.add("m2");
+      // 그림 + 이름 폭을 넘지 않게 — 왼쪽으로 넘친 것은 scrollWidth 에 안 잡혀서 글자 자리로 잰다
+      const w = c.getBoundingClientRect().width, need = c.lastElementChild.getBoundingClientRect().right - c.firstElementChild.getBoundingClientRect().left;
+      if (need > w) c.style.fontSize = (0.98 * w / need).toFixed(3) + "em";
+    }
+    return;
+  }
   for (let n = rows.length - 1; n > 0 && !put(SW_AL.at(-1), n); n--);
 }
 const swCtxOff = () => { $("sw-ctx").classList.remove("open"); $("sw-ctx").hidden = true; $("sw").classList.remove("ctx"); };
@@ -1536,12 +1556,17 @@ function placeSw() {
 const alLand = () => (ALERTS?.land || []).filter(g => !selOn() || (g.regs || []).some(r => isSel(r[0])));
 const alSea = () => (selOn() ? [] : ALERTS?.sea || []);      // 바다 특보는 시군에 붙지 않는다
 /* 특보 한 벌 — 발효 중(센 것부터) → 예비 → 발효 예정. 왼쪽 특보 줄과 바다 위젯이 같이 쓴다.
-   { k: on · pre · later, lv, name, tg: 바다 · 예정, where: 어디(HTML, 관제순 · 세부구역은 윗첨자), when: 발효 예상, sigs: 시군들 }.
+   { k: on · pre · later, lv, name, tg: 바다 · 예정, where: 어디(HTML, 관제순 · 세부구역은 윗첨자), when: 발효 예상, sigs: 시군들, n: [시군 수, 특보구역 수] }.
    예비 · 예정은 이름과 발효 시각이 같은 것끼리 한 줄 — ⚠️ 구역마다 한 줄이면 한파주의보 예정이 열 줄 넘게 늘어섰다(10-27) */
+/* [시군 수, 특보구역 수] — 나뉜 군은 구역마다 하나(산청 전체 = 3), 바다는 해역마다 하나 */
+function alCount(land, sea) {
+  const z = new Set(land.flatMap(([s, sub]) => (!SUBZ[s] ? [s] : SUBZ[s].includes(sub) ? [s + sub] : SUBZ[s].map(x => s + x))));
+  return [new Set(land.map(r => r[0])).size, z.size + new Set(sea).size];
+}
 function alRows() {
   const cut = (list, n) => list.slice(0, n).join(" · ") + (list.length > n ? ` 외 ${list.length - n}` : "");
   const row = (k, lv, name, tg, land, sea, when = "") => ({ k, lv, name, tg, when, where: [regsHtml(land), cut([...new Set(sea)], 4)].filter(Boolean).join(" · "),
-    sigs: ORDER_GN().filter(s => land.some(r => r[0] === s)).join(",") });
+    sigs: ORDER_GN().filter(s => land.some(r => r[0] === s)).join(","), n: alCount(land, sea) });
   const out = [...alLand().map(g => row("on", g.lv, g.name, "", g.regs || [], [])), ...alSea().map(g => row("on", g.lv, g.name, "바다", [], (g.regions || []).map(seaShort)))]
     .sort((a, b) => LVRANK[b.lv] - LVRANK[a.lv]);
   const by = (kind, f) => {
