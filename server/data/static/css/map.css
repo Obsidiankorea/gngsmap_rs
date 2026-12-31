@@ -1683,6 +1683,13 @@ body.show-on #play { bottom: 46px; }      /* 점 자리를 비운다 */
 #mode.w-snow, #mode.w-both { background: color-mix(in oklab, #8DB6E6 22%, transparent); box-shadow: 0 0 0 1.5px #8DB6E6 inset; }
 #mode:hover { background: color-mix(in oklab, var(--panel) 80%, transparent); transform: scale(1.08); }
 #mode:focus-visible, .ht-exb:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* 화면 고르기 목록 — #lefttop 이 이미 --k 로 커져 있어 여기서는 키우지 않는다 */
+#hud { position: relative; }
+#mode-pop { top: 42px; left: 0; z-index: 30; zoom: 1; min-width: 196px; text-shadow: none; }
+#mode-pop button { display: flex; align-items: center; gap: 10px; padding: 6px 10px; } #mode-pop button.kb { background: color-mix(in oklab, var(--accent) 11%, transparent); }
+#mode-pop small { display: block; margin-top: 1px; font: 500 11.5px var(--sans); color: var(--ink-3); }
+#mode-pop .mi { position: relative; display: grid; place-items: center; flex: none; width: 26px; height: 26px; font: 20px/1 "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
+#mode-pop .mi .mb { position: absolute; right: -4px; bottom: -3px; display: grid; place-items: center; width: 13px; height: 13px; font: 700 9px/1 var(--sans); color: #0b2a5c; background: #E8F2FF; border: 1px solid #2B5C9E; border-radius: 50%; }
 #ht-ttl, #ht-sub, .hc, #ht-lg { display: none; }
 body.heat #ht-ttl { display: block; font-size: 28px; font-weight: 800; letter-spacing: -.01em; line-height: 1.2; }
 body.heat #ht-sub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 3px; font: 600 13.5px var(--sans); color: var(--ink-2); }

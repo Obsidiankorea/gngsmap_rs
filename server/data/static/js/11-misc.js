@@ -808,7 +808,7 @@ document.addEventListener("pointerdown", ev => {
 $("acc-sel").onclick = ev => { ev.stopPropagation(); selectSig(null); };
 document.addEventListener("keydown", ev => {
   if (ev.target.closest?.("input, textarea")) return;
-  if (lmenuKey(ev)) return;
+  if (lmenuKey(ev) || modeKey(ev)) return;
   if ((ev.ctrlKey || ev.metaKey) && ev.key === ",") { ev.preventDefault(); $("prefs").hidden ? openPrefs() : closePrefs(); return; }
   if (CAM_EDIT && (ev.key === "Escape" || ev.key === "Enter")) { camEdit(false); return; }
   if (CAM_EDIT && ev.key === "0") { camReset(); return; }
@@ -891,7 +891,8 @@ new ResizeObserver(relayout).observe($("stage"));
 let accH = 0, accRz = null;
 new ResizeObserver(() => {
   const h = $("acc-b").clientHeight;
-  if (!h || Math.abs(h - accH) < 2) return;
+  if (!h) { accH = 0; return; }                            // 숨은 사이(다른 화면 · 바람만) 자료가 오면 높이 0 으로 한 줄만 그린다 — 다시 보일 때 같은 높이여도 새로 센다
+  if (Math.abs(h - accH) < 2) return;
   accH = h;
   clearTimeout(accRz);
   accRz = setTimeout(() => { if (CARDS && !CARDS.err && tlOn && SET.panel !== "timeline") { renderAcc(); drawRanks(); cardsPlayhead(); } }, 80);

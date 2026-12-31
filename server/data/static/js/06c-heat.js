@@ -72,6 +72,7 @@ const MODES = ["rain", "heat", "cold", "gale"], MODE_KO = ["호우", "폭염", "
 const modeNo = () => (!HEAT ? 0 : GALE ? 3 : COLD ? 2 : 1);
 function setMode(n, save = true) {
   if (save && modeNo() !== n) modeFx(MODES[n]);
+  if (!$("mode-pop").hidden) modePop(false);                 // 목록을 연 채 M 을 눌렀다
   HEAT = n > 0; COLD = n === 2; GALE = n === 3;
   if (save) { try { localStorage.setItem("gn-map-heat", String(n)); } catch {} }
   for (const [c, on] of [["heat", HEAT], ["cold", COLD], ["gale", GALE]]) document.body.classList.toggle(c, on);
@@ -162,8 +163,34 @@ function renderHeat() {
     + `<div><i style="background:${HT_C[0]}"></i>25 미만</div>`;
 }
 const nextMode = (by = 1) => setMode((modeNo() + by + 4) % 4);      // 호우 → 폭염 → 겨울 → 강풍
-$("mode").onclick = () => nextMode();
-$("mode").oncontextmenu = ev => { ev.preventDefault(); ev.stopPropagation(); nextMode(-1); };
+/* 왼쪽 위 아이콘 — 누르면 화면 목록에서 고른다(전에는 누를 때마다 다음 화면 — 넷이 되니 돌려 찾기 번거롭다, 사용자 27-01-01). M 은 그대로 다음 화면 */
+const MODE_SUB = ["강수 누적 · 예측", "기온 · 폭염특보", "한파 · 바람 · 건조", "순간 · 평균 풍속"];
+let MP_KB = -1;
+function modePop(open = $("mode-pop").hidden) {
+  const m = $("mode-pop");
+  $("mode").setAttribute("aria-expanded", String(open));
+  if (!open) { m.classList.remove("open"); m.hidden = true; return; }
+  lmenu(false); MP_KB = -1;
+  m.innerHTML = MODE_KO.map((t, n) => `<button type="button" role="menuitemradio" data-m="${n}" class="${n === modeNo() ? "on" : ""}" aria-checked="${n === modeNo()}"><span class="mi" aria-hidden="true">${modeGl(n, 22)}</span><span>${t}<small>${MODE_SUB[n]}</small></span></button>`).join("");
+  for (const b of m.querySelectorAll("button")) b.onclick = () => { const n = +b.dataset.m; modePop(false); if (n !== modeNo()) setMode(n); };
+  m.hidden = false; void m.offsetWidth; m.classList.add("open");
+}
+/* 목록이 열렸으면 ↑↓ 로 고르고 Enter, Esc 로 닫는다(층 메뉴 lmenuKey 와 같다) */
+function modeKey(ev) {
+  if ($("mode-pop").hidden) return false;
+  const its = [...$("mode-pop").querySelectorAll("button")];
+  if (ev.key === "Escape") { modePop(false); return true; }
+  if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+    MP_KB = ((MP_KB < 0 ? modeNo() : MP_KB) + (ev.key === "ArrowDown" ? 1 : its.length - 1)) % its.length;
+    its.forEach((b, j) => b.classList.toggle("kb", j === MP_KB));
+    ev.preventDefault(); return true;
+  }
+  if (ev.key === "Enter" && MP_KB >= 0) { its[MP_KB].click(); ev.preventDefault(); return true; }
+  return false;
+}
+$("mode").onclick = () => modePop();
+$("mode").oncontextmenu = ev => { ev.preventDefault(); ev.stopPropagation(); modePop(true); };
+document.addEventListener("pointerdown", ev => { if (!$("mode-pop").hidden && !ev.target.closest?.("#mode-pop, #mode")) modePop(false); });
 $("ht-ex").onclick = () => { HT_EX = !HT_EX; drawHeat(); renderHeat(); };
 function heatBoot() {
   $("mode").hidden = !!CASE;

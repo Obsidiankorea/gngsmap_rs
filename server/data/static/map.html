@@ -152,7 +152,8 @@
   <div id="testrib" hidden>테스트<small>합성 격자 · 합성 특보 · 합성 지점 — 실제가 아니다</small></div>
   <div id="lefttop">
     <div id="hud">
-      <button id="mode" type="button"></button>
+      <button id="mode" type="button" aria-haspopup="menu" aria-expanded="false"></button>
+        <div class="rng-pop" id="mode-pop" hidden role="menu" aria-label="화면 고르기"></div>
       <b id="ht-ttl">폭염 상황</b>
       <div id="ht-sub"><span id="ht-time"></span><span id="ht-mark" hidden>예시 값 · 실제 아님</span></div>
       <div class="ttl-wrap">
