@@ -46,6 +46,7 @@ $("stage").addEventListener("contextmenu", ev => {
   const rc = $("stage").getBoundingClientRect();
   const mx = (ev.clientX - rc.left - MT.tx) / MT.sc, my = (ev.clientY - rc.top - MT.ty) / MT.sc;
   if (snowIconAt(mx, my)) { ev.preventDefault(); stnPop(null); setSnowIcon(false); return; }      // 눈 내리는 구름 위 — 구름을 모두 숨긴다
+  if (wxIconAt(mx, my)) { ev.preventDefault(); stnPop(null); setWxMove(!WX.moving()); return; }    // 특보 그림 위 — 움직임을 멈추거나 다시
   const st = stationAt(mx, my), sn = snowMarkAt(mx, my);
   if (sn) { ev.preventDefault(); $("tip").hidden = true; snowMenu(ev, sn, st?.key ? st : null); return; }      // 적설 딱지 · 점 — 무엇으로 볼지
   if (st && st.key) { ev.preventDefault(); $("tip").hidden = true; stnMenu(ev, st); return; }

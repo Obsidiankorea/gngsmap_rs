@@ -64,15 +64,28 @@ const WX = (() => {
       + `<g class="cas">${ART[k]}</g><g>${ART[k]}</g></g></g>${lv ? frame(lv) : ""}</svg>`;
   }
   const ring = lv => `<svg class="wx" viewBox="0 0 60 60" aria-hidden="true">${frame(lv)}</svg>`;    // 범례 — 테두리만
+  /* 그림을 움직일지 — 특보가 많으면 정신사납다(사용자 27-01-01). 끄면 특보 그림 · 눈 구름 · 테두리를 타는 '전역'이 모두 그 자리에 선다. 새 특보가 한 번 튀어나오는 것은 남긴다.
+     이 브라우저에만 기억. 켜고 끄기는 특보 줄 제목 옆 · 그림 오른쪽 클릭 · 설정 › 특보 알림(05 setWxMove) */
+  let move = true;
+  try { move = localStorage.getItem("gn-wx-move") !== "off"; } catch {}
+  const still = () => document.documentElement.classList.toggle("wxstill", !move);
+  still();
+  function moving(on) {
+    if (on == null) return move;
+    move = !!on;
+    try { move ? localStorage.removeItem("gn-wx-move") : localStorage.setItem("gn-wx-move", "off"); } catch {}
+    still();
+    return move;
+  }
   /* 5초마다 한 번 움직인다 — ids 안의 그림만. 화면이 가려져 있거나 '움직임 줄이기'를 켠 PC 는 쉰다. 왼쪽 시군부터 물결처럼(--d) */
   function pulse(...ids) {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     setInterval(() => {
-      if (document.hidden) return;
+      if (document.hidden || !move) return;
       const on = ids.map(id => document.getElementById(id)).filter(e => e?.querySelector(".wx"));
       for (const e of on) e.classList.add("wxgo");
       if (on.length) setTimeout(() => on.forEach(e => e.classList.remove("wxgo")), 2300);
     }, 5000);
   }
-  return { badge, ring, kind, pulse };
+  return { badge, ring, kind, pulse, moving };
 })();

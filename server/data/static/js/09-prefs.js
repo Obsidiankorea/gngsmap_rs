@@ -125,14 +125,21 @@ function openPrefs() {
       <span class="seg"><button data-pdemo="1">미리 보기 ▶</button></span></div>
     <div class="row"><span class="k">특보 소리</span><span class="seg">${["끔", "작게", "보통", "크게"]
       .map((l, v) => `<button data-psnd="${v}" class="${PING_SND === v ? "on" : ""}">${l}</button>`).join("")}</span>
-      <span class="note">고르면 바로 한 번 들려준다</span></div>
+      <span class="seg"><button data-pson="on"${PING_SND ? "" : " disabled"}>새 특보 ▶</button><button data-pson="off"${PING_SND ? "" : " disabled"}>해제 ▶</button></span></div>
+    <div class="row"><span class="k">음성 안내</span><span class="seg">${[["0", "끔"], ["1", "신호음 뒤에 말로"]]
+      .map(([v, l]) => `<button data-psay="${v}" class="${PING_SAY === (v === "1") ? "on" : ""}">${l}</button>`).join("")}</span>
+      <span class="note" id="pf-voice">${sayNote()}</span></div>
+    <div class="row"><span class="k">특보 그림</span><span class="seg">${[["1", "움직임"], ["0", "멈춤"]]
+      .map(([v, l]) => `<button data-wxmv="${v}" class="${WX.moving() === (v === "1") ? "on" : ""}">${l}</button>`).join("")}</span></div>
     <div class="row"><span class="k">특보 줄 자리</span><span class="seg">${[["below", "아이콘 밑"], ["rail", "아이콘 자리 — 마우스를 움직이면 아이콘"]]
       .map(([v, l]) => `<button data-alrail="${v}" class="${AL_RAIL === v ? "on" : ""}">${l}</button>`).join("")}</span></div>
     <div class="row"><span class="k"></span><span class="note">핑 — 새로 뜨거나 격상된 시군 특보만, 그 시군 둘레가 좁혀 들어오며 깜박인다(주의보 노랑 · 경보 빨강 · 중대경보 보라). 고르면 미리 보기가 돈다(설정창이 잠깐 비켜 준다).
-      <br>소리 — 특보가 바뀌면 '삐비빅' 한 번, 경보가 나면 두 번. 새로 난 것 · 오르내린 것 · 풀린 것 모두, 바다와 발효 예정까지. 예비특보에는 울리지 않는다. 왼쪽 특보 줄 제목 옆 스피커로도 켜고 끈다.
+      <br>소리 — 새로 나거나 오르면 '삐비빅'(경보는 두 번), 풀리거나 내리면 낮은 '띠로링'. 바다와 발효 예정까지, 예비특보에는 울리지 않는다. 왼쪽 특보 줄 제목 옆 스피커로도 켜고 끈다.
+      음성 안내는 그 뒤에 '강풍주의보 발효. 합천 남부, 산청 북부.'처럼 읽는다 — 이 PC 에 깔린 한국어 음성을 먼저 쓰므로 내부망에서도 난다.
       회사 PC 앱의 대시보드 창은 바로 나고, 인터넷 브라우저는 화면을 한 번 눌러야 난다(막혀 있으면 스피커가 노랗다).
       <br>아이콘 자리 — 마우스가 3초 쉬면 왼쪽 아이콘이 숨고 특보 줄이 그 자리로 올라간다.
-      셋 다 이 화면(브라우저)마다 기억한다.</span></div>
+      <br>특보 그림 — 멈추면 시군 이름 옆 그림이 가만히 있다. 특보 줄 제목 옆 ❚❚ 단추나 그림 오른쪽 클릭으로도.
+      모두 이 화면(브라우저)마다 기억한다.</span></div>
     <h4>자료 받는 곳</h4>
     <div class="row"><span class="note"><b>이 PC 에서 수집</b> = 이 PC 가 기상청을 직접 부른다 · <b>서버에서 받기</b> = 서버가 받아 둔 것을 본다(이 PC 수집 멈춤, 스방 없음)
       · <b>서버 + 이 PC 스방</b> = 행망 PC 용 — 기상청 자료는 서버에서 읽고(호출 절약), 스방(내부망)만 이 PC 가 수집한다. 이 PC 에서 서버로는 아무것도 보내지 않는다.
@@ -245,7 +252,10 @@ function openPrefs() {
   for (const b of $("prefs").querySelectorAll("button[data-snm]")) b.onclick = () => { setSnowMove(b.dataset.snm); openPrefs(); };
   for (const b of $("prefs").querySelectorAll("button[data-tools]")) b.onclick = () => { setTools(b.dataset.tools); openPrefs(); };
   for (const b of $("prefs").querySelectorAll("button[data-ping]")) b.onclick = () => { setPing(b.dataset.ping, null); openPrefs(); pingDemo(); };
-  for (const b of $("prefs").querySelectorAll("button[data-psnd]")) b.onclick = () => { setPing(null, +b.dataset.psnd); openPrefs(); if (PING_SND) alertBeep(); };
+  for (const b of $("prefs").querySelectorAll("button[data-psnd]")) b.onclick = () => { setPing(null, +b.dataset.psnd); openPrefs(); if (PING_SND) alertBeep(1, 0, null, SAY_DEMO); };
+  for (const b of $("prefs").querySelectorAll("button[data-pson]")) b.onclick = () => (b.dataset.pson === "on" ? alertBeep(1, 0, null, SAY_DEMO) : alertBeep(0, 1, null, SAY_OFF));
+  for (const b of $("prefs").querySelectorAll("button[data-psay]")) b.onclick = () => { setPing(null, null, b.dataset.psay === "1"); openPrefs(); if (PING_SAY) alertBeep(1, 0, null, SAY_DEMO); };
+  for (const b of $("prefs").querySelectorAll("button[data-wxmv]")) b.onclick = () => { setWxMove(b.dataset.wxmv === "1"); openPrefs(); };
   for (const b of $("prefs").querySelectorAll("button[data-pdemo]")) b.onclick = () => pingDemo();
   for (const b of $("prefs").querySelectorAll("button[data-alrail]")) b.onclick = () => { setAlRail(b.dataset.alrail); openPrefs(); };
   for (const b of $("prefs").querySelectorAll("#pf-rng")) b.onchange = () => { const [f, h] = RNG_OPTS[+b.value]; setRange(f, h); openPrefs(); };

@@ -49,4 +49,5 @@
 .wxb { transform-box: fill-box; transform-origin: center; }
 .wxb.wxnew { animation: wx-pop .8s cubic-bezier(.4, 0, .2, 1) var(--d, 0s) both; }
 @keyframes wx-pop { 0% { transform: scale(1.9); opacity: 0; } 30% { transform: scale(1.55); opacity: 1; } 62% { transform: scale(.86); } 82% { transform: scale(1.07); } 100% { transform: none; } }
+.wxstill .wx * { animation: none !important; }                  /* 그림 움직임을 껐다(WX.moving) — 새 특보가 한 번 튀어나오는 것(.wxnew)은 그대로 */
 @media (prefers-reduced-motion: reduce) { .wx *, .wxb { animation: none !important; } }

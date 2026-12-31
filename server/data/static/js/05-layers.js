@@ -469,16 +469,17 @@ function testAlerts() {
    설정 › 화면 › 특보 알림 — 핑(네 번 · 한 번 · 끔) · 소리(끔 · 작게 · 보통 · 크게). 이 화면(브라우저)마다 기억(벽면 화면만 소리를 켜게) */
 let ALERT_SEEN = null;
 const PING = new Map();                                        // 시군 → { lv, until, demo }
-let PING_ANIM = "4", PING_SND = 0;                             // 소리 0 끔 · 1 작게 · 2 보통 · 3 크게
-try { PING_ANIM = localStorage.getItem("gn-ping-anim") || "4"; PING_SND = Math.max(0, Math.min(3, +localStorage.getItem("gn-ping-snd") || 0)); } catch {}
+let PING_ANIM = "4", PING_SND = 0, PING_SAY = false;           // 소리 0 끔 · 1 작게 · 2 보통 · 3 크게 / SAY 신호음 뒤에 말로도
+try { PING_ANIM = localStorage.getItem("gn-ping-anim") || "4"; PING_SND = Math.max(0, Math.min(3, +localStorage.getItem("gn-ping-snd") || 0)); PING_SAY = localStorage.getItem("gn-ping-say") === "1"; } catch {}
 const pingMs = () => PING_ANIM === "1" ? 2800 : 10600;         // 한 바퀴 2.6초 × 1 · 4
-function setPing(anim, snd) {
+function setPing(anim, snd, say) {
   if (anim != null) PING_ANIM = anim;
+  if (say != null) { PING_SAY = !!say; if (say && !PING_SND) snd = 2; }        // 말로 듣겠다면 소리도 켠다
   if (snd != null) {
     if (snd && !PING_SND && !OV.has("alerts")) ALERT_ALL = null;          // 소리도 레이어도 끈 동안은 안 봤다 — 옛것과 견주지 않고 지금부터
     PING_SND = snd;
   }
-  try { localStorage.setItem("gn-ping-anim", PING_ANIM); localStorage.setItem("gn-ping-snd", PING_SND); } catch {}
+  try { localStorage.setItem("gn-ping-anim", PING_ANIM); localStorage.setItem("gn-ping-snd", PING_SND); localStorage.setItem("gn-ping-say", PING_SAY ? "1" : "0"); } catch {}
   beepIcon();
 }
 function alertPing(a) {
@@ -513,7 +514,8 @@ function drawPing() {
   }
   g.innerHTML = out.join("");
 }
-/* 특보 소리 — 지난번 읽은 것과 구역|이름|단계가 하나라도 다르면 '삐비빅' 한 번(경보가 나면 두 번). 새로 남 · 오르내림 · 풀림,
+/* 특보 소리 — 지난번 읽은 것과 구역|이름|단계를 견준다. 새로 나거나 오르면 '삐비빅'(경보가 나면 두 번), 풀리거나 내리면 낮게 내려가는 '띠로링'(사용자 27-01-01 '해제돼도, 약간 다른 소리로').
+   둘이 한꺼번에 오면 삐비빅 → 띠로링. 말로 듣기(PING_SAY)를 켰으면 그 뒤에 '강풍주의보 발효. 합천 남부, 산청 북부.'
    시군 · 바다 · 발효 예정. 예비특보는 뺀다(사용자 12-26 '예비는 끄고'). 핑보다 넓다 — 핑은 새로 들거나 오른 시군만.
    실제 한 달 기록(11-26 ~ 12-26)으로 재니 여든다섯 번 — 하루 세 번쯤, 들락날락 없음.
    ⚠️ 못 읽은 것 · 아직 받은 적 없는 것(base 없음)은 '다 풀림'이 아니다 — 견주지 않고 넘어간다.
@@ -527,8 +529,41 @@ function alertSound(a) {
   ALERT_ALL = now;
   try { sessionStorage.setItem("gn-alert-all", JSON.stringify(now)); } catch {}
   if (!PING_SND || !Array.isArray(was)) return;
-  const add = now.filter(k => !was.includes(k));
-  if (add.length || was.some(k => !now.includes(k))) alertBeep(add.some(k => k.includes("경보")) ? 2 : 1, now.join());
+  const { up, down } = alertDiff(was, now);
+  if (up.length || down.length) alertBeep(up.length ? (up.some(x => x.n.includes("경보")) ? 2 : 1) : 0, down.length, now.join(), alertWords(up, down));
+}
+/* 두 때의 '구역|이름|단계'에서 { up: 새로 남 · 오름 · 발효 예정, down: 풀림 · 내림 · 예정 취소 } — 저마다 { r 구역, n 이름, how }.
+   같은 구역 같은 종류는 가장 센 것 하나로 견준다 — 호우주의보가 경보로 오른 것은 '주의보 해제'가 아니다. 예정이던 것이 발효되면 발효만 */
+function alertDiff(was, now) {
+  const kind = n => n.replace(/(중대경보|경보|주의보)$/, "");
+  const on = list => {
+    const m = new Map();
+    for (const k of list) {
+      const [r, n, lv] = k.split("|"), v = LVRANK[lv], id = `${r}|${kind(n)}`;
+      if (v && !(m.get(id)?.v >= v)) m.set(id, { r, n, v });
+    }
+    return m;
+  };
+  const a = on(was), b = on(now), up = [], down = [];
+  for (const [id, x] of b) { const o = a.get(id); if (!o) up.push({ ...x, how: "발효" }); else if (x.v > o.v) up.push({ ...x, how: "격상" }); else if (x.v < o.v) down.push({ ...x, how: "로 낮춤" }); }
+  for (const [id, o] of a) if (!b.has(id)) down.push({ ...o, how: "해제" });
+  const later = l => l.filter(k => !LVRANK[k.split("|")[2]]), rose = new Set(up.map(x => kind(x.n)));
+  for (const k of later(now)) if (!was.includes(k)) { const [r, n] = k.split("|"); up.push({ r, n, how: "발효 예정" }); }
+  for (const k of later(was)) if (!now.includes(k)) { const [r, n] = k.split("|"); if (!rose.has(kind(n))) down.push({ r, n, how: "발효 예정 취소" }); }
+  return { up, down };
+}
+/* 읽어 줄 말 — 이름 · 어떻게가 같은 것끼리 한 마디. 곳이 많으면 앞의 다섯만 */
+function alertWords(up, down) {
+  const by = new Map(), all = ORDER_GN();
+  for (const x of [...up, ...down]) { const k = `${x.n}${x.how.startsWith("로 ") ? "" : " "}${x.how}`; by.set(k, [...(by.get(k) || []), x.r]); }
+  const some = (l, unit) => l.length > 6 ? `${l.slice(0, 5).join(", ")} 등 ${l.length}${unit}` : l.join(", ");
+  return [...by].map(([head, regs]) => {
+    const land = {}, sea = [];
+    for (const r of new Set(regs)) { const [s, sub] = regSig(r); if (s) (land[s] ||= []).push(sub); else sea.push(seaShort(r).replace(/\u00a0/g, " ")); }
+    const whole = s => land[s].includes("") || !SUBZ[s] || SUBZ[s].every(x => land[s].includes(x)), sigs = all.filter(s => land[s]);
+    const at = sigs.length === all.length && sigs.every(whole) ? "경남 전역" : some(sigs.map(s => whole(s) ? s : `${s} ${SUBZ[s].filter(x => land[s].includes(x)).join(", ")}부`), "개 시군");
+    return `${head}. ${[at, some(sea, "개 바다")].filter(Boolean).join(", ")}.`;
+  }).join(" ");
 }
 /* 지도에 지금 특보를 안 그릴 때(레이어 끔 · 재현 사례)도 소리를 켰으면 바뀌는지는 본다 */
 async function alertListen() {
@@ -567,8 +602,40 @@ function beepTone(ac, to, t0) {
     }
   }
 }
-/* n = 몇 번. key 를 주면(특보가 정말 바뀐 때) 같은 PC 의 다른 지도 창이 방금 울린 것은 건너뛴다. 안 주면 미리 듣기 — 바로 */
-async function alertBeep(n = 1, key) {
+/* '띠로링' — 풀림. 삐비빅보다 낮고 둥근 소리 셋이 내려가며 이어져 사라진다(급한 일이 아니라는 느낌) */
+const BEEP_END = [[1175, 0, 0.22], [988, 0.13, 0.24], [784, 0.26, 0.42]];
+function offTone(ac, to, t0) {
+  for (const [f, at, len] of BEEP_END) {
+    const t = t0 + at, g = ac.createGain();
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1.15, t + 0.012); g.gain.exponentialRampToValueAtTime(0.01, t + len);
+    g.connect(to);
+    for (const [type, k, v] of [["sine", 1, 0.85], ["sine", 2, 0.14], ["triangle", 1, 0.2]]) {
+      const o = ac.createOscillator(), m = ac.createGain();
+      o.type = type; o.frequency.value = f * k; m.gain.value = v;
+      o.connect(m).connect(g); o.start(t); o.stop(t + len + 0.01);
+    }
+  }
+}
+/* 말로 — 이 PC 에 깔린 한국어 음성(윈도 Heami)이 먼저다. 인터넷 음성은 행망에서 조용히 실패하므로 그것밖에 없을 때만. 음성이 아예 없으면 신호음만(null).
+   브라우저는 음성 목록을 늦게 준다 — 한 번 물어 두면 그다음부터 온다 */
+const sayVoice = () => {
+  let l = [];
+  try { l = speechSynthesis.getVoices().filter(v => /^ko/i.test(v.lang)); } catch {}
+  return l.find(v => v.localService) || l[0] || null;
+};
+try { speechSynthesis.getVoices(); speechSynthesis.addEventListener("voiceschanged", () => { const n = document.getElementById("pf-voice"); if (n) n.textContent = sayNote(); }); } catch {}
+const sayNote = () => { const v = sayVoice(); return v ? `음성: ${v.name}${v.localService ? "" : " — 인터넷이 있어야 난다"}` : "이 PC 에 한국어 음성이 없다 — 신호음만 난다"; };
+function alertSay(text) {
+  const v = sayVoice();
+  if (!v || !text) return false;
+  const u = new SpeechSynthesisUtterance(text);
+  u.voice = v; u.lang = "ko-KR"; u.volume = [0, 0.4, 0.75, 1][PING_SND || 2]; u.rate = 1.05;
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+  return true;
+}
+/* up = 삐비빅 몇 번(0 = 없이) · down = 띠로링도. key 를 주면(특보가 정말 바뀐 때) 같은 PC 의 다른 지도 창이 방금 울린 것은 건너뛴다. 안 주면 미리 듣기 — 바로.
+   say = 말로 듣기를 켰을 때 신호음 뒤에 읽을 말 */
+async function alertBeep(up = 1, down = 0, key = null, say = "") {
   const ac = await beepOn();
   if (!ac) return false;
   if (key != null) try {
@@ -579,7 +646,11 @@ async function alertBeep(n = 1, key) {
   const lp = ac.createBiquadFilter(), out = ac.createGain(), t = ac.currentTime + (key != null ? 0.4 : 0.04);   // 잠든 스피커가 깨느라 앞을 삼키지 않게 조금 늦게
   lp.type = "lowpass"; lp.frequency.value = 4200; out.gain.value = BEEP_VOL[PING_SND || 2];
   lp.connect(out).connect(ac.destination);
-  for (let i = 0; i < n; i++) beepTone(ac, lp, t + i * 0.55);
+  let at = 0;
+  for (let i = 0; i < up; i++, at += 0.55) beepTone(ac, lp, t + at);
+  if (down) { if (up) at += 0.15; offTone(ac, lp, t + at); at += 0.75; }
+  clearTimeout(alertBeep.say);
+  if (PING_SAY && say) alertBeep.say = setTimeout(alertSay, (t - ac.currentTime + at) * 1000, say);
   return true;
 }
 /* 특보 줄 제목 옆 스피커 — 누르면 켜고 끈다(켤 때 한 번 들려준다). 크기는 설정 › 특보 알림 */
@@ -590,12 +661,27 @@ function beepIcon() {
   const lock = PING_SND > 0 && BEEP_OK === false;
   b.className = "als" + (PING_SND ? " on" : "") + (lock ? " lock" : "");
   b.setAttribute("aria-pressed", String(PING_SND > 0));
-  b.title = lock ? "브라우저가 소리를 막고 있다 — 화면을 아무 데나 한 번 누르면 풀린다" : `특보가 바뀌면 '삐비빅' — ${PING_SND ? "켜짐(누르면 끔)" : "꺼짐(누르면 켬)"}. 크기는 설정 › 특보 알림`;
+  b.title = lock ? "브라우저가 소리를 막고 있다 — 화면을 아무 데나 한 번 누르면 풀린다" : `특보가 나면 '삐비빅', 풀리면 '띠로링'${PING_SAY ? " + 음성" : ""} — ${PING_SND ? "켜짐(누르면 끔)" : "꺼짐(누르면 켬)"}. 크기 · 음성은 설정 › 특보 알림`;
   b.innerHTML = beepSvg();
 }
+const wxIconAt = (mx, my) => ALERTBOX.some(b => mx >= b.x0 && mx <= b.x1 && my >= b.y0 && my <= b.y1);
+/* 그림 움직임 켜고 끄기 — 특보 줄 제목 옆 단추 · 그림 오른쪽 클릭 · 설정(WX.moving 이 기억) */
+function setWxMove(on) {
+  WX.moving(on);
+  moveIcon();
+  toast(on ? "특보 그림이 다시 움직인다" : "특보 그림을 멈췄다 — 새 특보가 뜰 때만 한 번 튀어나온다", 3000);
+}
+function moveIcon() {
+  const b = $("al-mov"), on = WX.moving();
+  if (!b) return;
+  b.title = on ? "특보 그림 멈추기 — 그림이 5초마다 움직이지 않게(이 화면에만)" : "특보 그림 다시 움직이기";
+  b.setAttribute("aria-label", on ? "특보 그림 멈추기" : "특보 그림 다시 움직이기");
+  b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="${on ? "M7 5.5h3v13H7zM14 5.5h3v13h-3z" : "M8 5.5l10.5 6.5L8 18.5z"}"/></svg>`;
+}
+const SAY_DEMO = "강풍주의보 발효. 합천 남부, 산청 북부.", SAY_OFF = "한파주의보 해제. 거창 북부, 함양 서북부.";
 /* 미리 보기(설정 › 특보 알림) — 시군 셋에 주의보 · 경보 · 중대경보 핑을 지금 고른 대로(소리도). 설정창은 그동안 비켜 준다 */
 function pingDemo() {
-  if (PING_SND) alertBeep();
+  if (PING_SND) alertBeep(1, 0, null, SAY_DEMO);
   const ms = PING_ANIM === "off" ? 0 : pingMs();
   const box = $("prefs");
   box?.classList.add("peek");
@@ -771,7 +857,7 @@ function rimPut() {
   });
 }
 function rimGo() {
-  if (document.hidden || ZA || !$("wbadge")?.querySelector(".wxr")) return;
+  if (document.hidden || ZA || !WX.moving() || !$("wbadge")?.querySelector(".wxr")) return;
   if (RIM_U + RIM_DIR / 3 > 1.01 || RIM_U + RIM_DIR / 3 < -0.01) RIM_DIR = -RIM_DIR;
   const from = RIM_U, to = Math.min(1, Math.max(0, from + RIM_DIR / 3)), t0 = performance.now();
   let was = 0;
@@ -1396,13 +1482,14 @@ function renderAlertLegend() {
       : `<b>기상특보</b> — 기상청 발효 중 특보(1분마다 다시 읽는다, 조회 ${bt}). 예비특보(태풍 · 호우 …)와 발효 예정은 지도에 긋지 않고
          여기에만 — 발효 예상 날짜 · 시간대와 함께.`)
     + `<br>지도 왼쪽 빈자리에 얇게 세로로 — 펼쳐 두면 지도가 그 오른쪽으로 비켜 선다. 특보 아이콘(또는 이 머리)을 누르면 접힌다.`);
-  box.innerHTML = `<div class="hd2" id="al-hd" title="끌어서 옮기기(이 화면에 기억, 두 번 누르면 제자리) · ✕ 접기 — 지도가 다시 넓어진다"><b>기상특보${ALERTS.calc ? " · 산출" : ""}</b><i class="inf" data-tip="al-now">i</i>${ALERTS.calc ? "" : '<button type="button" id="al-snd"></button>'}<i class="fd" title="접기">✕</i></div>`
+  box.innerHTML = `<div class="hd2" id="al-hd" title="끌어서 옮기기(이 화면에 기억, 두 번 누르면 제자리) · ✕ 접기 — 지도가 다시 넓어진다"><b>기상특보${ALERTS.calc ? " · 산출" : ""}</b><i class="inf" data-tip="al-now">i</i>${ALERTS.calc ? "" : '<button type="button" id="al-snd"></button><button type="button" id="al-mov" class="als"></button>'}<i class="fd" title="접기">✕</i></div>`
     + `<div class="hd3">` + (at.old ? `<span class="oldt">조회 ${at.at}<br>${at.ago}${nKind ? ` · ${nKind}종` : ""}</span>`
       : `<span>${nKind ? `${nKind}종 · ` : ""}${test ? "테스트 · " : ""}${ALERTS.calc ? "" : "조회 "}${bt}</span>`)
     + (ALERTS.calc ? "" : `<label class="alp" title="예비특보(태풍 · 호우 …) 보이기 — 끄면 발효 중 · 발효 예정만(화면 모두 같이)"><input type="checkbox" id="al-pre"${preOn ? " checked" : ""}>예비${nPre ? ` ${nPre}` : ""}</label>`) + `</div>`
     + (rows.length ? rows.join("") : `<div class="al-none">${ALERTS.calc ? "호우 기준을 넘은 시군 없음" : alNone(ALERTS.base)}</div>`);
   $("al-hd").querySelector(".fd").onclick = ev => { ev.stopPropagation(); setAlOpen(false); };
   if ($("al-snd")) { beepIcon(); $("al-snd").onclick = ev => { if (ev.detail) ev.currentTarget.blur(); setPing(null, PING_SND ? 0 : 2); if (PING_SND) alertBeep(); }; }
+  if ($("al-mov")) { moveIcon(); $("al-mov").onclick = ev => { if (ev.detail) ev.currentTarget.blur(); setWxMove(!WX.moving()); }; }
   if ($("al-pre")) $("al-pre").onchange = ev => { SET.al_pre = ev.target.checked; saveSetting({ al_pre: SET.al_pre }); renderAlertLegend(); swAlertsNew(); };
   for (const r of box.querySelectorAll(".al[data-s]")) {
     const first = r.dataset.s.split(",")[0];
