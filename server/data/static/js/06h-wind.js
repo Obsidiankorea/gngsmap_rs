@@ -10,8 +10,10 @@ let WND = null, WD_T = 0, WD_M = "g60", WD_MOVE = true, WD_TBL = true;
 try {
   WD_M = localStorage.getItem("gn-wind-m") || "g60"; WD_MOVE = localStorage.getItem("gn-wind-move") !== "off"; WD_TBL = localStorage.getItem("gn-wind-tbl") !== "off";
 } catch {}
-const WD_GUST = [[0, "#2B4652"], [7, "#2C7376"], [10, "#2FA08C"], [14, "#56D0A4"], [17, "#B6F7CD"], [20, "#FF9D3A"], [26, "#FF4A3D"]];
-const WD_AVG = [[0, "#2B4652"], [4, "#2C7376"], [6, "#2FA08C"], [8, "#56D0A4"], [11, "#B6F7CD"], [14, "#FF9D3A"], [21, "#FF4A3D"]];
+/* 기준(주의보) 밑은 차분한 색으로 넓게 — 남색 → 남파랑 → 파랑 → 하늘 → 청록 → 초록 → 연두(노랑은 주의보 색과 헷갈려 뺐다). 기준부터 주황 · 빨강(사용자 27-01-01: 초록 한 가지로만 보인다) */
+const WD_COL = ["#46538C", "#5470D2", "#4590EA", "#33B2D8", "#2CBF96", "#5FCB5E", "#A9DE5C", "#FF9D3A", "#FF4A3D"];
+const WD_GUST = [0, 5, 8, 11, 13, 15, 17, 20, 26].map((v, i) => [v, WD_COL[i]]);
+const WD_AVG = [0, 2, 4, 6, 8, 10, 12, 14, 21].map((v, i) => [v, WD_COL[i]]);
 /* 강풍 화면에서 고르는 값 — lo · hi = 주의보 · 경보 기준(육상. 산지는 17/25 · 24/30) */
 const WD_LY = {
   g60: { t: "순간 1시간", h: "순간풍속", k: r => r.g60, R: WD_GUST, lo: 20, hi: 26 },
@@ -384,7 +386,7 @@ function renderGale() {
   else {
     const max = f => P.filter(p => f(p) != null).sort((a, b) => f(b) - f(a))[0], a = max(p => p.g60), b = max(p => p.ws), c = max(p => p.gd), over = P.filter(p => p.g60 >= 20 || p.ws >= 14).length;
     const kpi = [[one1(a?.g60), a ? `1시간 최대 순간 · ${a.sigun} ${escH(a.name)}` : "1시간 최대 순간", a && wdCol(WD_GUST, a.g60)], [one1(b?.ws), b ? `최대 평균 · ${b.sigun} ${escH(b.name)}` : "최대 평균", b && wdCol(WD_AVG, b.ws)],
-                 [one1(c?.gd), c ? `오늘 최대 순간 · ${c.sigun} ${escH(c.name)} ${c.gd_tm.slice(11)}` : "오늘 최대 순간", c && wdCol(WD_GUST, c.gd)], [over, "주의보 기준 넘은 곳", over ? WD_GUST[5][1] : ""]]
+                 [one1(c?.gd), c ? `오늘 최대 순간 · ${c.sigun} ${escH(c.name)} ${c.gd_tm.slice(11)}` : "오늘 최대 순간", c && wdCol(WD_GUST, c.gd)], [over, "주의보 기준 넘은 곳", over ? wdCol(WD_GUST, 20) : ""]]
       .map(([v, l, cl]) => `<div><b${cl ? ` style="--c:${cl}" class="kc"` : ""}>${v}</b><span>${l}</span></div>`).join("");
     const room = body.clientHeight - 104 * k, rh = Math.max(23 * k, Math.min(38 * k, room / rows.length));
     const all = Math.floor(room / rh) >= rows.length, nr = all ? rows.length : Math.max(1, Math.floor((room - 22 * k) / rh)), mx = L.R === WD_AVG ? 24 : 32;
