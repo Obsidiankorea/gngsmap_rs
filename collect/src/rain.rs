@@ -67,6 +67,8 @@ pub struct Minute {
     rn_60m: Option<f64>,
     rn_day: Option<f64>,
     wss: Option<f64>,
+    ws10: Option<f64>,
+    wd10: Option<f64>,
 }
 
 fn hm(t: NaiveDateTime, f: &str) -> String {
@@ -138,18 +140,22 @@ pub async fn fetch_minute(
         if p.len() < 14 || !gn(p[1]) {
             continue;
         }
-        let v = |i: usize| py::float(p[i]).filter(|f| py::above(*f, -50.0));
-        out.insert(
-            p[1].to_string(),
-            Minute {
-                rn_15m: v(10),
-                rn_60m: v(11),
-                rn_day: v(13),
-                wss: v(5),
-            },
-        );
+        out.insert(p[1].to_string(), minute_of(&p));
     }
     Ok(out)
+}
+
+/// 매분자료 한 줄 — 때 · 지점 · 풍향1 풍속1 · 순간 풍향 풍속 · 10분 풍향 풍속 · 기온 · 감우 · 강수 15분 60분 12시간 일
+fn minute_of(p: &[&str]) -> Minute {
+    let v = |i: usize| py::float(p[i]).filter(|f| py::above(*f, -50.0));
+    Minute {
+        rn_15m: v(10),
+        rn_60m: v(11),
+        rn_day: v(13),
+        wss: v(5),
+        ws10: v(7),
+        wd10: v(6),
+    }
 }
 
 /// rain.store_minute
@@ -163,8 +169,8 @@ pub fn store_minute(
     for (stn, r) in rows {
         tx.execute(
             "INSERT OR REPLACE INTO obs_minute
-                   (stn, tm, rn_15m, rn_60m, rn_day, wss, quality, fetched_at)
-                   VALUES(?,?,?,?,?,?,?,?)",
+                   (stn, tm, rn_15m, rn_60m, rn_day, wss, ws10, wd10, quality, fetched_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?)",
             params![
                 stn,
                 tm,
@@ -172,6 +178,8 @@ pub fn store_minute(
                 r.rn_60m,
                 r.rn_day,
                 r.wss,
+                r.ws10,
+                r.wd10,
                 if r.rn_60m.is_some() { "ok" } else { "missing" },
                 at
             ],
@@ -481,6 +489,19 @@ mod tests {
     fn stations_are_gyeongnam() {
         assert!(GN_STN.len() >= 50, "경남 AWS 56지점 남짓");
         assert!(gn("155") && !gn("108"), "창원은 있고 서울은 없다");
+    }
+
+    /// 매분자료 칸 차례 — 2027-01-01 04:53 진주 대곡(실제 줄의 모양)
+    #[test]
+    fn minute_columns() {
+        let t = "#START7777\n202701010453   192  327.0    5.3  323.7    9.1  336.9    4.3   -2.1  -99.9    0.0    0.5    1.0    2.5   41.6 1012.8 1016.5  -13.4\n";
+        let rows = kma::parse_rows(t);
+        let m = minute_of(&rows[0]);
+        assert_eq!((m.wss, m.ws10, m.wd10), (Some(9.1), Some(4.3), Some(336.9)));
+        assert_eq!(
+            (m.rn_15m, m.rn_60m, m.rn_day),
+            (Some(0.0), Some(0.5), Some(2.5))
+        );
     }
 
     /// awsh.php 한 정시 — 앞에서 `n` 곳, 기온은 `ta`

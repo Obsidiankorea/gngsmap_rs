@@ -87,6 +87,7 @@ const GL_LAYERS = [
 ];
 GL_LAYERS.push(
   // 폭염 화면 — 시군 면 + 폭염특보 둘레(주의보 점선 · 경보 · 중대)
+  { id: "wind", type: "raster", source: "wind", layout: { visibility: "none" }, paint: { "raster-fade-duration": 0 } },     // 강풍 화면의 풍속 색면(06h windPaint)
   { id: "heat", type: "fill", source: "heat", paint: { "fill-color": ["get", "col"], "fill-opacity": 0.62 } },
   { id: "heat-watch", type: "line", source: "heat", filter: ["==", ["get", "lv"], "watch"], layout: { "line-join": "round" },
     paint: { "line-color": "var(--lv-watch)", "line-width": 2, "line-dasharray": [2.5, 1.5] } },
@@ -105,7 +106,7 @@ GL_LAYERS.push(
   { id: "flood-line", type: "line", source: "flood", paint: { "line-color": "var(--sf-flood)", "line-opacity": 0.5, "line-width": 0.6 } },
 );
 const TER_IDS = ["relief", "low", "bldg"];   // 지형 체계 그림(terrain/*.png + /terrain/t/ 조각)
-const CANVAS_SRC = ["rain", "ghost", "hatch", "slrisk", "low", "relief", "bldg"];   // 격자 그림 — 이미지 소스(low · relief 는 파일 그림)
+const CANVAS_SRC = ["rain", "ghost", "hatch", "slrisk", "low", "relief", "bldg", "wind"];   // 격자 그림 — 이미지 소스(low · relief 는 파일 그림)
 const BLANK_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
 /* "var(--x)" → 지금 테마의 값. 식(배열) 안도 찾아 바꾼다 */
@@ -319,6 +320,8 @@ const hatchPaint = (miss, S) => c => {
 let GL_COORDS = null;
 function glRain(o, gr, fade) {
   if (!GL_OK) return;
+  // 폭염 · 겨울 · 강풍 화면은 비 격자를 비운다. ⚠️ GL 로 옮긴 뒤 빠져 있어 기온 색 밑에 비 색이 비쳤다
+  if (HEAT) { HATCH_OF = null; for (const id of ["rain", "ghost", "hatch"]) glCanvas(id); return; }
   if (fade && GL_COORDS && GL.getLayoutProperty("rain", "visibility") !== "none") {
     // 앞 그림을 잠깐 남겨 겹쳐 사라지게 — 재생 · 끌기로 프레임이 넘어갈 때 뚝뚝 끊기지 않게
     const prev = GL_CV.rain;

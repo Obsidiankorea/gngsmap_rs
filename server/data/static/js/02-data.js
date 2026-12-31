@@ -663,7 +663,7 @@ function drawEmdNames(taken) {
   if (!CAM || !selOn() || !EFEAT || !V) { g.innerHTML = ""; return; }
   const cells = new Map((GEO?.emd || []).map(e => [e.id, e.n]));
   const fs = Math.max(12.5, Math.min(22, V.u * 4.6)), h = fs * 1.25;
-  const placed = taken.slice(), out = [];
+  const placed = GALE ? taken.concat(WDBOX) : taken.slice(), out = [];
   const hit = b => placed.some(p => b.x0 < p.x1 && b.x1 > p.x0 && b.y0 < p.y1 && b.y1 > p.y0);
   const A = mapArea();
   const pcs = wEmdPct();
@@ -762,6 +762,7 @@ function placePlay() {
   $("stage").style.setProperty("--playx", ((x0 + x1) / 2 / V.k).toFixed(0) + "px");
   placeSnowList();                         // 패널을 여닫으면 쌓인 눈 목록도 새 가운데로
   placeSw();                               // 재생 막대가 생기거나 옮겼다 — 바다 위젯이 피해 간다
+  renderWtbl();                            // 바람 표도(06h)
 }
 function setTL(on, save = true) {
   tlOn = on;

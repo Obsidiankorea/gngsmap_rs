@@ -121,6 +121,7 @@ function setTest(on) {
   GRIDS.clear(); STATS.clear(); CARDS = null;
   loadFlow().then(() => show());
   loadAlerts();
+  if (HEAT) loadHeat(); loadWind();
   if (!test) loadCards();                // 테스트는 loadFlow 가 합성 흐름으로 카드를 다시 뽑는다
 }
 /* 설정 › 데모 — 실황 · 테스트(합성) · 재현 사례 목록. 예전엔 머리줄에 단추가 따로 있었다 */

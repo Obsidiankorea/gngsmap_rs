@@ -190,10 +190,19 @@ function tipUnpin() { TIP_PIN = null; const t = $("tip"); t.classList.remove("pi
 $("stage").addEventListener("mousemove", ev => {
   if (TIP_PIN) return;
   // 오른쪽 클릭 메뉴가 열려 있으면 툴팁을 감춘다 — 메뉴를 덮지 않게
-  if (!V || !GEO || !$("stn-pop").hidden || ev.target.closest("#tl, #play, #legend, #layers, #rail, #bv, #pop, #sw, #snowlist, #sntbl, #sninfo, #camgrab, #cambar, #tools, #aiw, #showdots, #td-pop, .rng-pop")) { $("tip").hidden = true; $("stage").style.cursor = ""; return; }
+  if (!V || !GEO || !$("stn-pop").hidden || ev.target.closest("#tl, #play, #legend, #ht-lg, #wtbl, #layers, #rail, #bv, #pop, #sw, #snowlist, #sntbl, #sninfo, #camgrab, #cambar, #tools, #aiw, #showdots, #td-pop, .rng-pop")) { $("tip").hidden = true; $("stage").style.cursor = ""; return; }
   const rc = $("stage").getBoundingClientRect(), x = ev.clientX - rc.left, y = ev.clientY - rc.top;
   const mx = (x - MT.tx) / MT.sc, my = (y - MT.ty) / MT.sc;
   const gx = V.fromX(mx), gy = V.fromY(my), v = valueAt(gx, gy), tip = $("tip");
+  if (GALE) {                            // 강풍 화면 — 관측소 점이면 그 실측, 아니면 이어 그린 바람
+    const sg = sigunAt(gx, gy), t = windTip(mx, my, gx, gy);
+    highlight(sg || null);
+    tip.classList.remove("hudtip");
+    tip.innerHTML = t && (t.startsWith("<b>") || !sg ? t : `<b>${escH(sg)}</b><div>${t}</div>`); tip.hidden = !t; $("stage").style.cursor = sg ? "pointer" : "";
+    tip.style.left = Math.min(V.W - tip.offsetWidth - 6, x + 16) + "px";
+    tip.style.top = tipTop(tip, y) + "px";
+    return;
+  }
   const td = tideAt(mx, my), sp = td ? null : stationAt(mx, my), rv = sp || td ? null : riverAt(mx, my);
   const sf = td || sp || rv ? null : safetyAt(mx, my) || districtAt(mx, my);
   if (!sf?.dz) tip.classList.remove("hudtip");
@@ -262,7 +271,7 @@ $("stage").addEventListener("mousemove", ev => {
     : `${(v / 10).toFixed(1)}㎜`;
   const el = OV.has("relief") || OV.has("low") ? elevAt(gx, gy) : null;
   const al = sg?.kind === "gn" ? sigAlerts(sg.name).map(a => `<b style="color:var(--at-${a.lv})">${a.name}</b>${a.whole ? "" : ` ${[...a.subs].join("·")}부`}`).join(" · ") : "";
-  const wn = [al, waterAt(mx, my), roadAt(mx, my)].filter(Boolean).join("</div><div>");
+  const wn = [al, windLayer() ? windTip(mx, my, gx, gy) : "", waterAt(mx, my), roadAt(mx, my)].filter(Boolean).join("</div><div>");
   tip.innerHTML = `<b>${val}</b>${where ? " · " + where : ""}${el != null && el > 0 ? `<div>표고 약 <b>${el}m</b>${el <= 10 ? " · 저지대" : ""}</div>` : ""}${wn ? `<div>${wn}</div>` : ""}<div class="d">${lat.toFixed(4)}°N ${lon.toFixed(4)}°E · 칸 ${Math.round(gx)}, ${Math.round(gy)}</div>`;
   tip.hidden = false;
   const tw = tip.offsetWidth, th = tip.offsetHeight;
@@ -305,7 +314,7 @@ function roadAt(mx, my) {
    Ctrl(⌘)+클릭은 더하기·빼기 — 여러 시군 읍면동을 한 판에 견준다 */
 $("stage").addEventListener("click", ev => {
   // 누른 아이콘이 다시 그려지면 ev.target 은 문서에서 빠져 closest 가 헛돈다 — 누른 때의 경로로 본다
-  if (!V || !GEO || ev.composedPath().some(e => e.matches?.("#tl, #play, #legend, #rail, #layers, #hud, #tip, #sw, #camgrab, #cambar, #tools, #aiw, #showdots, #td-pop, .rng-pop"))) return;
+  if (!V || !GEO || ev.composedPath().some(e => e.matches?.("#tl, #play, #legend, #ht-lg, #wtbl, #rail, #layers, #hud, #tip, #sw, #camgrab, #cambar, #tools, #aiw, #showdots, #td-pop, .rng-pop"))) return;
   const rc = $("stage").getBoundingClientRect();
   const mx = (ev.clientX - rc.left - MT.tx) / MT.sc, my = (ev.clientY - rc.top - MT.ty) / MT.sc;
   if (DZ_PICK) { dzPicked(V.fromX(mx), V.fromY(my)); return; }      // 좌표 고치기 — 지도에서 찍기
@@ -819,9 +828,14 @@ document.addEventListener("keydown", ev => {
   if (ev.key === "?") { $("help").hidden ? openHelp() : closeHelp(); return; }
   if (!$("prefs").hidden || !$("help").hidden || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const i = (CASE ? "12" : "123456").indexOf(ev.key);
-  if (i >= 0) { stopPlay(); if (HEAT) setHeat(false); pickLayer(keyKind(i)); }
+  if (i >= 0) { stopPlay(); if (HEAT) setMode(0); pickLayer(keyKind(i)); }
   else if (ev.key === "8") setOverlay("roads", !OV.has("roads"));
-  else if (ev.key === "9") { stopPlay(); if (HEAT) setHeat(false); bvSet(!BV.on); }
+  else if (ev.key === "9") { stopPlay(); if (HEAT) setMode(0); bvSet(!BV.on); }
+  else if (ev.key === "0" && !CASE) {                      // 바람 층 — 다른 화면에서 누르면 호우 화면으로 와서 켠다
+    const on = HEAT || !OV.has("wind");
+    if (HEAT) setMode(0);
+    if (OV.has("wind") !== on) setOverlay("wind", on);
+  }
   else if (ev.key === "7" && !CASE) {                      // 적설 — 쌓인 눈 깊이를 시군 테두리로 켜고 끄기(06f)
     if (snowOnly()) setOverlay("snowonly", false);
     else { if (!OV.has("snow")) setOverlay("snow", true); setOverlay("snowonly", true); if (!SNOW) toast("적설 자료를 아직 받지 못했다"); }
@@ -845,7 +859,7 @@ document.addEventListener("keydown", ev => {
   else if (ev.key === "e" || ev.key === "E") setOverlay("temp", !OV.has("temp"));
   else if (ev.key === "y" || ev.key === "Y") setOverlay("relief", !OV.has("relief"));
   else if (ev.key === "z" || ev.key === "Z") setOverlay("low", !OV.has("low"));
-  else if ((ev.key === "m" || ev.key === "M") && !CASE) nextMode();
+  else if ((ev.key === "m" || ev.key === "M") && !CASE) nextMode(ev.shiftKey ? -1 : 1);
   else if (ev.key === "b" || ev.key === "B") toggleBasis();
   else if (ev.key === "f" || ev.key === "F") toggleAccFc();
   else if (ev.key === "h" || ev.key === "H") toggleAccH1();

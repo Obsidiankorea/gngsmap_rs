@@ -398,6 +398,7 @@ const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/rhwp/run"),
     ("GET", "/api/heat"),
     ("GET", "/api/cold"),
+    ("GET", "/api/wind"),
     ("GET", "/api/snow"),
     ("GET", "/api/tide"),
     ("GET", "/api/river"),

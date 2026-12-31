@@ -12,6 +12,7 @@ const OVL = [
   { id: "district", label: "우려지역 지구", short: "지구", key: "U" },
   { id: "tide", label: "조위", short: "조위", key: "O" },
   { id: "temp", label: "기온", short: "기온", key: "E" },
+  { id: "wind", label: "바람(흐름 · 센 곳)", short: "바람", key: "0" },
   { id: "snow", label: "눈 · 적설(구름 · cm)", short: "눈", key: "" },
   { id: "snowonly", label: "적설 — 많이 온 정도(시군 테두리 색)", short: "적설", key: "7", parent: "snow" },
   { id: "relief", label: "지형 음영(산 · 골짜기)", short: "지형", key: "Y", grp: "geo" },
@@ -63,6 +64,10 @@ const TIPS = new Map([
   ["ov-district", `<b>우려지역 지구</b> — 위키 인명피해 우려지역 지구(산사태 · 하천 · 지하차도 · 해안 · 야영장 등)를 유형 색 점으로. 시군을 확대하면 필지 모양도.
     점에 마우스를 올리면 지구 이름 · 대피기준, 누르면 상황판단 창에서 그 지구를 연다. 좌표는 연속지적도 필지 중심(대표 한 점).`],
   ["ov-temp", `<b>기온</b> — 시군 이름 밑에 그 시군 가장 더운 AWS 지점의 정시 기온. 33° 이상은 범례 색으로. 폭염 화면(M)은 시군 면과 오른쪽 패널까지 기온으로 바뀐다.`],
+  ["ov-wind", `<b>바람</b> — 흐르는 선은 기상청 AWS 55곳의 <b>10분 평균 바람</b>(방향 · 빠르기). 흰 선, 1시간 최대 순간풍속이 20m/s 를 넘은 곳은 <b>주황</b>, 26m/s 는 <b>빨강</b>.
+    관측소 사이는 이어 그린 추정이라 관측소에서 멀면 흐려진다. 1분마다 갱신.
+    범례 옆 표는 강풍특보가 걸린 시군마다 그 구역에서 가장 센 지점 — 막대는 평균(진하게)과 1시간 최대 순간(옅게), 노란 금은 주의보 기준 순간 20m/s. 끝줄은 특보 밖에서 가장 센 곳.
+    ❚❚ 로 흐름을 멈춘다. 땅 색까지 바람으로 보려면 <b>강풍 화면</b>(왼쪽 위 아이콘 · M).`],
   ["ov-relief", `<b>지형 음영</b> — 산줄기 · 골짜기를 그늘(북서쪽 빛)로. 강수 색 위에 얇게 겹쳐 비가 산지인지 들판인지 읽힌다.
     시군 이상 확대하면 30m 자료 조각으로 바뀌고 등고선(100m 가는 선 · 500m 굵은 선)이 나온다 — 보이는 조각만 받아 느려지지 않는다.
     켜 두면 마우스 자리 <b>표고</b>(약, 125m 칸)도 풍선에 뜬다. 표고 = 공개 지형 타일(SRTM 등).`],
@@ -242,7 +247,7 @@ function renderLayers() {
     <b>${o.label}</b>${o.key ? `<kbd>${o.key}</kbd>` : ""}<i class="inf" data-tip="ov-${o.id}" aria-label="설명">i</i></label>`;
   let html = "";
   for (const o of OVL) {
-    if (!o.grp) { html += item(o) + (o.id === "snow" ? snowPaintRow() : ""); continue; }
+    if (!o.grp) { html += item(o) + (o.id === "snow" ? snowPaintRow() : o.id === "wind" ? windRow() : ""); continue; }
     if (OVL.find(x => x.grp === o.grp) !== o) continue;            // 묶음은 첫 항목 자리에 한 번
     const its = OVL.filter(x => x.grp === o.grp), top = its.filter(x => !x.parent), on = top.filter(x => OV.has(x.id)).length, open = LY_GOPEN.has(o.grp);
     const all = its.filter(x => OV.has(x.id)).length;
@@ -254,6 +259,8 @@ function renderLayers() {
   for (const c of $("ly-menu").querySelectorAll("input[data-ov]")) c.onchange = () => setOverlay(c.dataset.ov, c.checked);
   for (const b of $("ly-menu").querySelectorAll("button[data-snp]")) b.onclick = () => setSnowPaint(b.dataset.snp);
   for (const b of $("ly-menu").querySelectorAll("button[data-snm]")) b.onclick = () => setSnowMove(b.dataset.snm);
+  for (const b of $("ly-menu").querySelectorAll("button[data-wdm]")) b.onclick = () => setWindMove(b.dataset.wdm === "1");
+  for (const b of $("ly-menu").querySelectorAll("button[data-wdt]")) b.onclick = () => setWindTbl(b.dataset.wdt === "1");
   for (const b of $("ly-menu").querySelectorAll("button[data-sni]")) b.onclick = () => setSnowIcon(b.dataset.sni === "on");
   for (const c of $("ly-menu").querySelectorAll("input[data-gck]")) { c.indeterminate = !!c.dataset.mix; c.onchange = () => grpCycle(c.dataset.gck); }
   for (const b of $("ly-menu").querySelectorAll("button[data-grp]")) b.onclick = () => {
@@ -273,6 +280,7 @@ function renderLayers() {
 }
 function setOverlay(id, on) {
   on ? OV.add(id) : OV.delete(id);
+  if (id === "snow") SNOW_AUTO = false;                    // 사람이 고른 것 — 이제 남긴다
   saveSetting({ overlays: [...OV] });
   if (id === "alerts") { if (on) loadAlerts(); else { ALERTS = null; drawAlerts(); draw(); swAlertsNew(); } if (V) { camGo(true); placeSw(); } }
   if (id === "stations") loadStations();
@@ -280,6 +288,7 @@ function setOverlay(id, on) {
   if (SAF_IDS.includes(id)) { if (on) setLyOpen(id); loadSafety(); }
   if (id === "tide") { if (on) setLyOpen("tide"); loadTide(); }
   if (id === "temp") loadHeat();
+  if (id === "wind") loadWind();
   if (id === "snow" && !on) SNOW_OFF = true;               // 끈 뒤로는 눈이 와도 이 창에서 저절로 켜지 않는다
   if (id === "snow" || id === "snowonly") { drawSnow(); buildLegend(); glLate(); drawLabels(); if (CARDS && !CARDS.err) renderCards(); }
   if (id === "district") { if (on) setLyOpen(id); loadDistrict(); }
@@ -350,13 +359,13 @@ function alertParts(sig, list) {
     : lvs.map(lv => ({ lv, emd: by[lv].flatMap(s => SUBZ_EMD[sig][s]) }));
 }
 /* 등급마다 합친 모양 { watch, warn, severe } — 시군 경계로. 세부구역만 걸린 군이 있으면 읍면 경계로 합친다(처음 한 번 받는다 — 그동안은 군 전체로 두른다) */
-let ALZ = null;
-function alertZones() {
-  const part = Object.entries(ALERTS.bySig).map(([s, l]) => [s, alertParts(s, l)]);
+const ALZ = {};
+function alertZones(bySig = ALERTS.bySig, slot = "all") {      // slot — 강풍 화면은 강풍 · 태풍만 추려 따로(06h)
+  const part = Object.entries(bySig).map(([s, l]) => [s, alertParts(s, l)]);
   const sub = part.some(([, ps]) => ps.some(p => p.emd));
   if (sub && !ETOPO) ensureEmd().then(() => { if (ETOPO) drawAlerts(); });
   const fine = sub && !!ETOPO, key = JSON.stringify(part) + fine;
-  if (ALZ?.key === key) return ALZ.z;
+  if (ALZ[slot]?.key === key) return ALZ[slot].z;
   const T = fine ? ETOPO : TOPO, all = (fine ? T.objects.emd : T.objects.sigun).geometries, z = {};
   for (const lv of ["watch", "warn", "severe"]) {
     const on = {};                                             // 시군 → 읍면 이름들(null = 전체)
@@ -364,7 +373,7 @@ function alertZones() {
     const gs = all.filter(({ properties: p }) => p.kind !== "nb" && p.sigun in on && (!fine || !on[p.sigun] || on[p.sigun].includes(p.name)));
     if (gs.length) z[lv] = topojson.merge(T, gs);
   }
-  ALZ = { key, z };
+  ALZ[slot] = { key, z };
   return z;
 }
 const ringSize = r => Math.abs(ringArea(r)) / 2;                // 넓이(칸²) — ringArea 는 01b(감는 방향 부호, 두 배)
@@ -405,6 +414,69 @@ function sigAlerts(sig) {
   }
   return [...by.values()].map(a => ({ ...a, whole: !z || [...a.subs].some(x => !z.includes(x)) || z.every(x => a.subs.has(x)) }))
     .sort((a, b) => LVRANK[b.lv] - LVRANK[a.lv]);
+}
+/* 구역이 갈린 군 — 세부구역마다 걸린 특보가 다르거나 일부에만 걸렸다. 특보 묶음이 같은 구역끼리 모아 [{ al, subs }](특보 없는 구역은 뺀다). 군 전체가 같으면 null.
+   ⚠️ 예전에는 이름 옆에 그 군의 특보를 다 달아 합천 서북부만 한파주의보인데 합천 전체가 그런 것처럼 읽혔다(01-01) */
+function subGroups(sig, al = sigAlerts(sig)) {
+  const z = SUBZ[sig];
+  if (!z || !al.length || al.every(a => a.whole)) return null;
+  const by = new Map();
+  for (const s of z) {
+    const hit = al.filter(a => a.whole || a.subs.has(s)), list = hit.filter((a, i) => hit.findIndex(b => WX.kind(b.name) === WX.kind(a.name)) === i);   // 같은 종류는 센 것 하나만(al 은 센 것부터)
+    if (!list.length) continue;
+    const k = list.map(a => a.name).sort().join("|");
+    if (!by.has(k)) by.set(k, { k, al: list, subs: [] });
+    by.get(k).subs.push(s);
+  }
+  return [...by.values()];
+}
+/* 묶음마다 땅 조각(화면 점)과 그 안에서 그림을 놓을 만한 자리들 — 가장자리에서 먼 정도(v)를 미리 재 둔다. w · h = 그림 줄 + 구역 글자의 크기 */
+const inPoly = (q, x, y) => { let c = false; for (let i = 0, j = q.length - 1; i < q.length; j = i++) { const [a, b] = q[i], [p, r] = q[j]; if ((b > y) !== (r > y) && x < (p - a) * (y - b) / (r - b) + a) c = !c; } return c; };
+const midIn = q => {                                            // 조각 안의 한 점 — 가운데 높이에서 가장 넓은 토막의 가운데
+  const ys = q.map(p => p[1]), y = (Math.min(...ys) + Math.max(...ys)) / 2 + 0.01, xs = [];
+  for (let i = 0, j = q.length - 1; i < q.length; j = i++) { const [a, b] = q[i], [p, r] = q[j]; if ((b > y) !== (r > y)) xs.push((p - a) * (y - b) / (r - b) + a); }
+  xs.sort((a, b) => a - b);
+  let best = [xs[0], y, -1];
+  for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] - xs[i] > best[2]) best = [(xs[i] + xs[i + 1]) / 2, y, xs[i + 1] - xs[i]];
+  return best;
+};
+const SPLIT = new Map();
+function subPolys(sig, g, size) {
+  const key = [GEN.s, GEN.ox, GEN.oy, FSN].join(), id = sig + g.k + g.subs;
+  if (SPLIT.get(id)?.key === key) return SPLIT.get(id).polys;
+  const big = 60 / (GEN.s / V.u) ** 2, emd = subs => { const nm = subs.flatMap(s => SUBZ_EMD[sig][s]); return topojson.merge(ETOPO, ETOPO.objects.emd.geometries.filter(e => e.properties.sigun === sig && nm.includes(e.properties.name))).coordinates.map(p => p[0]); };
+  const at = g.subs.map(s => [s, midIn(ringPts(emd([s]).reduce((a, b) => (ringSize(b) > ringSize(a) ? b : a))))]);
+  const polys = emd(g.subs).filter(r => ringSize(r) > big).map(r => {
+    const q = ringPts(r), xs = q.map(p => p[0]), ys = q.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const subs = at.filter(([, p]) => inPoly(q, p[0], p[1])).map(a => a[0]), { w, h } = size(g.al.length), f = FSN, step = Math.max(f * 0.2, (x1 - x0) / 60, (y1 - y0) / 60), spots = [];
+    for (let y = y0 + step / 2; y < y1; y += step) for (let x = x0 + step / 2; x < x1; x += step) {
+      if (!inPoly(q, x, y)) continue;
+      let v = 1e9;
+      for (let i = 0; i < q.length; i += 2) v = Math.min(v, Math.hypot(q[i][0] - x, q[i][1] - y));
+      const out = [[-1, -1], [1, -1], [-1, 1], [1, 1]].filter(([a, b]) => !inPoly(q, x + a * w / 2, y + b * h / 2)).length;
+      spots.push({ x, y, v: v - out * f * 0.35 });
+    }
+    return { subs, w, h, spots };
+  });
+  SPLIT.set(id, { key, polys });
+  return polys;
+}
+/* 갈린 군 안의 구역 경계 — 두 구역의 등급이 같아 둘레 선이 하나로 합쳐진 곳에만 가는 점선을 긋는다(등급이 다르거나 한쪽이 비었으면 둘레 선이 이미 가른다) */
+let SPLN = null;
+function splitLines() {
+  if (!ETOPO) return "";
+  const of = {};
+  for (const sig of Object.keys(SUBZ)) (subGroups(sig) || []).forEach((g, i) => g.subs.forEach(s => SUBZ_EMD[sig][s].forEach(e => { of[sig + e] = [i, g.al[0].lv]; })));
+  const key = [GEN.s, GEN.ox, GEN.oy].join() + JSON.stringify(of);
+  if (SPLN?.key === key) return SPLN.d;
+  const id = p => of[p.sigun + p.name], w = Math.max(1.7, 2 * V.u / 3.74);
+  const d = [...new Set(Object.values(of).map(o => o[1]))].map(l => {
+    const m = topojson.mesh(ETOPO, ETOPO.objects.emd, (a, b) => { const p = id(a.properties), q = id(b.properties); return a !== b && a.properties.sigun === b.properties.sigun && !!p && !!q && p[0] !== q[0] && p[1] === l && q[1] === l; });
+    const path = m.coordinates.map(c => ptsPath(c.map(([x, y]) => [GEN.ox + (x - V.X0) * GEN.s, GEN.oy + (V.Y1 - y) * GEN.s]))).join("");
+    return !path ? "" : `<g class="wsp ${l}"><path class="k" d="${path}" stroke-width="${(w * 2.4).toFixed(1)}"/><path class="l" d="${path}" stroke-width="${w.toFixed(1)}" stroke-dasharray="${w.toFixed(1)} ${(w * 2.6).toFixed(1)}"/></g>`;
+  }).join("");
+  SPLN = { key, d };
+  return d;
 }
 /* [[시군, 세부('' = 전체)], …] → '창원 · 진주 · 하동<sup>북부</sup>'. 관제순(창원 · 진주 · 통영 … 합천), 같은 시군은 한 번,
    세부는 윗첨자(둘이면 '북·서남부' — '부'는 끝에 한 번, 그 군의 세부가 다 들면 생략하고 시군만). 경남 열여덟이 다 들면 '경남 전역', 네 곳까지 빠지면 '경남 전역(거제 · 통영 제외)' */
@@ -731,22 +803,23 @@ const LCCF = (() => {
 })();
 
 /* 둘레 선 — 등급마다 하나. 어두운 띠(k) 위에 색 선(l)이라 여러 색조 비(기상청 색) 위에서도 보이고, 안쪽으로 옅게 번진다(g1 · g2) */
+function zoneSvg(zones, cid) {
+  const z = V.u / 3.74, w0 = Math.max(2.6, 3.9 * z), dz = Math.max(0.7, z);
+  return Object.entries(zones).map(([lv, geom]) => {
+    const d = zonePath(geom), w = w0 * (lv === "watch" ? 0.9 : 1.15);
+    const L = (cls, sw, x = "") => `<path class="${cls}" d="${d}" stroke-width="${(sw * 2).toFixed(1)}"${x}/>`;   // 안쪽 절반만 보인다
+    return `<clipPath id="${cid}-${lv}"><path d="${d}"/></clipPath><g class="wl ${lv}" clip-path="url(#${cid}-${lv})">`
+      + L("g1", w + 9) + L("g2", w + 4.5) + L("k", w + 1.5) + L("l", w, lv === "watch" ? ` stroke-dasharray="${(15 * dz).toFixed(1)} ${(8 * dz).toFixed(1)}"` : "")
+      + (lv === "severe" ? L("k", w * 0.66) + L("l", w * 0.33) : "") + "</g>";
+  }).join("");
+}
 function drawAlerts(marks = true) {
   const gl = $("walerts");
   drawPing();
   if (!gl || ZA) return;                                       // 날아가는 중이면 다 와서 다시 그린다(camSet → buildBase)
   gl.classList.toggle("old", alAt().old);                      // 묵은 특보는 반투명(특보 줄 · 이름 옆 그림도 같이)
   if (!OV.has("alerts") || !ALERTS || ALERTS.err || !V || !V.s) gl.innerHTML = "";
-  else {
-    const z = V.u / 3.74, w0 = Math.max(2.6, 3.9 * z), dz = Math.max(0.7, z);
-    gl.innerHTML = Object.entries(alertZones()).map(([lv, geom]) => {
-      const d = zonePath(geom), w = w0 * (lv === "watch" ? 0.9 : 1.15);
-      const L = (cls, sw, x = "") => `<path class="${cls}" d="${d}" stroke-width="${(sw * 2).toFixed(1)}"${x}/>`;   // 안쪽 절반만 보인다
-      return `<clipPath id="wlc-${lv}"><path d="${d}"/></clipPath><g class="wl ${lv}" clip-path="url(#wlc-${lv})">`
-        + L("g1", w + 9) + L("g2", w + 4.5) + L("k", w + 1.5) + L("l", w, lv === "watch" ? ` stroke-dasharray="${(15 * dz).toFixed(1)} ${(8 * dz).toFixed(1)}"` : "")
-        + (lv === "severe" ? L("k", w * 0.66) + L("l", w * 0.33) : "") + "</g>";
-    }).join("");
-  }
+  else gl.innerHTML = zoneSvg(alertZones(), "wlc") + splitLines();
   drawHeat();                                  // 폭염 화면의 특보 둘레
   if (marks) drawMarks();
   if (typeof drawSnowMsg === "function" && SNOW) drawSnowMsg();   // '지금 볼 것'의 대설특보 줄
@@ -770,10 +843,10 @@ function markBoxes() {
   }
   if (OV.has("tide")) for (const s of TID?.rows || []) if (s.x != null) B.push(tdBox(s));
   const st = $("stage").getBoundingClientRect(), box = (l, t, r, b, veil) => B.push({ x0: (l - m.tx) / m.sc, x1: (r - m.tx) / m.sc, y0: (t - m.ty) / m.sc, y1: (b - m.ty) / m.sc, veil });
-  for (const el of [...["legend", "play", "hud", "tools"].map($), ...$("layers").children]) {
+  for (const el of [...["legend", "play", "hud", "tools", "wtbl"].map($), ...$("layers").children]) {
     if (!el || el.hidden || !el.offsetWidth) continue;
     const r = el.getBoundingClientRect();
-    box(r.left - st.left - 4, r.top - st.top - 4, r.right - st.left + 4, r.bottom - st.top + 4, !/^(legend|play|hud|tools)$/.test(el.id));
+    box(r.left - st.left - 4, r.top - st.top - 4, r.right - st.left + 4, r.bottom - st.top + 4, !/^(legend|play|hud|tools|wtbl)$/.test(el.id));
   }
   if (SNL) box(SNL[0] - 4, SNL[1], SNL[2] + 4, SNL[3] + 4, true);        // 쌓인 눈 목록(06f)
   if (SW_OB && !CAM) box(SW_OB[0] - 4, SW_OB[1] - 4, SW_OB[2] + 4, SW_OB[3] + 4, !swTxt());   // 바다 위젯 — 내용 칸만(접힌 메뉴 자리는 비어 있다)
@@ -935,12 +1008,34 @@ function drawMarks() {
     };
     const under = n => B.some(q => q.veil && n.x > q.x0 && n.x < q.x1 && n.y > q.y0 && n.y < q.y1);
     const seen = gn.filter(n => n.x > vis.x0 && n.x < vis.x1 && n.y > vis.y0 && n.y < vis.y1 && !(hide && !isSel(n.s)) && !under(n));   // 이름이 보이는 시군만
+    const split = new Map(ETOPO ? gn.map(n => [n.s, subGroups(n.s, n.al)]).filter(e => e[1]) : []);     // 구역이 갈린 군 — 이름 옆이 아니라 그 구역 땅 위에(읍면 경계를 받기 전에는 예전대로 이름 옆)
     for (const n of seen) {
+      if (split.has(n.s)) continue;
       // 같은 종류(호우경보 남부 · 호우주의보 북부)는 센 것 하나만
       const list = n.al.filter((a, i) => n.al.findIndex(b => WX.kind(b.name) === WX.kind(a.name)) === i);
       if (!list.length) continue;
       const s = f * 1.72, g1 = s * 0.97, b = spot(n, g1 * (list.length - 1) + s, s, ["r", "l", "b", "t"]);
       out.push(`<g class="wxm${dim(n)}${od}">` + list.map((a, i) => `<g class="wxb${fresh(n.s, a)}" style="--d:${late(n)}">${WX.badge(a.name, a.lv, wxAt(b.x0 + i * g1, b.y0, s))}</g>`).join("") + "</g>");
+    }
+    const s2 = f * 1.5, lb = f * 0.56, size = k => ({ w: s2 * (1 + 0.97 * (k - 1)), h: s2 + lb * 1.2 });
+    for (const n of gn) {
+      if (!split.has(n.s) || (hide && !isSel(n.s))) continue;
+      for (const g of split.get(n.s)) for (const p of subPolys(n.s, g, size)) {
+        let best = null;
+        for (const { x, y, v: v0 } of p.spots) {
+          if (best && v0 <= best.v) continue;
+          const b = { x0: x - p.w / 2, x1: x + p.w / 2, y0: y - p.h / 2, y1: y + p.h / 2 };
+          if (b.x0 < vis.x0 || b.y0 < vis.y0 || b.x1 > vis.x1 || b.y1 > vis.y1) continue;
+          let v = v0, hid = 0;
+          const e = f * 0.16, bb = { x0: b.x0 - e, x1: b.x1 + e, y0: b.y0 - e * 0.5, y1: b.y1 + e };      // 옆 이름에 닿아 보이지 않게 조금 넉넉히
+          for (const q of B) { const o = boxHit(bb, q); if (o) { v -= o * 13 / f; if (q.veil) hid += o; } }
+          if (hid < p.w * p.h * 0.25 && (!best || v > best.v)) best = { v, b, x };
+        }
+        if (!best) continue;
+        B.push(best.b); ALERTBOX.push(best.b);
+        out.push(`<g class="wxm wxz${dim(n)}${od}">` + g.al.map((a, i) => `<g class="wxb${fresh(n.s, a)}" style="--d:${late(n)}">${WX.badge(a.name, a.lv, wxAt(best.b.x0 + i * s2 * 0.97, best.b.y0, s2))}</g>`).join("")
+          + `<text class="wxt zn" x="${best.x.toFixed(1)}" y="${(best.b.y1 - lb * 0.12).toFixed(1)}" style="font-size:${lb.toFixed(1)}px;stroke-width:${(lb * 0.3).toFixed(1)}px">${p.subs.join("·")}부</text></g>`);
+      }
     }
     for (const n of seen) {
       const k = SNOW_ICON && snowFall(n.s);

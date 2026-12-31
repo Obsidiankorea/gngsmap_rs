@@ -22,7 +22,15 @@ const SCHEMA: &str = include_str!("schema.sql");
 /// db.py `_ADDED_COLUMNS` — 차례 그대로(표 칸 차례가 같아야 `SELECT *` 가 같다)
 const ADDED_COLUMNS: [(&str, &[(&str, &str)]); 5] = [
     ("bangjae_rain", &[("daw_name", "TEXT"), ("daw_mm", "REAL")]),
-    ("obs_minute", &[("rn_15m", "REAL"), ("wss", "REAL")]),
+    (
+        "obs_minute",
+        &[
+            ("rn_15m", "REAL"),
+            ("wss", "REAL"),
+            ("ws10", "REAL"),
+            ("wd10", "REAL"),
+        ],
+    ),
     (
         "obs_hourly",
         &[("ws", "REAL"), ("wd", "REAL"), ("hm", "REAL")],

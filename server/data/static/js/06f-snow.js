@@ -26,7 +26,7 @@ const SNOW_SAMPLE = {
     { stn: "192", name: "진주", sigun: "진주", lon: 128.0400, lat: 35.1638, ht: 30, sd: 0, d3: 0, d24: 0, day: 0, ta: 0.6 },
   ],
 };
-let SNOW = Q.get("snow") === "sample" || test ? SNOW_SAMPLE : null, SNOW_OFF = false;
+let SNOW = Q.get("snow") === "sample" || test ? SNOW_SAMPLE : null, SNOW_OFF = false, SNOW_AUTO = false;
 let SNBOX = [];                                         // 적설 딱지 자리(drawSnow — 서로 비키게)
 const snowOn = () => !!(SNOW && OV.has("snow") && !CASE);
 const snowOnly = () => snowOn() && OV.has("snowonly");
@@ -185,7 +185,7 @@ function snowCellRuns(o) {
 async function loadSnow() {
   if (SNOW?.sample || CASE) return;
   try { SNOW = await getJson("/api/snow"); } catch { return; }
-  if (SNOW.active && !SNOW_OFF && !OV.has("snow")) OV.add("snow");   // 눈 · 대설특보 — 저절로 켠다(설정에는 남기지 않는다)
+  if (SNOW.active && !SNOW_OFF && !OV.has("snow")) { OV.add("snow"); SNOW_AUTO = true; }   // 눈 · 대설특보 — 저절로 켠다(설정에는 남기지 않는다)
   renderLayers(); drawSnow(); buildLegend(); glLate(); modeIcon(); drawLabels();
   if (CARDS && !CARDS.err) renderCards();
 }
@@ -286,12 +286,11 @@ function snowNow() {
 function modeIcon() {
   const m = $("mode");
   if (!m) return;
-  const n = HEAT ? null : snowNow(), k = n?.kind || "rain";
-  m.className = m.className.replace(/\bw-\w+/g, "").trim() + ` w-${HEAT ? (COLD ? "cold" : "heat") : k}`;
-  m.innerHTML = HEAT ? (COLD ? "❄️" : "☀️") : k === "snow" ? "🌨️" : k === "both" ? `🌧️<b class="mb" aria-hidden="true">❄</b>` : "🌧️";
+  const n = HEAT ? null : snowNow(), k = n?.kind || "rain", no = modeNo();
+  m.className = m.className.replace(/\bw-\w+/g, "").trim() + ` w-${HEAT ? MODES[no] : k}`;
+  m.innerHTML = GALE ? WX.badge("강풍", "", ' width="36" height="36"') : HEAT ? (COLD ? "❄️" : "☀️") : k === "snow" ? "🌨️" : k === "both" ? `🌧️<b class="mb" aria-hidden="true">❄</b>` : "🌧️";
   const what = !n || k === "rain" ? "" : k === "snow" ? ` · 지금 눈(${n.snow.join(" · ")})` : ` · 지금 비와 눈(눈 ${n.snow.join(" · ")})`;
-  const cur = !HEAT ? "호우" : COLD ? "겨울" : "폭염", nxt = !HEAT ? "폭염" : COLD ? "호우" : "겨울";
-  m.title = `${cur} 화면${what} — 눌러서 ${nxt} 화면으로 (M)`;
+  m.title = `${MODE_KO[no]} 화면${what} — 눌러서 ${MODE_KO[(no + 1) % 4]} 화면으로 (M) · 오른쪽 클릭은 ${MODE_KO[(no + 3) % 4]} 화면`;
   m.setAttribute("aria-label", m.title);
 }
 /* 지금 눈 · 비/눈 — 동네예보 실황 강수형태. emd 를 주면 그 읍면동만, 아니면 그 시군에 하나라도. 눈이 비/눈보다 앞선다 */

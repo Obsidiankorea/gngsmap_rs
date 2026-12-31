@@ -37,6 +37,7 @@
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
 <link rel="stylesheet" href="css/map.css?v={{V}}">
 <link rel="stylesheet" href="css/wx.css?v={{V}}">
+<link rel="stylesheet" href="css/wind.css?v={{V}}">
 <link rel="stylesheet" href="css/rep.css?v={{V}}">
 
 <main id="stage">
@@ -45,6 +46,7 @@
   <div class="rng-pop" id="sw-ctx" hidden role="menu"></div>
   <div id="mapwrap">
     <div id="gl"></div>
+    <canvas id="wflow" hidden aria-hidden="true"></canvas>
     <div id="fall"></div>
     <svg id="over"></svg>
   </div>
@@ -66,6 +68,7 @@
   <div id="scrim"></div>
   <div id="legend"></div>
   <div id="ht-lg"></div>
+  <div id="wtbl" hidden aria-label="바람 센 곳"></div>
   <div id="play" hidden></div>
   <svg id="links"></svg>
   <div id="rail" aria-label="강수 모니터링">
@@ -111,6 +114,15 @@
     <section class="card cc" id="c-ca">
       <div class="ch"><h3>겨울 특보</h3><span class="sub">한파 · 강풍 · 건조 · 대설</span></div>
       <div class="cb" id="cd-ab"></div>
+    </section>
+    <section class="card gc" id="c-gw">
+      <div class="ch"><h3>지금 바람</h3><span class="sub">시군마다 가장 센 곳 · m/s</span><span class="sp"></span><span class="bt" id="gw-bt">—</span></div>
+      <div class="cd-ly" id="gw-ly" role="group" aria-label="지도 색 · 차례의 기준"></div>
+      <div class="cb" id="gw-b"></div>
+    </section>
+    <section class="card gc" id="c-ga">
+      <div class="ch"><h3>강풍 특보</h3><span class="sub">강풍 · 풍랑 · 태풍</span></div>
+      <div class="cb" id="ga-b"></div>
     </section>
     <section class="card" id="c-qpf" aria-label="초단기예측 이미지 재생">
       <div class="ch"><h3>초단기예측 이미지 재생</h3><span class="sub">기상청 초단기강수예측 그림(B 융합) · 10분 간격</span><span class="sp"></span>
@@ -258,6 +270,7 @@
 <script src="js/06e-district.js?v={{V}}"></script>
 <script src="js/06f-snow.js?v={{V}}"></script>
 <script src="js/06g-cold.js?v={{V}}"></script>
+<script src="js/06h-wind.js?v={{V}}"></script>
 <script src="js/07-select-ai.js?v={{V}}"></script>
 <script src="js/07b-judge.js?v={{V}}"></script>
 <script src="js/07c-judge-plot.js?v={{V}}"></script>

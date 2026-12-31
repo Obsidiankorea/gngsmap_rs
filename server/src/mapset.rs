@@ -117,7 +117,7 @@ const SHOW_MAX: usize = 30;
 const SHOW_ITEMS: usize = 40;
 const ACC_DATE_DAYS: i64 = 7;
 const ACC_SPAN_MAX: i64 = 24 * (ACC_DATE_DAYS + 1);
-const OVERLAYS: [&str; 16] = [
+const OVERLAYS: [&str; 22] = [
     "alerts",
     "stations",
     "stnval",
@@ -134,6 +134,12 @@ const OVERLAYS: [&str; 16] = [
     "waterall",
     "waterlbl",
     "bldg",
+    "roads",
+    "roadlbl",
+    "roadcol",
+    "snow",
+    "snowonly",
+    "wind",
 ];
 
 /// 파이썬 tuple repr — `(10, 20)` · `('a', 'b')`

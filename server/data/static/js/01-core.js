@@ -382,7 +382,7 @@ function buildBase() {
       style="font-size:${f.toFixed(1)}px;stroke-width:${(f * 0.16).toFixed(1)}px">${p.sigun}</text>`;
   }).join("");
   $("over").innerHTML =
-    `<defs><clipPath id="selclip"><path id="selcp"/></clipPath></defs><g id="walerts"></g><g id="wsnow"></g><path id="hl"/><path id="selh"/><path id="sel"/><g id="wping"></g><g id="emdn"></g><g id="wlab"></g><g id="stns"></g><g id="safg"></g><g id="rivr"></g><g id="tidr"></g><g id="labels"></g><g id="wsnc"></g><g id="names">${names}</g><g id="tempg"></g>`
+    `<defs><clipPath id="selclip"><path id="selcp"/></clipPath></defs><g id="walerts"></g><g id="wgal"></g><g id="wsnow"></g><path id="hl"/><path id="selh"/><path id="sel"/><g id="wping"></g><g id="emdn"></g><g id="wlab"></g><g id="stns"></g><g id="safg"></g><g id="rivr"></g><g id="tidr"></g><g id="labels"></g><g id="wsnc"></g><g id="names">${names}</g><g id="tempg"></g>`
     + `<g id="wbadge"></g><g id="ranks"></g><g id="hot"></g>`;
   HL = null;
   drawAlerts(false);
@@ -838,6 +838,7 @@ function pickLayer(k) {
 
 function saveSetting(body) {
   if (CASE) return;                       // 재현을 보는 동안 고른 것은 실황 설정에 남기지 않는다
+  if (body.overlays && SNOW_AUTO) body = { ...body, overlays: body.overlays.filter(id => id !== "snow") };     // 눈이 와서 저절로 켠 층은 남기지 않는다
   if (SHOW.on) return;                    // 화면 재생 중 — 화면마다 바꾸는 층 · 구간은 이 화면 것일 뿐(다른 화면 설정을 흔들지 않게)
   fetch("/api/settings/map", { method: "PUT", headers: { "Content-Type": "application/json" },
                                body: JSON.stringify(body) }).catch(() => {});

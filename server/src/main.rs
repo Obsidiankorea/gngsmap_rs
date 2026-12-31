@@ -84,6 +84,7 @@ mod tiles;
 mod via;
 mod watch;
 mod wiki;
+mod wind;
 mod write;
 
 use std::{net::SocketAddr, sync::Arc};
@@ -336,6 +337,7 @@ fn router(state: AppState, writes: Option<Arc<write::Writes>>) -> Router {
         .route("/api/grid/{layer}", any(grid::layer))
         .route("/api/heat", any(obs::heat).layer(gzip.clone()))
         .route("/api/cold", any(obs::cold).layer(gzip.clone()))
+        .route("/api/wind", any(wind::handle).layer(gzip.clone()))
         .route("/api/snow", any(layers::snow).layer(gzip.clone()))
         .route("/api/bangjae", any(layers::bangjae).layer(gzip.clone()))
         .route("/api/bangjae/state", any(layers::bangjae_state))

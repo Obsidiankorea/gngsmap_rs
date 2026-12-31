@@ -160,3 +160,24 @@ fn new_looks_are_taken() {
         );
     }
 }
+
+/// 지도 화면이 켜고 끄는 층(js/05-layers.js 의 OVL)은 모두 저장할 수 있어야 한다.
+/// ⚠️ 하나라도 빠지면 그 층이 켜져 있는 동안 층 목록 전체가 400 으로 안 남는다(도로망 · 눈이 그랬다)
+#[test]
+fn every_map_layer_can_be_saved() {
+    let js = include_str!("../../data/static/js/05-layers.js");
+    let list = js
+        .split_once("const OVL = [")
+        .and_then(|(_, r)| r.split_once("];"))
+        .expect("OVL")
+        .0;
+    let ids: Vec<&str> = list
+        .split("{ id: \"")
+        .skip(1)
+        .filter_map(|x| x.split('"').next())
+        .collect();
+    assert!(ids.len() > 15, "{ids:?}");
+    for id in ids {
+        assert!(OVERLAYS.contains(&id), "{id} 를 저장할 수 없다");
+    }
+}

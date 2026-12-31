@@ -38,6 +38,11 @@ static STN: LazyLock<HashMap<String, (String, String)>> = LazyLock::new(|| {
         .collect()
 });
 
+/// 경남 AWS 의 (이름, 시군)
+pub(crate) fn site(stn: &str) -> Option<(&'static str, &'static str)> {
+    STN.get(stn).map(|s| (s.0.as_str(), s.1.as_str()))
+}
+
 fn name(stn: &str) -> &str {
     STN.get(stn).map_or("", |s| s.0.as_str())
 }

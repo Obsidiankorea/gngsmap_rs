@@ -1,10 +1,11 @@
 "use strict";
 /* ── 폭염 화면 · 기온 표시 ─────────────────────────────────────────────────
-   제목 앞 아이콘(🌧️ ↔ ☀️, M)으로 바꾼다. 같은 지도에 시군을 기온 색으로 칠하고 오른쪽 패널만 폭염 카드로.
+   제목 앞 아이콘(🌧️ → ☀️ → ❄️ → 바람, M. 오른쪽 클릭 · Shift+M 은 거꾸로)으로 바꾼다. 같은 지도에 시군을 기온 색으로 칠하고 오른쪽 패널만 폭염 카드로.
    레이어 '기온'(E)은 호우 화면에서 시군 이름 밑에 기온만 곁들인다.
    기온은 /api/heat(AWS 정시 관측)만 실제 값. 체감온도 · 사흘 예보는 자료를 붙일 때까지 빈 칸으로 둔다 —
    틀을 미리 보도록 '예시' 단추로만 예시 값을 쓴다(화면에 예시임을 늘 적는다). */
-let HEAT = false, COLD = false, HT = null, HT_T = 0, HT_EX = false, HT_AL = null;
+let HEAT = false, COLD = false, GALE = false, HT = null,         // HEAT = 호우가 아닌 화면(폭염 · 겨울 · 강풍이 같은 틀), 그 가운데 COLD 겨울 · GALE 강풍
+     HT_T = 0, HT_EX = false, HT_AL = null;
 const HT_ST = [25, 28, 31, 33, 35, 37];
 const HT_C = ["#3A4A5E", "#6B6A4E", "#A5823A", "#D69A2C", "#EE7A22", "#E2401F", "#D6154A"];
 const HT_LO = 20, HT_HI = 40, HT_WATCH = 33, HT_WARN = 35;          // 33 · 35 = 폭염주의보 · 경보 일 최고 체감(2일 이상)
@@ -38,41 +39,46 @@ const htAlTail = () => { const old = htAlOld(); return old ? `<div class="ht-cri
 async function loadHeat() {
   clearTimeout(HT_T);
   if (!HEAT && !OV.has("temp")) { HT = null; drawHeat(); marksLate(); return; }
-  if (COLD) { try { CD = await getJson("/api/cold"); } catch (e) { CD = { err: e.message, rows: [] }; } }
+  if (GALE) await loadWind();
+  else if (COLD) { try { CD = await getJson("/api/cold"); } catch (e) { CD = { err: e.message, rows: [] }; } }
   else { try { HT = await getJson("/api/heat"); } catch (e) { HT = { err: e.message, rows: [] }; } }
   if (HEAT) {
     try { const j = test ? testAlerts() : await getJson("/api/alerts"); HT_AL = parseAlerts(j); } catch (e) { HT_AL = { err: e.message }; }
   }
   drawHeat(); marksLate(); renderHeat();
-  HT_T = setTimeout(loadHeat, 5 * 60 * 1000);
+  clearTimeout(HT_T);                                      // 그사이 화면을 바꿔 두 번 불렸다 — 시계는 하나만
+  HT_T = setTimeout(loadHeat, (GALE ? 2 : 5) * 60 * 1000);
 }
-/* 화면을 바꿀 때 한 번 — 폭염으로: 붉게 달아오르며 해가 돈다 · 호우로: 화면 가득 빗줄기 · 겨울로: 눈송이. 누를 때만(켤 때 · 저장 없이 맞출 때는 안 한다) */
+/* 화면을 바꿀 때 한 번 — 폭염으로: 붉게 달아오르며 해가 돈다 · 호우로: 화면 가득 빗줄기 · 겨울로: 눈송이 · 강풍으로: 바람 줄기. 누를 때만(켤 때 · 저장 없이 맞출 때는 안 한다) */
 function modeFx(kind) {
   const heat = kind === "heat";
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   $("modefx")?.remove();
   const fx = document.createElement("div");
   fx.id = "modefx";
-  fx.className = heat ? "sun" : kind === "cold" ? "rain snow" : "rain";
-  fx.innerHTML = heat
+  fx.className = heat ? "sun" : kind === "cold" ? "rain snow" : kind === "gale" ? "wind" : "rain";
+  fx.innerHTML = kind === "gale"
+    ? Array.from({ length: 46 }, () => `<i style="top:${(Math.random() * 100).toFixed(1)}%;width:${(160 + Math.random() * 340).toFixed(0)}px;animation-delay:${(Math.random() * .6).toFixed(2)}s;animation-duration:${(.5 + Math.random() * .5).toFixed(2)}s"></i>`).join("")
+    : heat
     ? `<svg viewBox="-60 -60 120 120"><g class="ray">${Array.from({ length: 12 }, (_, i) => `<rect x="-3" y="-56" width="6" height="18" rx="3" transform="rotate(${i * 30})"/>`).join("")}</g><circle r="30"/></svg>`
     : Array.from({ length: 90 }, () => `<i style="left:${(Math.random() * 100).toFixed(1)}%;animation-delay:${(Math.random() * .7).toFixed(2)}s;animation-duration:${(.45 + Math.random() * .35).toFixed(2)}s;height:${(40 + Math.random() * 70).toFixed(0)}px"></i>`).join("");
   document.body.appendChild(fx);
   $("mode").classList.remove("spin"); void $("mode").offsetWidth; $("mode").classList.add("spin");
   setTimeout(() => fx.remove(), 1700);
 }
-/* 화면 셋 — 호우(on=false) · 폭염(on) · 겨울(on, cold). 저장 값 gn-map-heat: 0 · 1 · 2 */
-function setHeat(on, save = true, cold = false) {
-  const was = !HEAT ? "rain" : COLD ? "cold" : "heat", now = !on ? "rain" : cold ? "cold" : "heat";
-  if (save && was !== now) modeFx(now);
-  HEAT = !!on; COLD = HEAT && !!cold;
-  if (save) { try { localStorage.setItem("gn-map-heat", HEAT ? (COLD ? "2" : "1") : "0"); } catch {} }
-  document.body.classList.toggle("heat", HEAT);
-  document.body.classList.toggle("cold", COLD);
-  $("ht-ttl").textContent = COLD ? "겨울 상황" : "폭염 상황";
-  const m = $("mode");
+/* 화면 넷 — 저장 값 gn-map-heat 는 이 차례의 번호. 이름은 아이콘 풍선(06f modeIcon)도 쓴다 */
+const MODES = ["rain", "heat", "cold", "gale"], MODE_KO = ["호우", "폭염", "겨울", "강풍"];
+const modeNo = () => (!HEAT ? 0 : GALE ? 3 : COLD ? 2 : 1);
+function setMode(n, save = true) {
+  if (save && modeNo() !== n) modeFx(MODES[n]);
+  HEAT = n > 0; COLD = n === 2; GALE = n === 3;
+  if (save) { try { localStorage.setItem("gn-map-heat", String(n)); } catch {} }
+  for (const [c, on] of [["heat", HEAT], ["cold", COLD], ["gale", GALE]]) document.body.classList.toggle(c, on);
+  $("ht-ttl").textContent = `${MODE_KO[n]} 상황`;
   modeIcon();                                              // 호우 화면 아이콘은 지금 눈 · 비에 따라(06f)
+  if (CUR && V) draw();                                    // 비 격자를 감추거나 다시 깐다(01b glRain)
   loadHeat();
+  if (!GALE) loadWind();                                   // 호우 화면의 '바람' 층 — 다른 화면이면 비운다
   renderHeat();
   if (!HEAT) drawHeat();
   if (V) placeSw();
@@ -86,6 +92,8 @@ function tempBoxes() {
 function drawHeat() {
   const t = $("tempg");
   if (!t) return;
+  drawWind();
+  if (GALE) return drawGale();
   if (COLD) return drawCold();
   const D = htData(), by = Object.fromEntries((D?.rows || []).map(r => [r.sigun, r]));
   const gn = FEAT.filter(ft => ft.properties.kind !== "nb" && by[ft.properties.sigun]);
@@ -108,6 +116,7 @@ function htSpark(d) {
 }
 function renderHeat() {
   if (!HEAT) return;
+  if (GALE) return renderGale();
   if (COLD) return renderCold();
   const D = htData(), rows = [...(D?.rows || [])].sort((a, b) => b.ta - a.ta), k = V?.k || 1;
   $("ht-mark").hidden = !HT_EX;
@@ -149,12 +158,13 @@ function renderHeat() {
   $("ht-lg").innerHTML = `<b>기온 ℃</b>` + [...HT_ST].reverse().map(s => `<div><i style="background:${htCol(s)}"></i>${s}${s === HT_WARN ? "<em>경보선</em>" : s === HT_WATCH ? "<em>주의선</em>" : ""}</div>`).join("")
     + `<div><i style="background:${HT_C[0]}"></i>25 미만</div>`;
 }
-const nextMode = () => (!HEAT ? setHeat(true) : !COLD ? setHeat(true, true, true) : setHeat(false));   // 호우 → 폭염 → 겨울
-$("mode").onclick = nextMode;
+const nextMode = (by = 1) => setMode((modeNo() + by + 4) % 4);      // 호우 → 폭염 → 겨울 → 강풍
+$("mode").onclick = () => nextMode();
+$("mode").oncontextmenu = ev => { ev.preventDefault(); ev.stopPropagation(); nextMode(-1); };
 $("ht-ex").onclick = () => { HT_EX = !HT_EX; drawHeat(); renderHeat(); };
 function heatBoot() {
   $("mode").hidden = !!CASE;
   let on = Q.get("heat") || "0";
   if (!Q.has("heat") && !CASE) { try { on = localStorage.getItem("gn-map-heat") || "0"; } catch {} }
-  setHeat(on !== "0", false, on === "2");
+  setMode(MODES[on] ? +on : 0, false);
 }
