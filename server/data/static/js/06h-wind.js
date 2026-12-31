@@ -341,18 +341,18 @@ function wtblRows() {
   return { t: Object.values(galeBy()).flat().some(a => /^태풍/.test(a.name)) ? "강풍 · 태풍특보" : "강풍특보", rows: top(on), out: P.filter(p => !galeLv(p)).sort(by)[0] || null };
 }
 /* 표 밑의 풍속 범례 — 칸마다 같은 너비, 숫자는 그 색이 시작하는 값(순간풍속). 20 · 26 은 주의보 · 경보 기준 */
-const windKey = () => `<div class="wk" title="순간풍속 m/s — 20 부터 강풍주의보 기준, 26 부터 경보 기준"><div>${WD_GUST.map(([, c]) => `<i style="background:${c}"></i>`).join("")}</div><p>${WD_GUST.slice(1).map(([v, c], i) =>
-  `<span style="left:${((i + 1) / WD_GUST.length * 100).toFixed(2)}%"${v >= 20 ? ` class="${v >= 26 ? "warn" : "watch"}"` : ""}>${v}</span>`).join("")}<em>m/s</em></p></div>`;
+const windKey = (R = WD_GUST, lo = 20, hi = 26) => `<div class="wk" title="${R === WD_AVG ? "평균풍속" : "순간풍속"} m/s — ${lo} 부터 강풍주의보 기준, ${hi} 부터 경보 기준"><div>${R.map(([, c]) => `<i style="background:${c}"></i>`).join("")}</div><p>${R.slice(1).map(([v, c], i) =>
+  `<span style="left:${((i + 1) / R.length * 100).toFixed(2)}%"${v >= lo ? ` class="${v >= hi ? "warn" : "watch"}"` : ""}>${v}</span>`).join("")}<em>m/s</em></p></div>`;
 let WT_WAS = "";
 function renderWtbl() {
   const box = $("wtbl"), was = box.hidden;
-  box.hidden = !windLayer() || !WD_TBL || !V?.s || !WND || BV.on;
+  const slim = windPanel() && tlOn;                                              // 오른쪽 패널에 순위도 범례도 있다(renderGale) — 지도에는 두지 않는다(사용자 27-01-01)
+  box.hidden = !windLayer() || !WD_TBL || !V?.s || !WND || BV.on || slim;
   if (box.hidden) { if (!was) { box.innerHTML = WT_WAS = ""; marksLate(); } return; }
   const k = V.k, st = $("stage").getBoundingClientRect(), lg = $("legend").getBoundingClientRect(), { t, rows, out } = wtblRows(), at = dataAt(WND.tm, 30);
   const RH = 25, HD = 24, KEY = 26, x0 = lg.width ? lg.right - st.left : 22 * k;
   let W = 214, x = x0 + 26 * k;
   const low = swLow(x, x + W * k, V.H * 0.5), bottom = low < V.H - 8 ? V.H - low + 4 : 22 * k;      // 재생 막대가 밑에 있으면 그 위로
-  const slim = windPanel() && tlOn;                                              // 오른쪽 패널에 같은 순위가 크게 있다 — 범례만 남긴다
   // 경남 땅 · 특보 줄과 겹치지 않는 줄 수 — 적어도 세 줄
   const al = $("ly-alerts"), ar = !al.hidden && al.offsetHeight ? al.getBoundingClientRect() : null;
   const land = n => {
@@ -361,7 +361,7 @@ function renderWtbl() {
     for (let i = 0; i <= 20; i++) for (let y = 2; y <= HD + RH * n; y += 12) if (gnLand((x + (W + 8) * k * i / 20 - MT.tx) / MT.sc, (top + y * k - MT.ty) / MT.sc)) return true;
     return false;
   };
-  const want = slim ? 0 : Math.min(10, rows.length + (out ? 1 : 0));
+  const want = Math.min(10, rows.length + (out ? 1 : 0));
   let n = want;
   while (n > 3 && !CAM && land(n)) n--;
   if (n < want && !CAM) {                                                        // 화면이 작아 줄이 모자라면 범례에 붙이고 좁게 — 그래서 더 보이면 그렇게
@@ -379,8 +379,8 @@ function renderWtbl() {
       + `${windArw(p.wd, c)}<small>${o ? "특보 밖 " : ""}${p.sigun}</small><b>${escH(p.name)}</b><span>${one1(p.ws)}</span><em${hot}>${one1(v)}</em>`
       + `<u><i style="width:${Math.min(100, (v ?? 0) / mx * 100).toFixed(1)}%;background:${wdMix(c)};opacity:.45"></i><i style="width:${Math.min(100, (p.ws ?? 0) / mx * 100).toFixed(1)}%;background:${wdMix(c)}"></i><s style="left:${(20 / mx * 100).toFixed(1)}%"></s></u></div>`;
   };
-  const html = `<div class="wh"><b>${slim ? "순간풍속" : t}</b><span class="${at.old ? "oldt" : ""}">${at.t}</span>${windMvBtn()}<button type="button" class="wmv" data-wx title="바람 층 끄기 (0)" aria-label="바람 층 끄기">✕</button><i class="inf" data-tip="ov-wind" aria-label="설명">i</i>${slim ? "" : `<span class="r">평균</span><span class="r g">순간</span>`}</div>`
-    + (slim ? windKey() : list.length ? list.map(p => row(p)).join("") + (out ? row(out, true) : "") + (more > 0 ? `<div class="wn">외 ${more}곳</div>` : "") + windKey() : `<div class="wn">${escH(WND.err || "바람 자료가 아직 없다")}</div>`);
+  const html = `<div class="wh"><b>${t}</b><span class="${at.old ? "oldt" : ""}">${at.t}</span>${windMvBtn()}<button type="button" class="wmv" data-wx title="바람 층 끄기 (0)" aria-label="바람 층 끄기">✕</button><i class="inf" data-tip="ov-wind" aria-label="설명">i</i><span class="r">평균</span><span class="r g">순간</span></div>`
+    + (list.length ? list.map(p => row(p)).join("") + (out ? row(out, true) : "") + (more > 0 ? `<div class="wn">외 ${more}곳</div>` : "") + windKey() : `<div class="wn">${escH(WND.err || "바람 자료가 아직 없다")}</div>`);
   box.style.left = (x / k).toFixed(1) + "px"; box.style.bottom = (bottom / k).toFixed(1) + "px"; box.style.width = W + "px";
   box.classList.toggle("oldv", at.old);
   if (html === WT_WAS) return;
@@ -407,6 +407,9 @@ function renderGale() {
   if (GALE) $("ht-mark").hidden = true;
   if (GALE) putAt($("ht-time"), { old: at.old, t: WND?.tm ? `${at.t} · AWS ${WND.n}곳 · 흐르는 선은 10분 평균 바람` : WND?.err ? "관측 자료 없음" : "관측 자료 받는 중" });
   putAt($("gw-bt"), at);
+  // 호우 화면의 패널 — 막대 색의 범례를 머리글 오른쪽에, 관측 시각은 그 아래 줄로
+  $("gw-key").innerHTML = GALE ? "" : `<b>${L.R === WD_AVG ? "평균풍속" : "순간풍속"}</b>${windKey(L.R, L.lo, L.hi)}`;
+  (GALE ? $("gw-key").parentNode : $("gw-r2")).append($("gw-bt"));
   $("gw-ly").innerHTML = Object.entries(WD_LY).map(([m, l]) => `<button type="button" data-gw="${m}" aria-pressed="${m === WD_M}" class="${m === WD_M ? "on" : ""}">${l.t}</button>`).join("");
   const body = $("gw-b");
   body.classList.toggle("oldv", at.old);

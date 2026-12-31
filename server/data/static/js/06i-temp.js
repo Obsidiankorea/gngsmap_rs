@@ -87,15 +87,15 @@ function tpList() {
   if (!N) { box.innerHTML = ""; tpIdle(false); return; }
   const sort = tpSort(N), od = ORDER_GN(), all = N.rows.slice().sort((a, b) => (sort === "gn" ? 0 : (a[1][1] - b[1][1]) * (sort === "up" ? 1 : -1)) || od.indexOf(a[0]) - od.indexOf(b[0]));
   // 범례 위까지 — 낮은 화면은 줄을 좁히고, 그래도 모자라면 들어가는 만큼만
-  const k = V?.k || 1, room = ($("legend").getBoundingClientRect().top - $("ly-btn").getBoundingClientRect().top) / k - 14 - 76, RH = Math.max(13, Math.min(21, room / all.length));
+  const k = V?.k || 1, room = ($("legend").getBoundingClientRect().top - $("ly-btn").getBoundingClientRect().top) / k - 14 - 50, RH = Math.max(12.5, Math.min(17, room / all.length));
   const rows = all.slice(0, Math.max(3, Math.min(all.length, Math.floor(room / RH + 0.01)))), c = v => `style="color:${tpCol(v)}"`, pc = v => (tpX(N, v) * 100).toFixed(1);
   box.style.setProperty("--rh", RH.toFixed(1) + "px");
   box.classList.toggle("oldv", N.at.old);
-  const steps = [0, 1, 2, 3, 4].map(i => N.lo + (N.hi - N.lo) * i / 4);
-  box.innerHTML = `<div class="h">시군 기온 ℃ <small class="${N.at.old ? "oldt" : ""}">${N.at.t}</small><small>${{ gn: "관제순", up: "낮은 순", down: "높은 순" }[sort]}</small></div><div class="r c"><span></span><span>평균</span><span>최저</span><span></span><span>최고</span></div>`
+  const steps = [N.lo, Math.round((N.lo + N.hi) / 2), N.hi];
+  box.innerHTML = `<div class="r c"><span class="${N.at.old ? "oldt" : ""}">${N.at.t}</span><span>평균</span><span>최저</span><span></span><span>최고</span></div>`
     + rows.map(([s, [lo, av, hi]]) => `<div class="r"><b ${c(av)}>${s}</b><em ${c(av)}>${tpTxt(av)}</em><i ${c(lo)}>${tpTxt(lo)}</i><div class="t"><u style="left:${pc(lo)}%;width:${Math.max(5, pc(hi) - pc(lo)).toFixed(1)}%;background:linear-gradient(90deg,${tpCol(lo)},${tpCol(hi)})"></u><s style="left:${pc(av)}%"></s></div><i class="x" ${c(hi)}>${tpTxt(hi)}</i></div>`).join("")
     + (rows.length < all.length ? `<div class="h"><small>외 ${all.length - rows.length}곳</small></div>` : "")
-    + `<div class="g"><div style="background:linear-gradient(90deg,${Array.from({ length: 9 }, (_, i) => tpCol(N.lo + (N.hi - N.lo) * i / 8)).join(",")})"></div><p>${steps.map((v, i) => `<span>${(Number.isInteger(v) ? String(v) : v.toFixed(1)).replace("-", "−")}${i === 4 ? "℃" : ""}</span>`).join("")}</p></div>`;
+    + `<div class="g"><div style="background:linear-gradient(90deg,${Array.from({ length: 9 }, (_, i) => tpCol(N.lo + (N.hi - N.lo) * i / 8)).join(",")})"></div><p>${steps.map((v, i) => `<span>${(Number.isInteger(v) ? String(v) : v.toFixed(1)).replace("-", "−")}${i === 2 ? "℃" : ""}</span>`).join("")}</p></div>`;
   box.style.top = $("ly-btn").offsetTop + "px";
   if (!TP_IDLE_T) tpWake();
 }
