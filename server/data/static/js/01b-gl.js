@@ -26,7 +26,6 @@ const ringArea = r => r.reduce((a, p, i) => { const q = r[(i + 1) % r.length]; r
 const glPoly = rings => ({ type: "Polygon", coordinates: rings.map((r, i) => (ringArea(r) > 0) === (i === 0) ? r : [...r].reverse()) });
 
 /* 경계 — 선 밑에 반대색 테두리(bd-halo)를 깐다. ⚠️ 시군 경계색이 강수 청색과 명도가 비슷해 넓게 칠해지면 묻혔다(10-25 굵게 · 밝게) */
-const BD_DASH_ZN = [9 / 2.6, 6 / 2.6], BD_DASH_SB = [3 / 1.5, 5 / 1.5];   // SVG dasharray(px) → 선 굵기 배수
 const GL_LAYERS = [
   { id: "land", type: "fill", source: "land", paint: { "fill-color": ["case", ["get", "nb"], "var(--land-nb)", "var(--land)"] } },
   { id: "rain", type: "raster", source: "rain", paint: { "raster-resampling": "nearest", "raster-fade-duration": 0, "raster-opacity-transition": { duration: 300 } } },
@@ -74,16 +73,10 @@ const GL_LAYERS = [
   { id: "itsfl", type: "line", source: "itsfl", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "var(--rv-3)", "line-width": 4 } },
   { id: "bd-halo", type: "line", source: "bd", filter: ["in", ["get", "t"], ["literal", ["sg", "cs"]]],
     layout: { "line-join": "round" }, paint: { "line-color": "var(--bd-halo)", "line-width": 4 } },
-  { id: "bd-halo-z", type: "line", source: "bd", filter: ["in", ["get", "t"], ["literal", ["zn", "sb"]]],
-    layout: { "line-join": "round" }, paint: { "line-color": "var(--bd-halo)", "line-width": 5.5 } },
   { id: "bd-sg", type: "line", source: "bd", filter: ["==", ["get", "t"], "sg"],
     layout: { "line-join": "round" }, paint: { "line-color": "var(--bd)", "line-width": 1.6 } },
   { id: "bd-cs", type: "line", source: "bd", filter: ["==", ["get", "t"], "cs"],
     layout: { "line-join": "round" }, paint: { "line-color": "var(--coast)", "line-width": 1.5 } },
-  { id: "bd-sb", type: "line", source: "bd", filter: ["==", ["get", "t"], "sb"],
-    layout: { "line-join": "round" }, paint: { "line-color": "var(--zone)", "line-width": 1.5, "line-dasharray": BD_DASH_SB, "line-opacity": 0.8 } },
-  { id: "bd-zn", type: "line", source: "bd", filter: ["==", ["get", "t"], "zn"],
-    layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "var(--zone)", "line-width": 2.6, "line-dasharray": BD_DASH_ZN } },
 ];
 GL_LAYERS.push(
   // 폭염 화면 — 시군 면 + 폭염특보 둘레(주의보 점선 · 경보 · 중대)
@@ -258,13 +251,11 @@ function glBase() {
   if (GL_BASE || !GL_OK) return;
   GL_BASE = true;
   glSet("land", glFC(FEAT.map(ft => ({ type: "Feature", properties: { nb: ft.properties.kind === "nb" }, geometry: glGeom(ft.geometry) }))));
-  const P = g => g.properties, obj = TOPO.objects.sigun;
+  const obj = TOPO.objects.sigun;      // 권역 경계는 따로 긋지 않는다(사용자 27-01-01)
   const mesh = (t, fn) => ({ type: "Feature", properties: { t }, geometry: glGeom(topojson.mesh(TOPO, obj, fn)) });
   glSet("bd", glFC([
     mesh("sg", (a, b) => a !== b),                                                       // 시군 사이
     mesh("cs", (a, b) => a === b),                                                       // 해안 · 바깥
-    mesh("zn", (a, b) => a !== b && P(a).zone !== P(b).zone),                            // 권역이 바뀌는 곳
-    mesh("sb", (a, b) => a !== b && P(a).zone === P(b).zone && P(a).sub !== P(b).sub),
   ]));
 }
 

@@ -25,10 +25,10 @@ const OVL = [
   { id: "roadlbl", label: "도로 이름 표시(시군 확대)", short: "도로 이름", key: "", parent: "roads", grp: "geo" },
   { id: "roadcol", label: "등급마다 다른 색(초록 · 주황 · 노랑 · 보라)", short: "도로 색", key: "", parent: "roads", grp: "geo" },
 ];
-/* 레이어 묶음 — 같은 grp 는 접었다 펴는 한 줄 아래로. 펼침은 이 PC 에 기억(브라우저 저장, 못 쓰면 접힌 채) */
+/* 레이어 묶음 — 같은 grp 는 한 줄로 */
 const LY_GRP = { geo: "지형 · 지리" };
-let LY_GOPEN = new Set();
-try { LY_GOPEN = new Set(JSON.parse(localStorage.getItem("gn-ly-grp") || "[]")); } catch {}
+/* 딸린 것은 윈도 메뉴처럼 옆으로(사용자 27-01-01 '아래 레이어가 짤린다') — 켜진 층의 ▸ 에 올리거나 누르면 오른쪽 상자(#ly-sub)에. LY_SUB = 펼친 층 id 또는 묶음 이름 */
+let LY_SUB = null, LY_SUB_T = 0;
 /* 묶음 체크단추 — 누를 때마다 일부(저장) → 전부 끔 → 전부 켬 → 저장한 일부. 일부 상태에서 누르면 그 조합을 기억한다 */
 let LY_GSAVE = {};
 try { LY_GSAVE = JSON.parse(localStorage.getItem("gn-ly-gsave") || "{}") || {}; } catch {}
@@ -63,8 +63,8 @@ const TIPS = new Map([
   ["ov-flood", `<b>침수흔적</b> — 2002년부터 실제 침수된 구역(행정안전부 침수흔적도)을 옅은 파랑 면으로. 마우스를 올리면 해 · 재해 이름 · 침수심.`],
   ["ov-district", `<b>우려지역 지구</b> — 위키 인명피해 우려지역 지구(산사태 · 하천 · 지하차도 · 해안 · 야영장 등)를 유형 색 점으로. 시군을 확대하면 필지 모양도.
     점에 마우스를 올리면 지구 이름 · 대피기준, 누르면 상황판단 창에서 그 지구를 연다. 좌표는 연속지적도 필지 중심(대표 한 점).`],
-  ["ov-temp", `<b>기온</b> — 시군명을 그 시군 평균 기온 색으로, 이름 아래 막대는 그 시군에서 가장 낮은 지점 ~ 가장 높은 지점(흰 금 · 숫자 = 평균, 최저 · 최고 숫자는 메뉴에서). 기상청 AWS 정시 기온이다. 내부망 PC 에서는 <b>스방 시군 현재기온</b>을 쓴다 — 시군마다 한 값이라 숫자는 그 시각 기온, 막대는 그날 0시부터의 최저 ~ 최고(스방이 비면 기상청 값, 목록 머리에 적힌다). 재생하면 그 시각 것으로 바뀐다. 산 위 지점(지리산 · 가야산)도 평균에 든다.
-    마우스가 3초 쉬면 왼쪽 아이콘 자리에 시군별 목록과 온도 범례가 나오고, 움직이면 사라진다. 목록 차례는 관제순 · 오름 · 내림. 모두 레이어 메뉴의 기온 밑에서 고른다. 폭염 화면(M)은 시군 면과 오른쪽 패널까지 기온으로 바뀐다.`],
+  ["ov-temp", `<b>기온</b> — 시군명을 그 시군 평균 기온 색으로, 이름 아래 막대는 그 시군에서 가장 낮은 지점 ~ 가장 높은 지점(흰 금 · 숫자 = 평균, 최저 · 최고 숫자는 메뉴에서). 기상청 AWS 정시 기온이다. 내부망 PC 에서는 <b>스방 시군 현재기온</b>을 쓴다 — 시군마다 한 값이라 숫자는 그 시각 기온, 막대는 그날 0시부터의 최저 ~ 최고(스방이 비면 기상청 값, 목록 머리에 적힌다). 막대를 <b>오른쪽 클릭</b>하면 그 시군 지점별 평균 · 최저 · 최고와 예상 최저 · 최고가 뜬다. 재생하면 그 시각 것으로 바뀐다. 산 위 지점(지리산 · 가야산)도 평균에 든다.
+    마우스가 3초 쉬면 왼쪽 아이콘 자리에 시군별 목록과 온도 범례가 나오고, 움직이면 사라진다. 목록 차례는 관제순 · 오름 · 내림. 모두 레이어 메뉴의 기온 ▸ 에서 고른다. 폭염 화면(M)은 시군 면과 오른쪽 패널까지 기온으로 바뀐다.`],
   ["ov-wind", `<b>바람</b> — 흐르는 선은 기상청 AWS 55곳의 <b>10분 평균 바람</b>(방향 · 빠르기). 흰 선, 1시간 최대 순간풍속이 20m/s 를 넘은 곳은 <b>주황</b>, 26m/s 는 <b>빨강</b>.
     관측소 사이는 이어 그린 추정이라 관측소에서 멀면 흐려진다. 1분마다 갱신.
     범례 옆 표는 강풍특보가 걸린 시군마다 그 구역에서 가장 센 지점 — 막대는 평균(진하게)과 1시간 최대 순간(옅게), 노란 금은 주의보 기준 순간 20m/s. 끝줄은 특보 밖에서 가장 센 곳, 맨 밑 색 띠는 순간풍속 범례.
@@ -247,36 +247,76 @@ document.addEventListener("pointermove", alWake, { passive: true });
 $("layers").addEventListener("pointerenter", () => { AL_HOVER = true; });
 $("layers").addEventListener("pointerleave", () => { AL_HOVER = false; });
 setAlRail(AL_RAIL);
-function renderLayers() {
-  if (LY_OPEN && !OV.has(LY_OPEN)) LY_OPEN = null;
-  // 이름 · 키 · ⓘ 만 — 설명은 ⓘ 에. 딸린 항목(지점 강수량 글자)은 부모(관측소) 밑에 들여 쓰고, 부모가 꺼져 있으면 흐리게
-  const item = o => `<label class="ly-it${o.parent ? " sub" : ""}${o.parent && !OV.has(o.parent) ? " off" : ""}"><input type="checkbox" data-ov="${o.id}" ${OV.has(o.id) ? "checked" : ""}${o.parent && !OV.has(o.parent) ? " disabled" : ""}>
-    <b>${o.label}</b>${o.key ? `<kbd>${o.key}</kbd>` : ""}<i class="inf" data-tip="ov-${o.id}" aria-label="설명">i</i></label>`;
+/* 한 줄 — 이름 · 키 · ⓘ(설명) · ▸(딸린 것). 딸린 항목은 부모가 꺼져 있으면 흐리게 */
+const lyItem = (o, sub) => `<label class="ly-it${o.parent ? " sub" : ""}${o.parent && !OV.has(o.parent) ? " off" : ""}" data-row="${o.id}"${sub ? ' data-sub="1"' : ""}><input type="checkbox" data-ov="${o.id}" ${OV.has(o.id) ? "checked" : ""}${o.parent && !OV.has(o.parent) ? " disabled" : ""}>
+    <b>${o.label}</b>${o.key ? `<kbd>${o.key}</kbd>` : "<span></span>"}<i class="inf" data-tip="ov-${o.id}" aria-label="설명">i</i>${sub ? lyMore(o.id, o.label) : "<span></span>"}</label>`;
+const lyMore = (id, t) => `<button type="button" class="ly-mo" data-mo="${id}" aria-expanded="${LY_SUB === id}" aria-label="${t} 더 고르기">▸</button>`;
+/* 층에 딸린 것 — 꺼진 층은 없다 */
+function lyKids(id) {
+  if (LY_GRP[id]) return OVL.filter(o => o.grp === id).map(o => lyItem(o)).join("");
+  if (!OV.has(id)) return "";
+  return OVL.filter(o => !o.grp && o.parent === id).map(o => lyItem(o)).join("") + (id === "snow" ? snowPaintRow() : id === "wind" ? windRow() : id === "temp" ? tempRow() : "");
+}
+function setLySub(id) {
+  clearTimeout(LY_SUB_T);
+  if (id === LY_SUB) return;
+  LY_SUB = id;
+  renderLyMenu();
+}
+/* 메뉴 · 옆 상자가 판 밖으로 나가지 않게 — 판이 낮으면 목록이 굴러가고, 옆 상자는 그 줄 높이에서 밑이 넘치면 위로, 오른쪽이 모자라면(폰) 왼쪽으로 물린다 */
+function placeLyMenu() {
+  const m = $("ly-menu"), list = m.querySelector(".ly-list"), sub = $("ly-sub");
+  if (m.hidden || !list) return;
+  const k = V?.k || 1, st = $("stage").getBoundingClientRect(), r = m.getBoundingClientRect(), room = Math.max(120, (st.bottom - r.top) / k - 14);
+  list.style.maxHeight = room.toFixed(0) + "px";
+  const row = LY_SUB && m.querySelector(`[data-row="${LY_SUB}"]`);
+  if (sub.hidden || !row) return;
+  sub.style.maxHeight = room.toFixed(0) + "px";
+  const wide = (st.right - r.left) / k - sub.offsetWidth - 8;
+  sub.style.left = Math.max(28, Math.min(m.offsetWidth + 3, wide)).toFixed(0) + "px";
+  sub.style.top = Math.max(0, Math.min(row.offsetTop - list.scrollTop - 5, room - sub.offsetHeight)).toFixed(0) + "px";
+}
+function renderLyMenu() {
+  const m = $("ly-menu"), was = m.querySelector(".ly-list")?.scrollTop || 0;
   let html = "";
   for (const o of OVL) {
-    if (!o.grp) { html += item(o) + (o.id === "snow" ? snowPaintRow() : o.id === "wind" ? windRow() : o.id === "temp" ? tempRow() : ""); continue; }
+    if (!o.grp) { if (!o.parent) html += lyItem(o, !!lyKids(o.id)); continue; }
     if (OVL.find(x => x.grp === o.grp) !== o) continue;            // 묶음은 첫 항목 자리에 한 번
-    const its = OVL.filter(x => x.grp === o.grp), top = its.filter(x => !x.parent), on = top.filter(x => OV.has(x.id)).length, open = LY_GOPEN.has(o.grp);
+    const its = OVL.filter(x => x.grp === o.grp), top = its.filter(x => !x.parent), on = top.filter(x => OV.has(x.id)).length;
     const all = its.filter(x => OV.has(x.id)).length;
-    html += `<div class="ly-ghd"><input type="checkbox" class="ly-gck" data-gck="${o.grp}" data-mix="${all && all < its.length ? 1 : ""}" ${all === its.length ? "checked" : ""} aria-label="${LY_GRP[o.grp]} 전부 켜고 끄기">`
-      + `<button type="button" class="ly-grp${on ? " on" : ""}" data-grp="${o.grp}" aria-expanded="${open}"><span class="car">${open ? "▾" : "▸"}</span><b>${LY_GRP[o.grp]}</b><small>${on}/${top.length} 켜짐</small></button></div>`
-      + (open ? `<div class="ly-gbody">${its.map(item).join("")}</div>` : "");
+    html += `<div class="ly-it ly-ghd" data-row="${o.grp}" data-sub="1"><input type="checkbox" class="ly-gck" data-gck="${o.grp}" data-mix="${all && all < its.length ? 1 : ""}" ${all === its.length ? "checked" : ""} aria-label="${LY_GRP[o.grp]} 전부 켜고 끄기">`
+      + `<button type="button" class="ly-grp" data-mo="${o.grp}"><b>${LY_GRP[o.grp]}</b></button><small class="${on ? "on" : ""}">${on}/${top.length}</small><span></span>${lyMore(o.grp, LY_GRP[o.grp])}</div>`;
   }
-  $("ly-menu").innerHTML = html;
-  for (const c of $("ly-menu").querySelectorAll("input[data-ov]")) c.onchange = () => setOverlay(c.dataset.ov, c.checked);
+  const kids = LY_SUB ? lyKids(LY_SUB) : "";
+  if (!kids) LY_SUB = null;
+  m.innerHTML = `<div class="ly-list">${html}</div><div id="ly-sub" class="${LY_GRP[LY_SUB] ? "g" : ""}"${kids ? "" : " hidden"}>${kids}</div>`;
+  const list = m.querySelector(".ly-list");
+  list.scrollTop = was; list.onscroll = placeLyMenu;
+  m.querySelector(`[data-row="${LY_SUB}"]`)?.classList.add("op");
+  for (const c of $("ly-menu").querySelectorAll("input[data-ov]")) c.onchange = () => { if (c.checked && !c.closest("#ly-sub")) LY_SUB = c.dataset.ov; setOverlay(c.dataset.ov, c.checked); };      // 켜면 딸린 것이 바로 옆에
   for (const b of $("ly-menu").querySelectorAll("button[data-snp]")) b.onclick = () => setSnowPaint(b.dataset.snp);
   for (const b of $("ly-menu").querySelectorAll("button[data-snm]")) b.onclick = () => setSnowMove(b.dataset.snm);
-  for (const b of $("ly-menu").querySelectorAll("button[data-wdm]")) b.onclick = () => setWindMove(b.dataset.wdm === "1");
+  for (const b of $("ly-menu").querySelectorAll("button[data-wdm]")) b.onclick = () => setWindMove(b.dataset.wdm);
   for (const b of $("ly-menu").querySelectorAll("button[data-wdt]")) b.onclick = () => setWindTbl(b.dataset.wdt === "1");
   for (const b of $("ly-menu").querySelectorAll("button[data-tp]")) b.onclick = () => setTemp(b.dataset.tp, b.dataset.v);
   for (const b of $("ly-menu").querySelectorAll("button[data-sni]")) b.onclick = () => setSnowIcon(b.dataset.sni === "on");
   for (const c of $("ly-menu").querySelectorAll("input[data-gck]")) { c.indeterminate = !!c.dataset.mix; c.onchange = () => grpCycle(c.dataset.gck); }
-  for (const b of $("ly-menu").querySelectorAll("button[data-grp]")) b.onclick = () => {
-    const g = b.dataset.grp;
-    LY_GOPEN.has(g) ? LY_GOPEN.delete(g) : LY_GOPEN.add(g);
-    try { localStorage.setItem("gn-ly-grp", JSON.stringify([...LY_GOPEN])); } catch {}
-    renderLayers();
-  };
+  for (const b of $("ly-menu").querySelectorAll("button[data-mo]")) b.onclick = ev => setLySub(ev.pointerType === "touch" && LY_SUB === b.dataset.mo ? null : b.dataset.mo);
+  placeLyMenu();
+}
+/* 마우스 — 줄에 올리면 잠깐 뒤 그 줄 것으로. 옆 상자로 비스듬히 건너가는 동안 다른 줄을 스쳐도 닫히지 않게 조금 기다린다 */
+$("ly-menu").addEventListener("pointerover", ev => {
+  if (ev.pointerType === "touch") return;
+  clearTimeout(LY_SUB_T);
+  const row = ev.target.closest(".ly-list [data-row]");
+  if (!row) return;
+  const want = row.dataset.sub ? row.dataset.row : null;
+  if (want !== LY_SUB) LY_SUB_T = setTimeout(() => setLySub(want), LY_SUB ? 280 : 120);
+});
+window.addEventListener("resize", placeLyMenu);
+function renderLayers() {
+  if (LY_OPEN && !OV.has(LY_OPEN)) LY_OPEN = null;
+  renderLyMenu();
   renderAlertLegend();
   renderStnLegend();
   renderRiverLegend();
@@ -311,6 +351,7 @@ $("ly-btn").onclick = () => {
   const open = $("ly-menu").hidden;
   $("ly-menu").hidden = !open;
   $("ly-btn").setAttribute("aria-expanded", String(open));
+  if (open) { LY_SUB = null; renderLyMenu(); } else clearTimeout(LY_SUB_T);
   if (open && LY_OPEN) setLyOpen(null);   // 메뉴와 범례가 같은 자리에 겹치지 않게
 };
 document.addEventListener("pointerdown", ev => {

@@ -73,6 +73,33 @@ function tpMap() {
   });
   return `<defs>${defs.join("")}</defs>${out.join("")}`;
 }
+/* 온도 막대 · 숫자 위인가 — 오른쪽 클릭하면 그 시군 기온 현황(11-misc). mx · my 는 지도 좌표 */
+function tpBarAt(mx, my) {
+  const N = tpNow();
+  if (!N || !TP_NAME || N.at.old) return null;
+  const W = FSN * 1.35 + 4;
+  return tpNums(N).find(({ p, n }) => { const x = V.toX(p.lx), y = V.toY(p.ly); return Math.abs(mx - x) <= Math.max(W, n.h) && my >= y + FSN * 0.5 && my <= y + FSN * 0.95 + n.fs * 1.2; })?.p.sigun || null;
+}
+/* 기온 현황 팝업 — 기상청 AWS 지점마다 오늘 0시부터(정시 값)와 단기예보 예상 최저 · 최고. 이미 지난 오늘 것은 적지 않는다(사용자 27-01-01) */
+async function tempPop(ev, sg) {
+  const pop = $("stn-pop"), rc = $("stage").getBoundingClientRect(), at = { clientX: ev.clientX, clientY: ev.clientY };
+  let j, err = "";
+  try { j = await getJson("/api/temp/stations"); } catch (e) { err = e.message; }
+  const l = (j?.stations?.[sg] || []).slice().sort((a, b) => a.avg - b.avg), N = tpNow(), bj = tpBj() && N?.rows.find(r => r[0] === sg)?.[1];
+  const t = v => (v == null ? "–" : `<span style="color:${tpCol(v)}">${tpTxt(v)}</span>`), when = h => (h ? `<small>${h.slice(0, 2)}시</small>` : "");
+  const now = new Date(Date.now() + 324e5).toISOString().replace(/\D/g, ""), today = now.slice(0, 8);
+  const fc = (j?.fc?.[sg] || []).filter(f => f.at > now.slice(0, 10)), iss = fc.map(f => f.tmfc).sort().at(-1);
+  const old = j?.tm ? dataAt(j.tm, 130) : null;
+  pop.innerHTML = `<div class="tpp"><div class="g">${escH(sg)} 기온${old ? ` <small class="${old.old ? "oldt" : ""}">${old.t} 관측 · ℃</small>` : ""}</div>`
+    + (bj ? `<p class="bj"><b>스방 시군</b> 지금 ${t(bj[1])} · 최저 ${t(bj[0])} ${when(bj[3])} · 최고 ${t(bj[2])} ${when(bj[4])}</p>` : "")
+    + (l.length ? `<table><tr><th>기상청 AWS</th><th>지금</th><th>평균</th><th>최저</th><th>최고</th></tr>${l.map(s => `<tr><td>${escH(s.name)}</td><td>${t(s.now)}</td><td>${t(s.avg)}</td><td>${t(s.lo)}${when(s.lo_at)}</td><td>${t(s.hi)}${when(s.hi_at)}</td></tr>`).join("")}</table>`
+      : `<p>${err ? "자료를 받지 못했다 — " + escH(err) : "오늘 관측이 아직 없다"}</p>`)
+    + (fc.length ? `<div class="g">예상 <small>단기예보 ${+iss.slice(6, 8)}일 ${iss.slice(8)}시 발표</small></div>${fc.map(f => `<p>${f.at.slice(0, 8) === today ? "오늘" : "내일"} ${f.k === "lo" ? "최저" : "최고"} <b>${t(f.v)}</b> <small>${f.lo < f.hi ? `곳에 따라 ${tpTxt(f.lo)} ~ ${tpTxt(f.hi)}` : ""}</small></p>`).join("")}`
+      : err ? "" : `<p><small>예상 최저 · 최고는 아직 받지 못했다</small></p>`)
+    + `<p class="nt">평균 · 최저 · 최고는 오늘 0시부터 정시 값</p></div>`;
+  popAt(pop, at, rc);
+  void pop.offsetWidth; pop.classList.add("open");
+}
 /* 재생 · 시각 옮기기 — 시각(정시)이 바뀔 때만 다시 그린다 */
 let TP_I = null;
 function tpHead() {

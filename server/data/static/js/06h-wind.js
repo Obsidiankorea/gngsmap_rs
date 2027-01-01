@@ -6,9 +6,9 @@
    강풍 화면(body.heat.gale): 땅은 풍속 색, 관측소마다 값, 오른쪽 카드는 시군마다 가장 센 곳. 폭염 · 겨울 화면과 같은 틀(06c setMode).
    호우 화면의 층: 비 색 위에 흰 선(순간 20m/s 를 넘은 곳은 주황 · 26 은 빨강)과 범례 옆 작은 표 — 강풍특보가 걸린 시군마다 가장 센 곳. */
 let WDBOX = [];                                            // 강풍 화면의 값 글자 자리 — 확대했을 때 읍면동 이름이 비켜 간다(02 drawEmdNames)
-let WND = null, WD_T = 0, WD_M = "g60", WD_MOVE = true, WD_TBL = true;
+let WND = null, WD_T = 0, WD_M = "g60", WD_MOVE = true, WD_HIDE = false, WD_TBL = true;      // WD_HIDE — 지도에 바람 선을 안 그린다(표만 볼 때, 사용자 27-01-01). 강풍 화면은 그대로
 try {
-  WD_M = localStorage.getItem("gn-wind-m") || "g60"; WD_MOVE = localStorage.getItem("gn-wind-move") !== "off"; WD_TBL = localStorage.getItem("gn-wind-tbl") !== "off";
+  WD_M = localStorage.getItem("gn-wind-m") || "g60"; WD_MOVE = localStorage.getItem("gn-wind-move") !== "off"; WD_TBL = localStorage.getItem("gn-wind-tbl") !== "off"; WD_HIDE = localStorage.getItem("gn-wind-hide") === "1";
 } catch {}
 /* 기준(주의보) 밑은 차분한 색으로 넓게 — 남색 → 남파랑 → 파랑 → 하늘 → 청록 → 초록 → 연두(노랑은 주의보 색과 헷갈려 뺐다). 기준부터 주황 · 빨강(사용자 27-01-01: 초록 한 가지로만 보인다) */
 const WD_COL = ["#46538C", "#5470D2", "#4590EA", "#33B2D8", "#2CBF96", "#5FCB5E", "#A9DE5C", "#FF9D3A", "#FF4A3D"];
@@ -135,7 +135,7 @@ function windAt(a, gx, gy) {
    1초에 서른 번. 느린 PC 는 알갱이를 줄이고, 그래도 느리면 세운다. 창이 가려지면 브라우저가 멈춘다 */
 const FL = { L: 18, key: "", raf: 0 };
 const flowStill = () => !WD_MOVE || FL.slow || matchMedia("(prefers-reduced-motion: reduce)").matches;
-const flowShown = () => (GALE || windLayer()) && windPts().length > 3 && !BV.on;
+const flowShown = () => (GALE || (windLayer() && !WD_HIDE)) && windPts().length > 3 && !BV.on;
 function flowStop() {
   cancelAnimationFrame(FL.raf); FL.raf = 0; FL.key = "";
   const c = $("wflow");
@@ -240,9 +240,12 @@ function flowTick(t) {
   if ((FL.cut || 1) > 0.35) { FL.cut = (FL.cut || 1) * 0.7; FL.P.length = Math.max(80, Math.round(FL.P.length * 0.7)); FL.gap = 33; }
   else if (FL.gap > 110) { FL.slow = true; toast("이 PC 에서는 바람 흐름이 버거워 멈춘 그림으로 바꿨다"); FL.key = ""; drawFlow(); }
 }
-function setWindMove(on) {
-  WD_MOVE = !!on; FL.slow = false; FL.cut = 1;
-  try { localStorage.setItem("gn-wind-move", on ? "on" : "off"); } catch {}
+/* v — "1" 흐름 · "0" 멈춤 · "h" 숨김. 강풍 화면의 ❚❚ 은 숨김을 건드리지 않는다(keep) */
+function setWindMove(v, keep) {
+  if (v !== "h") WD_MOVE = v === "1";
+  if (!keep) WD_HIDE = v === "h";
+  FL.slow = false; FL.cut = 1;
+  try { localStorage.setItem("gn-wind-move", WD_MOVE ? "on" : "off"); localStorage.setItem("gn-wind-hide", WD_HIDE ? "1" : "0"); } catch {}
   FL.key = ""; drawFlow(); renderWtbl(); if (GALE) renderGale(); renderLayers();
 }
 function setWindTbl(on) {
@@ -250,7 +253,8 @@ function setWindTbl(on) {
   try { localStorage.setItem("gn-wind-tbl", on ? "on" : "off"); } catch {}
   renderWtbl(); renderLayers();
 }
-const windMvBtn = () => `<button type="button" class="wmv" data-wmv title="${WD_MOVE ? "바람 흐름 멈추기" : "바람 흐르게"}" aria-label="${WD_MOVE ? "바람 흐름 멈추기" : "바람 흐르게"}">${WD_MOVE ? "❚❚" : "▶"}</button>`;
+const windMoving = () => WD_MOVE && (GALE || !WD_HIDE);
+const windMvBtn = () => { const t = windMoving() ? "바람 흐름 멈추기" : "바람 흐르게"; return `<button type="button" class="wmv" data-wmv title="${t}" aria-label="${t}">${windMoving() ? "❚❚" : "▶"}</button>`; };
 
 /* ── 지도에 그린다 ── 흐름 · 강풍 화면의 색면 · 값 · 특보 둘레 · 호우 화면의 표. 부르는 곳이 많다(특보 · 층 · 확대) — 같은 그림이면 지나간다 */
 function drawWind() {
@@ -389,12 +393,13 @@ function renderWtbl() {
   marksLate();
 }
 document.addEventListener("click", ev => {
-  if (ev.target.closest?.("[data-wmv]")) setWindMove(!WD_MOVE);
+  if (ev.target.closest?.("[data-wmv]")) setWindMove(windMoving() ? "0" : "1", !!GALE);
   else if (ev.target.closest?.("[data-wx]")) setOverlay("wind", false);
 });
-/* 레이어 메뉴 '바람' 밑의 두 줄 */
-const windRow = () => !OV.has("wind") ? "" : [["움직임", "wdm", WD_MOVE, "흐름", "멈춤"], ["범례 옆 표", "wdt", WD_TBL, "보기", "숨김"]].map(([t, a, on, y, n]) =>
-  `<div class="ly-it ly-snp"><span></span><b>${t}</b><span class="seg">${[[1, y], [0, n]].map(([v, l]) => `<button type="button" data-${a}="${v}" class="${!!v === on ? "on" : ""}" aria-pressed="${!!v === on}">${l}</button>`).join("")}</span></div>`).join("");
+/* 레이어 메뉴 '바람 ▸' 의 두 줄 */
+const windRow = () => !OV.has("wind") ? "" : [["움직임", "wdm", WD_HIDE ? "h" : WD_MOVE ? "1" : "0", [["1", "흐름", "바람 선이 흐른다"], ["0", "멈춤", "멈춘 그림 — 끝에 화살촉"], ["h", "숨김", "지도에 바람 선을 그리지 않는다 — 표만 볼 때(강풍 화면에서는 그대로 나온다)"]]],
+  ["범례 옆 표", "wdt", WD_TBL ? "1" : "0", [["1", "보기", "바람 센 곳 표를 범례 옆에"], ["0", "숨김", "표를 띄우지 않는다"]]]].map(([t, a, now, l]) =>
+  `<div class="ly-it ly-snp"><span></span><b>${t}</b><span class="seg">${l.map(([v, n, tip]) => `<button type="button" data-${a}="${v}" title="${tip}" class="${v === now ? "on" : ""}" aria-pressed="${v === now}">${n}</button>`).join("")}</span></div>`).join("");
 
 /* ── 강풍 화면의 카드 ── */
 function renderGale() {

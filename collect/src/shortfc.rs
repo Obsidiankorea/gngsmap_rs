@@ -3,7 +3,7 @@
 //! 발표(02 · 05 · … · 23시, +20분부터)마다 오늘~모레 끝까지 PCP 를 한 시각씩. 한 발표분을 다 받아야 완료,
 //! 덜 받았으면 다음 주기에 빠진 시각만. 아직 안 나온 발표분이면 직전 발표분. 발표분 3개만 남긴다.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Mutex};
 
 use chrono::{Duration, NaiveDateTime, NaiveTime, Timelike};
 use rusqlite::{OptionalExtension, params, types::Value as Sql};
@@ -222,6 +222,87 @@ fn prune(cx: &Ctx<'_>) -> Result<(), Fail> {
     Ok(())
 }
 
+/// 일 최저 · 최고 기온 칸 — 오늘 · 내일의 (요소, 효력 시각). 발표 뒤 효력만 있다
+fn temp_plan(base: NaiveDateTime, today: NaiveDateTime) -> Vec<(&'static str, NaiveDateTime)> {
+    (0..2)
+        .flat_map(|d| [("TMN", d, 6), ("TMX", d, 15)])
+        .map(|(var, d, h)| {
+            let at = NaiveTime::from_hms_opt(h, 0, 0).expect("시");
+            (var, (today.date() + Duration::days(d)).and_time(at))
+        })
+        .filter(|(_, ef)| *ef > base)
+        .collect()
+}
+
+/// 비어 온 (발표 · 요소 · 효력) — 같은 발표에는 다시 묻지 않는다
+static TEMP_EMPTY: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// 일 최저 · 최고 기온(기온 현황 팝업, 사용자 2027-01-01). 발표마다 많아야 네 번 부른다. 강수 예보와 따로라 실패해도 그쪽은 성공이다
+async fn temps(cx: &Ctx<'_>, tmfc: &str, at: &str) -> Result<Option<String>, Fail> {
+    let Ok(base) = NaiveDateTime::parse_from_str(&format!("{tmfc}00"), "%Y%m%d%H%M") else {
+        return Ok(None);
+    };
+    for (var, ef) in temp_plan(base, cx.now) {
+        let tmef = ef.format("%Y%m%d%H").to_string();
+        let have: bool = cx.st.con.query_row(
+            "SELECT EXISTS(SELECT 1 FROM fcst_temp WHERE tmef = ?1 AND var = ?2 AND tmfc >= ?3)",
+            [&tmef, var, tmfc],
+            |r| r.get(0),
+        )?;
+        let key = format!("{tmfc}{var}{tmef}");
+        let empty = |k: &String| {
+            TEMP_EMPTY
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains(k)
+        };
+        if have || empty(&key) {
+            continue;
+        }
+        let q = [
+            ("tmfc", tmfc.to_owned()),
+            ("tmef", format!("{tmef}00")),
+            ("vars", var.to_owned()),
+        ];
+        let text = match cx
+            .kma
+            .fetch_text(cx.st, "/api/typ01/cgi-bin/url/nph-dfs_shrt_grd", &q, true)
+            .await
+        {
+            Ok(t) => t,
+            Err(e) => return Ok(Some(format!("{var} {tmef}: {e}"))),
+        };
+        let vals = gridstore::parse_grid(&text);
+        if gridstore::empty(&vals) {
+            let mut m = TEMP_EMPTY.lock().unwrap_or_else(|e| e.into_inner());
+            if m.len() >= 32 {
+                m.remove(0);
+            }
+            m.push(key);
+            continue;
+        }
+        let tx = cx.st.con.unchecked_transaction()?;
+        for (x, y) in cells() {
+            let i = (y - 1) * gridstore::GRIDS.1 + (x - 1);
+            let v = usize::try_from(i).ok().and_then(|i| vals.get(i).copied());
+            let Some(v) = v.filter(|v| -50.0 < *v && *v < 60.0) else {
+                continue;
+            };
+            tx.execute(
+                "INSERT INTO fcst_temp(tmef, var, x, y, val, tmfc, fetched_at) VALUES(?1,?2,?3,?4,?5,?6,?7)
+                 ON CONFLICT(tmef, var, x, y) DO UPDATE SET val=excluded.val, tmfc=excluded.tmfc, fetched_at=excluded.fetched_at",
+                params![tmef, var, x, y, v, tmfc, at],
+            )?;
+        }
+        tx.commit()?;
+    }
+    let old = (cx.now - Duration::days(2)).format("%Y%m%d%H").to_string();
+    cx.st
+        .con
+        .execute("DELETE FROM fcst_temp WHERE tmef < ?1", [old])?;
+    Ok(None)
+}
+
 /// shortfc.collect
 pub async fn collect(cx: &Ctx<'_>) -> Result<(), Fail> {
     let at = cx.at();
@@ -234,6 +315,11 @@ pub async fn collect(cx: &Ctx<'_>) -> Result<(), Fail> {
         note = Some(format!("{:02}시 발표분 아직 없음", base.hour()));
     }
     prune(cx)?;
+    let warm = if res.missing {
+        None
+    } else {
+        temps(cx, &res.tmfc, &at).await?
+    };
 
     let ok = res.complete || res.saved > 0;
     let mut msg = format!("발표 {}시", py::slice(&res.tmfc, 8, 10));
@@ -248,6 +334,9 @@ pub async fn collect(cx: &Ctx<'_>) -> Result<(), Fail> {
     if let Some(n) = note {
         msg.push_str(&format!(" · {n}"));
     }
+    if let Some(w) = warm {
+        msg.push_str(&format!(" · 기온 못 받음({})", py::head(&w, 120)));
+    }
     cx.st.log_collect("short", ok, &at, &msg)?;
     Ok(())
 }
@@ -258,6 +347,24 @@ mod tests {
 
     fn t(s: &str) -> NaiveDateTime {
         NaiveDateTime::parse_from_str(s, "%Y%m%d%H%M").expect("시각")
+    }
+
+    /// 최저는 06시 · 최고는 15시 칸, 발표 뒤 것만
+    #[test]
+    fn 기온_칸() {
+        let p = |base, now| {
+            temp_plan(t(base), t(now))
+                .into_iter()
+                .map(|(v, e)| format!("{v}{}", e.format("%d%H")))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            p("202701010500", "202701010530"),
+            ["TMN0106", "TMX0115", "TMN0206", "TMX0215"]
+        );
+        assert_eq!(p("202701011700", "202701011840"), ["TMN0206", "TMX0215"]);
+        // 자정 넘어 어제 23시 발표
+        assert_eq!(p("202701012300", "202701020010")[0], "TMN0206");
     }
 
     #[test]

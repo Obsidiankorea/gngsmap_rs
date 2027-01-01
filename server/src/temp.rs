@@ -74,6 +74,95 @@ fn status(con: &Connection) -> anyhow::Result<Option<Value>> {
     Ok(Some(build(&obs)))
 }
 
+/// GET /api/temp/stations — 지점마다 오늘(0시부터) 지금 · 평균 · 최저 · 최고와 시군 예상 최저 · 최고(단기예보). 온도 막대 오른쪽 클릭 팝업
+pub async fn stations(
+    State(app): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    req: Request,
+) -> Response {
+    ported::read(app, peer, req, |_, con| {
+        Ok(by_station(con, crate::clock::now())?.map(|v| ported::json(&v)))
+    })
+    .await
+}
+
+fn by_station(con: &Connection, now: NaiveDateTime) -> anyhow::Result<Option<Value>> {
+    let Some(off) = Off::load(con)? else {
+        return Ok(None);
+    };
+    let day = now.format("%Y-%m-%d 00:00").to_string();
+    let obs = con
+        .prepare(
+            "SELECT stn, tm, ta FROM obs_hourly WHERE ta IS NOT NULL AND tm >= ?1 ORDER BY stn, tm",
+        )?
+        .query_map([&day], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<Vec<(String, String, f64)>>>()?;
+    let last = obs.iter().map(|o| o.1.as_str()).max();
+    let mut by: HashMap<&str, Vec<(f64, &str)>> = HashMap::new();
+    for (stn, tm, ta) in &obs {
+        if !off.contains(stn) && -50.0 < *ta && *ta < 60.0 && tm.len() == 16 {
+            by.entry(stn).or_default().push((*ta, &tm[11..]));
+        }
+    }
+    let hhmm = last.and_then(|t| t.get(11..));
+    let mut rows: HashMap<&str, Vec<Value>> = HashMap::new();
+    let mut stns: Vec<_> = by.into_iter().collect();
+    stns.sort_by(|a, b| a.0.cmp(b.0));
+    for (stn, l) in stns {
+        let Some((name, sig)) = site(stn) else {
+            continue;
+        };
+        let s = spread(&l);
+        let cur = l.iter().find(|v| Some(v.1) == hhmm).map(|v| v.0);
+        rows.entry(sig).or_default().push(
+            json!({"name": name, "now": cur, "avg": s[1], "lo": s[0], "lo_at": s[3], "hi": s[2], "hi_at": s[4], "n": s[5]}),
+        );
+    }
+    Ok(Some(
+        json!({"tm": last, "stations": rows, "fc": forecast(con, now)?}),
+    ))
+}
+
+/// 시군마다 오늘 · 내일 예상 최저 · 최고 — { 시군: [{d, k: "lo"|"hi", at, v: 칸 평균, lo, hi: 칸 최저 · 최고, tmfc}] }
+fn forecast(con: &Connection, now: NaiveDateTime) -> anyhow::Result<Value> {
+    let from = now.format("%Y%m%d00").to_string();
+    let got = con
+        .prepare("SELECT tmef, var, x, y, val, tmfc FROM fcst_temp WHERE tmef >= ?1 ORDER BY tmef")?
+        .query_map([&from], |r| {
+            Ok((
+                (r.get(0)?, r.get(1)?),
+                (r.get(2)?, r.get(3)?),
+                r.get(4)?,
+                r.get(5)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<((String, String), (i64, i64), f64, String)>>>()?;
+    let keys: BTreeSet<&(String, String)> = got.iter().map(|g| &g.0).collect();
+    let mut out = serde_json::Map::new();
+    for sig in ORDER.iter() {
+        let Some(xy) = crate::regions::SIGUN_XY.get(*sig) else {
+            continue;
+        };
+        let l: Vec<Value> = keys
+            .iter()
+            .filter_map(|k| {
+                let own: Vec<_> = got
+                    .iter()
+                    .filter(|g| g.0 == **k && xy.contains(&g.1))
+                    .collect();
+                let tmfc = own.iter().map(|g| g.3.as_str()).max()?;
+                let s = spread(&own.iter().map(|g| (g.2, "")).collect::<Vec<_>>());
+                let kind = if k.1 == "TMN" { "lo" } else { "hi" };
+                Some(json!({"at": k.0, "k": kind, "v": s[1], "lo": s[0], "hi": s[2], "tmfc": tmfc}))
+            })
+            .collect();
+        if !l.is_empty() {
+            out.insert((*sig).into(), json!(l));
+        }
+    }
+    Ok(Value::Object(out))
+}
+
 /// 스방 시군 현재기온 — 없거나 묵었으면 None(부르는 쪽이 기상청으로)
 pub(crate) fn bangjae(con: &Connection, now: NaiveDateTime) -> anyhow::Result<Option<Value>> {
     let from = (now - TimeDelta::hours(SPAN_H)).format(FMT).to_string();
@@ -272,6 +361,50 @@ mod tests {
             bangjae(&db(&[]), at("2027-01-01 07:20"))
                 .expect("답")
                 .is_none()
+        );
+    }
+
+    /// 지점마다 오늘 0시부터, 마지막 정시가 빠진 지점은 지금이 비고, 예보는 그 시군 칸 평균
+    #[test]
+    fn 지점별_오늘과_예보() {
+        let (a, b) = (stn_of("산청", 0), stn_of("산청", 1));
+        let con = db(&[
+            (&a, "2026-12-31 23:00", -20.0),
+            (&a, "2027-01-01 00:00", 1.0),
+            (&a, "2027-01-01 05:00", -4.0),
+            (&a, "2027-01-01 06:00", -3.0),
+            (&b, "2027-01-01 05:00", -99.9),
+            (&b, "2027-01-01 05:30", 2.0),
+        ]);
+        let xy = &crate::regions::SIGUN_XY["산청"];
+        for (i, v) in [(0, -6.0), (1, -8.0)] {
+            con.execute(
+                "INSERT INTO fcst_temp VALUES('2027010206','TMN',?1,?2,?3,'2027010105','x')",
+                rusqlite::params![xy[i].0, xy[i].1, v],
+            )
+            .expect("넣기");
+        }
+        let now = NaiveDateTime::parse_from_str("2027-01-01 06:20", FMT).expect("때");
+        let v = by_station(&con, now).expect("답").expect("값");
+        let s = &v["stations"]["산청"];
+        assert_eq!(
+            (&v["tm"], s.as_array().map(Vec::len)),
+            (&json!("2027-01-01 06:00"), Some(2))
+        );
+        assert_eq!(s[0]["now"], -3.0);
+        assert_eq!(s[0]["avg"], -2.0);
+        assert_eq!(
+            (&s[0]["lo"], &s[0]["lo_at"]),
+            (&json!(-4.0), &json!("05:00"))
+        );
+        assert_eq!(
+            (&s[0]["hi"], &s[0]["hi_at"]),
+            (&json!(1.0), &json!("00:00"))
+        );
+        assert_eq!(s[1]["now"], Value::Null);
+        assert_eq!(
+            v["fc"]["산청"][0],
+            json!({"at": "2027010206", "k": "lo", "v": -7.0, "lo": -8.0, "hi": -6.0, "tmfc": "2027010105"})
         );
     }
 

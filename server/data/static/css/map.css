@@ -18,7 +18,6 @@
   --bd: #A6B6C9;          /* 시군 경계 — 강수 청색 위에서도 보이게 밝게, 밑에 어두운 테두리(--bd-halo) */
   --bd-halo: rgba(9, 13, 19, .78);
   --coast: #8A9CB2;       /* 해안선·바깥 경계 — ⚠️ #4F6178 은 청색 칸 위에서 묻혀 땅 · 바다가 안 갈렸다(10-25) */
-  --zone: #A9BACD;        /* 권역 경계 */
   --road-1: #E0A24A; --road-2: #CDBB91; --road-3: #8E8878; --road-4: #6F7680;   /* 도로망 — 고속 · 국도 · 지방도(강수 청색과 안 겹치는 모래 · 주황 계열) */
   --halo: #090D13;        /* 글자 테두리 — 칠해진 칸 위에서도 읽히게 */
   --hatch: #8093A8;       /* 결측 빗금 */
@@ -60,7 +59,6 @@
   --land-nb: #F2F5F9;
   --bd: #56677D; --bd-halo: rgba(255, 255, 255, .85);
   --coast: #6C7D92;
-  --zone: #2E3D50;
   --road-1: #C26A12; --road-2: #8A7348; --road-3: #A39B8C; --road-4: #B4B9C0;
   --halo: #FFFFFF;
   --hatch: #6A7C92;
@@ -95,7 +93,6 @@
   --land-nb: #32363C;
   --bd: #C3CCD6; --bd-halo: rgba(30, 33, 38, .75);
   --coast: #A0AAB6;
-  --zone: #D3DAE2;
   --road-1: #F0B45A; --road-2: #D8C9A2; --road-3: #9A958A; --road-4: #858C95;
   --halo: #2B2F35;
   --hatch: #949FAC;
@@ -342,7 +339,7 @@ body.tools-auto.moving #tools { opacity: 1; pointer-events: auto; }
 /* 날거나 끄는 동안 통째로 옮긴다(camFrame) — 판 밖에 그린 것도 보이게 */
 #over { pointer-events: none; transform-origin: 0 0; overflow: visible; }
 #stage:is(.zooming, .panning) #over { will-change: transform; }
-/* 시군 · 권역 경계선은 GL(js/01b-gl.js GL_LAYERS) — 굵기 · 점선도 거기 */
+/* 시군 경계선은 GL(js/01b-gl.js GL_LAYERS) — 굵기 · 점선도 거기 */
 #over #hl { fill: color-mix(in oklab, var(--accent) 12%, transparent); stroke: var(--accent); stroke-width: 3;
   opacity: 0; transition: opacity .2s; }
 #over #hl.on { opacity: 1; }
@@ -2440,18 +2437,26 @@ body.sj-on > header, body.sj-on #stage, body.sj-on #tl, body.sj-on #rail { displ
 #sj .hcond { margin: 8px 0 0; padding: 7px 12px; border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0;
   background: color-mix(in oklab, var(--raised) 60%, transparent); font-size: 12.5px; color: var(--ink-2); line-height: 1.5; }
 #sj .hcond span { display: block; font: 700 11px var(--sans); letter-spacing: .1em; color: var(--ink-3); margin-bottom: 2px; }
-/* 레이어 묶음(05-layers LY_GRP) — 접힌 한 줄: ▸ 이름 · 켜진 수. 펼치면 항목을 한 칸 들여 */
-.ly-grp { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; margin: 2px 0;
-  border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-.ly-grp:hover { background: color-mix(in oklab, var(--accent) 10%, transparent); }
-.ly-grp .car { justify-self: center; color: var(--ink-2); font-size: 18px; line-height: 1; }
-.ly-grp b { font-size: 15px; }
-.ly-grp small { font: 600 11.5px var(--sans); color: var(--ink-3); }
-.ly-grp.on small { color: var(--accent); }
-.ly-ghd { display: grid; grid-template-columns: 20px 1fr; align-items: center; gap: 2px; padding-left: 10px; margin: 2px 0; }
-.ly-ghd .ly-grp { margin: 0; grid-template-columns: 16px 1fr auto; gap: 6px; }
-.ly-gbody { margin-left: 10px; padding-left: 4px; border-left: 1px solid var(--line); }
-.ly-gbody .ly-it b { white-space: nowrap; }
+/* 레이어 메뉴 — 작은 글자 · 좁은 폭. 딸린 것은 오른쪽 상자(#ly-sub)로(05-layers LY_SUB). 판이 낮으면 목록만 굴러간다 */
+#ly-menu { min-width: 0; padding: 0; }
+#ly-menu .ly-list, #ly-sub { box-sizing: border-box; width: max-content; padding: 4px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+#ly-menu .ly-it { grid-template-columns: 15px 1fr auto 14px 11px; gap: 7px; padding: 4px 6px; border-radius: 6px; }
+#ly-menu .ly-it.op { background: color-mix(in oklab, var(--accent) 14%, transparent); }
+#ly-menu .ly-it b { font-size: 12.5px; line-height: 1.3; white-space: nowrap; }
+#ly-menu .ly-it kbd { font-size: 9.5px; padding: 0 4px; }
+#ly-menu .ly-it .inf { width: 14px; height: 14px; font-size: 9.5px; border-width: 1px; }
+#ly-menu :is(.ly-it input, .ly-gck) { width: 15px; height: 15px; border-radius: 4px; }
+#ly-menu :is(.ly-it input, .ly-gck)::after { font-size: 10.5px; }
+#ly-menu .ly-it small { margin: 0; font: 600 10.5px var(--sans); } #ly-menu .ly-it small.on { color: var(--accent); }
+.ly-mo { padding: 0; border: 0; background: none; color: var(--ink-3); font: 600 11px/1 var(--sans); cursor: pointer; } .ly-it:hover .ly-mo, .ly-it.op .ly-mo { color: var(--accent); }
+#ly-sub { position: absolute; z-index: 1; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 16px 40px rgba(0,0,0,.35); }
+#ly-sub > .ly-it { grid-template-columns: 15px 1fr auto 14px; } #ly-sub > .ly-it > :nth-child(5) { display: none; }
+#ly-sub:not(.g) > .ly-it.sub { margin-left: 0; } #ly-sub.g > .ly-it.sub { margin-left: 18px; }
+#ly-sub > .ly-snp { grid-template-columns: 1fr auto; gap: 12px; } #ly-sub > .ly-snp > span:first-child { display: none; }
+#ly-sub > .ly-it + .ly-snp, #ly-sub > .ly-snp + .ly-snp { padding-top: 2px; }
+#ly-sub .seg { border-radius: 6px; } #ly-sub .seg button { padding: 3px 7px; font-size: 11px; }
+/* 묶음(LY_GRP) 한 줄 — 이름 · 켜진 수 */
+.ly-grp { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 /* 지역 여건(app/terrain.py) — 눈여겨볼 꼬리표는 호박색, 참고는 회색. 상황판단 목록 · 상세 · 지도 지구 카드 같이 */
 .tf { font-style: normal; font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 4px; white-space: nowrap;
   color: #F5C66B; background: color-mix(in oklab, #F5A524 16%, transparent); border: 1px solid color-mix(in oklab, #F5A524 45%, transparent); }

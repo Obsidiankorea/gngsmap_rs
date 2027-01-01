@@ -50,6 +50,16 @@ CREATE TABLE IF NOT EXISTS fcst_short (
   PRIMARY KEY (tmfc, var, tmef, x, y)
 );
 -- 발표분을 끝까지 다 받았는가. 덜 받은 발표분은 다음 주기에 이어 받는다.
+-- 단기예보 일 최저(TMN, 06시 칸) · 최고(TMX, 15시 칸) 기온 — 오늘 · 내일. 새 발표가 덮어쓴다(지난 것은 마지막 발표 값이 남는다)
+CREATE TABLE IF NOT EXISTS fcst_temp (
+  tmef TEXT NOT NULL,                  -- 'YYYYMMDDHH'
+  var  TEXT NOT NULL,                  -- 'TMN' | 'TMX'
+  x INTEGER NOT NULL, y INTEGER NOT NULL,
+  val  REAL NOT NULL,                  -- ℃
+  tmfc TEXT NOT NULL,                  -- 'YYYYMMDDHH' 발표
+  fetched_at TEXT NOT NULL,
+  PRIMARY KEY (tmef, var, x, y)
+);
 CREATE TABLE IF NOT EXISTS fcst_short_run (
   tmfc TEXT PRIMARY KEY,
   complete INTEGER NOT NULL,
