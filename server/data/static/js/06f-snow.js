@@ -152,6 +152,34 @@ function drawFall(dots, sc) {
 }
 /* 500m 칸마다 0 없음 · 1 = 눈 · 2 = 비/눈 — 5km 칸 값(ptg)으로. 경남 땅만. 눈 층이 꺼졌거나 눈이 없으면 null */
 let PTYM = null;
+/* 눈 예상이 시군 땅에서 차지하는 비율(%) — 예측 5km 칸(SNOW.fcg[시], 1 눈 · 2 비/눈 · 4 눈날림 · 5 빗방울눈날림)을 500m 칸에 씌워 센다. { 시군: {1: %, …} }, 자료가 없으면 null */
+let FCSH = new Map(), FCSH_K = null;
+function snowFcShare(h) {
+  const g = SNOW?.fcg?.[h], db = META?.grids?.dfs;
+  if (!g || !db || g.length !== db.w * db.h) return null;
+  if (!(MEMD instanceof Uint16Array)) { if (!MEMD) loadEmd().then(() => drawSnow()); return null; }
+  if (FCSH_K !== SNOW.fcg) { FCSH = new Map(); FCSH_K = SNOW.fcg; }
+  if (FCSH.has(h)) return FCSH.get(h);
+  const hb = META.grids.hr, [A, B, C] = META.grids.dfs_to_hr.col, [Dd, E, F] = META.grids.dfs_to_hr.row, det = A * E - B * Dd, n = {}, all = {};
+  for (let r = 0; r < hb.h; r++) for (let c = 0; c < hb.w; c++) {
+    const sg = EMDN.get(MEMD[r * hb.w + c])?.sigun;
+    if (!sg) continue;
+    all[sg] = (all[sg] || 0) + 1;
+    const x = c + hb.i0 - C, y = r + hb.j0 - F, c5 = Math.round((E * x - B * y) / det) - db.i0, r5 = Math.round((A * y - Dd * x) / det) - db.j0, t = c5 >= 0 && c5 < db.w && r5 >= 0 && r5 < db.h ? +g[r5 * db.w + c5] : 0;
+    if (t && t !== 3) { const o = n[sg] ||= {}; o[t] = (o[t] || 0) + 1; }
+  }
+  for (const [sg, o] of Object.entries(n)) for (const t in o) o[t] = o[t] / all[sg] * 100;
+  FCSH.set(h, n);
+  return n;
+}
+/* 예상 딱지 — { t: '눈날림', pct: '12%', tip: '눈 3% · 눈날림 9%' }. 눈과 눈날림이 섞이면 넓은 쪽 이름에 비율은 둘을 더한 것 */
+function snowFcLab(sg, c) {
+  const o = snowFcShare(c.h)?.[sg], p = v => (v < 1 ? "1% 미만" : Math.round(v) + "%"), base = c.k === "snow" ? "눈" : "비/눈";
+  const ks = c.k === "snow" ? [1, 4] : [2, 5], sum = o ? (o[ks[0]] || 0) + (o[ks[1]] || 0) : 0;
+  if (!sum) return { t: base, pct: "", tip: "" };
+  return { t: c.k === "snow" && (o[4] || 0) > (o[1] || 0) ? "눈날림" : base, pct: sum < 1 ? "1%" : p(sum),
+    tip: [[1, "눈"], [4, "눈날림"], [2, "비/눈"], [5, "빗방울 · 눈날림"]].filter(([t]) => o[t]).map(([t, n]) => `${n} ${p(o[t])}`).join(" · ") };
+}
 function snowPtyMask() {
   if (!snowOn() || BV.on || !snowGrid() || !/[12]/.test(SNOW.ptg)) return null;
   if (!(MEMD instanceof Uint16Array)) { if (!MEMD) loadEmd().then(() => drawSnow()); return null; }
@@ -237,11 +265,11 @@ function drawSnow() {
   const chips = Object.entries((!CASE && SNOW.fc) || {}).map(([sg, c]) => {
     const ft = FEAT.find(f => f.properties.sigun === sg);
     if (!ft) return "";
-    const f = Math.max(10, FSN * 0.46), txt = `${+c.h}시~ ${c.k === "snow" ? "눈" : "비/눈"}`, w = txt.length * f * 0.66 + f * 1.3, h = f * 1.55;
+    const f = Math.max(10, FSN * 0.46), fl = snowFcLab(sg, c), txt = `${+c.h}시~ ${fl.t}${fl.pct ? " " + fl.pct : ""}`, w = txt.length * f * 0.66 + f * 1.3, h = f * 1.55;
     const x = V.toX(ft.properties.lx), y = V.toY(ft.properties.ly) - FSN * 0.62 - h - 3;
     SNBOX.push({ x0: x - w / 2, x1: x + w / 2, y0: y, y1: y + h, sn: true });
     const at = (c.emd || []).join(" · ") + (c.n > (c.emd || []).length ? ` 등 ${c.n}곳` : "");
-    return `<g class="snc2 ${c.k}${dim(sg)}"><title>${escH(`${sg} ${+c.h}시부터 ${c.k === "snow" ? "눈" : "비/눈"} 예상(초단기예측 강수형태)${at ? ` — ${at}` : ""}`)}</title>
+    return `<g class="snc2 ${c.k}${dim(sg)}"><title>${escH(`${sg} ${+c.h}시부터 ${fl.t} 예상(초단기예측 강수형태)${fl.tip ? ` — 시군 땅 중 ${fl.tip}` : ""}${at ? ` — ${at}` : ""}`)}</title>
       <rect x="${(x - w / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${(h / 2).toFixed(1)}"/>
       <text x="${x.toFixed(1)}" y="${(y + h / 2).toFixed(1)}" style="font-size:${f.toFixed(1)}px">${escH(txt)}</text></g>`;
   }).join("");
@@ -581,7 +609,7 @@ function snowMsgs() {
   }
   for (const [sg, c] of Object.entries(SNOW.fc || {}))
     out.push({ k: `f|${sg}|${c.k}|${c.h}`, tm: SNOW.pty_tm || SNOW.tm, t: hmOf(SNOW.pty_tm || SNOW.tm), cls: c.k === "snow" ? "c-sn" : "c-mx", ic: "➜",
-      html: `<b>${escH(sg)}</b> <b>${+c.h}시부터 ${c.k === "snow" ? "눈" : "비/눈"}</b> 예상${escH(at(c))}` });
+      html: `<b>${escH(sg)}</b> <b>${+c.h}시부터 ${snowFcLab(sg, c).t}</b> 예상${escH(at(c))}` });
   const best = new Map();                                // 시군마다 24시간 새 눈이 가장 많은 지점 — 주의보 70% 이상이거나 주의보를 넘은 곳
   for (const s of SNOW.stations || []) { const t = snowLv(s); if (t && (t.lv !== "w1" || t.pct >= 70) && !(best.get(s.sigun)?.t.d >= t.d)) best.set(s.sigun, { s, t }); }
   for (const [sg, { s, t }] of best)

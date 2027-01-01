@@ -332,6 +332,30 @@ fn pty_cells(vals: &[f64]) -> String {
     )
 }
 
+/// 예측 강수형태 칸 — pty_cells 에 눈날림을 나눈 것: 4 눈날림 · 5 빗방울눈날림. 눈이 끼인 칸이 없으면 빈 글
+fn fc_cells(vals: &[f64]) -> String {
+    let s: String = gridstore::crop_dfs(vals).map_or_else(
+        |_| String::new(),
+        |g| {
+            g.iter()
+                .map(|v| match v.trunc() {
+                    3.0 => '1',
+                    2.0 => '2',
+                    1.0 | 5.0 => '3',
+                    7.0 => '4',
+                    6.0 => '5',
+                    _ => '0',
+                })
+                .collect()
+        },
+    );
+    if s.contains(['1', '2', '4', '5']) {
+        s
+    } else {
+        String::new()
+    }
+}
+
 /// 가장 최근 실황 강수형태 — (시각, 읍면동마다, 5km 칸마다)
 type PtyNow = (Option<String>, Pty, String);
 
@@ -630,11 +654,11 @@ pub async fn collect(cx: &Ctx<'_>) -> Result<(), Fail> {
     let mut data = data;
     if let Some(now_tm) = pty_tm.as_deref() {
         // 앞으로 3시간 강수형태(초단기예측) → 지도 칩 · 지난 판과 견준 바뀜 기록 → '지금 볼 것' 상자(사용자 12-20)
-        let fc = match pty_fc(cx).await? {
-            Ok(fcs) => fc_val(&pty_v, &fcs),
+        let (fc, fcg) = match pty_fc(cx).await? {
+            Ok((fcs, grids)) => (fc_val(&pty_v, &fcs), grids),
             Err(e) => {
                 errs.push(format!("강수형태 예측: {}", py::head(&e.0, 60)));
-                Val::Obj(Vec::new())
+                (Val::Obj(Vec::new()), Vec::new())
             }
         };
         let cutoff = (cx.now - Duration::hours(2))
@@ -643,6 +667,10 @@ pub async fn collect(cx: &Ctx<'_>) -> Result<(), Fail> {
         let ch = changes_val(prev_snow(cx)?.as_ref(), now_tm, &pty_v, &cutoff);
         if let Val::Obj(v) = &mut data {
             v.push(("fc".into(), fc));
+            // 시각마다 5km 칸 — 화면이 시군 땅에서 차지하는 비율을 센다(사용자 2027-01-01)
+            if !fcg.is_empty() {
+                v.push(("fcg".into(), Val::Obj(fcg)));
+            }
             v.push(("changes".into(), ch));
             if !cells.is_empty() {
                 v.push(("ptg".into(), pyjson::s(&cells)));
@@ -838,15 +866,18 @@ fn fc_val(now: &Pty, fcs: &[(String, Pty)]) -> Val {
     Val::Obj(out)
 }
 
+/// (정시마다 읍면동 강수형태, 정시마다 5km 칸 글 fc_cells)
+type FcHours = (Vec<(String, Pty)>, Vec<(String, Val)>);
+
 /// 초단기예측 강수형태 — 앞으로 1~3시간 정시. 발표분은 10분 칸에서 한 칸 물러선 것(forecast 와 같다), 비었으면 그 앞 발표분
-async fn pty_fc(cx: &Ctx<'_>) -> Result<Result<Vec<(String, Pty)>, KmaError>, Fail> {
+async fn pty_fc(cx: &Ctx<'_>) -> Result<Result<FcHours, KmaError>, Fail> {
     let t: NaiveDateTime = cx
         .now
         .with_second(0)
         .and_then(|t| t.with_nanosecond(0))
         .expect("분");
     let base = t - Duration::minutes(i64::from(t.minute() % 10)) - Duration::minutes(10);
-    let mut out = Vec::new();
+    let (mut out, mut grids) = (Vec::new(), Vec::new());
     for h in 1..=3 {
         let target = (base + Duration::hours(h)).with_minute(0).expect("정시");
         let tmef = target.format("%Y%m%d%H%M").to_string();
@@ -870,10 +901,15 @@ async fn pty_fc(cx: &Ctx<'_>) -> Result<Result<Vec<(String, Pty)>, KmaError>, Fa
             }
         }
         if !gridstore::empty(&vals) {
-            out.push((target.format("%H").to_string(), pty_by_emd(&vals)?));
+            let h = target.format("%H").to_string();
+            let g = fc_cells(&vals);
+            if !g.is_empty() {
+                grids.push((h.clone(), pyjson::s(&g)));
+            }
+            out.push((h, pty_by_emd(&vals)?));
         }
     }
-    Ok(Ok(out))
+    Ok(Ok((out, grids)))
 }
 
 #[cfg(test)]
@@ -1000,6 +1036,10 @@ mod tests {
         assert_eq!(&s[..7], "1230010");
         assert_eq!(&s[43..45], "20");
         assert_eq!(pty_cells(&[1.0; 10]), "");
+        // 예측은 눈날림을 나눈다 — 눈이 끼인 칸이 없으면 빈 글
+        let s = fc_cells(&g);
+        assert_eq!((&s[..7], &s[43..45]), ("1230040", "50"));
+        assert_eq!(fc_cells(&vec![1.0; 149 * 253]), "");
     }
 
     #[test]
