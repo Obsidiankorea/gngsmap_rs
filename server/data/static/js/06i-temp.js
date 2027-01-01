@@ -121,9 +121,11 @@ function tpList() {
   const rows = all.slice(0, Math.max(3, Math.min(all.length, Math.floor(room / RH + 0.01)))), c = v => `style="color:${tpCol(v)}"`, pc = v => (tpX(N, v) * 100).toFixed(1);
   box.style.setProperty("--rh", RH.toFixed(1) + "px");
   box.classList.toggle("oldv", N.at.old);
+  // 가장 낮은 최저 둘 · 가장 높은 최고 둘은 굵게(사용자 27-01-01) — 같은 값이면 같이
+  const lo2 = N.rows.map(r => r[1][0]).sort((a, b) => a - b)[1], hi2 = N.rows.map(r => r[1][2]).sort((a, b) => b - a)[1];
   const steps = [N.lo, Math.round((N.lo + N.hi) / 2), N.hi];
   box.innerHTML = `<div class="r c"><span class="${N.at.old ? "oldt" : ""}">${N.at.t}</span><span>${tpAv()}</span><span>최저</span><span class="src" title="${tpSrc()[1]}">${tpSrc()[0]}</span><span>최고</span></div>`
-    + rows.map(([s, [lo, av, hi]]) => `<div class="r"><b ${c(av)}>${s}</b><em ${c(av)}>${tpTxt(av)}</em><i ${c(lo)}>${tpTxt(lo)}</i><div class="t"><u style="left:${pc(lo)}%;width:${Math.max(5, pc(hi) - pc(lo)).toFixed(1)}%;background:linear-gradient(90deg,${tpCol(lo)},${tpCol(hi)})"></u><s style="left:${pc(av)}%"></s></div><i class="x" ${c(hi)}>${tpTxt(hi)}</i></div>`).join("")
+    + rows.map(([s, [lo, av, hi]]) => `<div class="r"><b ${c(av)}>${s}</b><em ${c(av)}>${tpTxt(av)}</em><i${lo <= lo2 ? ' class="w"' : ""} ${c(lo)}>${tpTxt(lo)}</i><div class="t"><u style="left:${pc(lo)}%;width:${Math.max(5, pc(hi) - pc(lo)).toFixed(1)}%;background:linear-gradient(90deg,${tpCol(lo)},${tpCol(hi)})"></u><s style="left:${pc(av)}%"></s></div><i class="x${hi >= hi2 ? " w" : ""}" ${c(hi)}>${tpTxt(hi)}</i></div>`).join("")
     + (rows.length < all.length ? `<div class="h"><small>외 ${all.length - rows.length}곳</small></div>` : "")
     + `<div class="g"><div style="background:linear-gradient(90deg,${Array.from({ length: 9 }, (_, i) => tpCol(N.lo + (N.hi - N.lo) * i / 8)).join(",")})"></div><p>${steps.map((v, i) => `<span>${(Number.isInteger(v) ? String(v) : v.toFixed(1)).replace("-", "−")}${i === 2 ? "℃" : ""}</span>`).join("")}</p></div>`;
   box.style.top = $("ly-btn").offsetTop + "px";

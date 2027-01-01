@@ -172,13 +172,16 @@ function snowFcShare(h) {
   FCSH.set(h, n);
   return n;
 }
-/* 예상 딱지 — { t: '눈날림', pct: '12%', tip: '눈 3% · 눈날림 9%' }. 눈과 눈날림이 섞이면 넓은 쪽 이름에 비율은 둘을 더한 것 */
+/* 예상 딱지 — { t: '눈', pct: '4~20%', tip: '22시 눈날림 4% → 23시 눈 12% · 눈날림 8%' }. 비율은 시작하는 시각 ~ 3시간 안에 가장 넓은 시각(사용자 27-01-01), 눈 · 눈날림 · 비/눈을 더한 것.
+   이름은 가장 넓은 시각에 넓은 쪽. 시각은 시작부터 몇 시간 뒤인지로 줄 세운다(자정을 넘는다) */
 function snowFcLab(sg, c) {
-  const o = snowFcShare(c.h)?.[sg], p = v => (v < 1 ? "1% 미만" : Math.round(v) + "%"), base = c.k === "snow" ? "눈" : "비/눈";
-  const ks = c.k === "snow" ? [1, 4] : [2, 5], sum = o ? (o[ks[0]] || 0) + (o[ks[1]] || 0) : 0;
-  if (!sum) return { t: base, pct: "", tip: "" };
-  return { t: c.k === "snow" && (o[4] || 0) > (o[1] || 0) ? "눈날림" : base, pct: sum < 1 ? "1%" : p(sum),
-    tip: [[1, "눈"], [4, "눈날림"], [2, "비/눈"], [5, "빗방울 · 눈날림"]].filter(([t]) => o[t]).map(([t, n]) => `${n} ${p(o[t])}`).join(" · ") };
+  const base = c.k === "snow" ? "눈" : "비/눈", p = v => (v < 1 ? "1% 미만" : Math.round(v) + "%"), KS = [[1, "눈"], [4, "눈날림"], [2, "비/눈"], [5, "빗방울 · 눈날림"]];
+  const hs = Object.keys(SNOW?.fcg || {}).map(h => ({ h, d: (+h - +c.h + 24) % 24, o: snowFcShare(h)?.[sg] })).filter(e => e.d < 12 && e.o).sort((a, b) => a.d - b.d);
+  for (const e of hs) { e.sum = KS.reduce((s, [t]) => s + (e.o[t] || 0), 0); e.n = Math.max(1, Math.round(e.sum)); }
+  if (!hs.length || hs[0].d) return { t: base, pct: "", tip: "" };
+  const a = hs[0], m = hs.reduce((x, e) => (e.n > x.n ? e : x)), sn = (m.o[1] || 0) + (m.o[4] || 0), mx = (m.o[2] || 0) + (m.o[5] || 0);
+  return { t: mx > sn ? "비/눈" : (m.o[4] || 0) > (m.o[1] || 0) ? "눈날림" : "눈", pct: (m.n > a.n ? a.n + "~" : "") + m.n + "%",
+    tip: hs.map(e => `${+e.h}시 ${KS.filter(([t]) => e.o[t]).map(([t, n]) => `${n} ${p(e.o[t])}`).join(" · ")}`).join(" → ") };
 }
 function snowPtyMask() {
   if (!snowOn() || BV.on || !snowGrid() || !/[12]/.test(SNOW.ptg)) return null;
