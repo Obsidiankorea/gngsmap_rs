@@ -318,7 +318,8 @@ pub(crate) fn stored(layer: &str) -> Option<Stored> {
             .contains(&n)
             .then_some(Stored::Vsrt(usize::try_from(n).ok()?));
     }
-    ["obs15", "obs60", "obsday", "odam"]
+    // ta = 기온(℃ + 100) — 겨울 화면의 분포
+    ["obs15", "obs60", "obsday", "odam", "ta"]
         .into_iter()
         .find(|k| *k == layer)
         .map(Stored::Obs)
@@ -586,6 +587,7 @@ mod tests {
     #[test]
     fn layer_names() {
         assert_eq!(stored("obs60"), Some(Stored::Obs("obs60")));
+        assert_eq!(stored("ta"), Some(Stored::Obs("ta")));
         assert_eq!(stored("vsrt"), Some(Stored::Vsrt(1)));
         assert_eq!(stored("vsrt+3"), Some(Stored::Vsrt(3)));
         assert_eq!(stored("vsrt 06"), Some(Stored::Vsrt(6)));

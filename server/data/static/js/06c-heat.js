@@ -41,7 +41,7 @@ async function loadHeat() {
   if (!HEAT && !OV.has("temp")) { HT = null; drawHeat(); tpList(); marksLate(); return; }
   if (!HEAT) await loadTemp();                             // 호우 화면의 '기온' 층(06i)
   else if (GALE) await loadWind();
-  else if (COLD) { try { CD = await getJson("/api/cold"); } catch (e) { CD = { err: e.message, rows: [] }; } }
+  else if (COLD) await loadCold();
   else { try { HT = await getJson("/api/heat"); } catch (e) { HT = { err: e.message, rows: [] }; } }
   if (HEAT) {
     try { const j = test ? testAlerts() : await getJson("/api/alerts"); HT_AL = parseAlerts(j); } catch (e) { HT_AL = { err: e.message }; }
@@ -89,6 +89,7 @@ function setMode(n, save = true) {
 /* 기온 글자 자리 — 이름 옆 그림 · 강수 값이 비킨다 */
 function tempBoxes() {
   if (!HEAT) return tpBoxes();
+  if (COLD) return cdBoxes();
   return !HT ? [] : FEAT.filter(t => t.properties.kind !== "nb").map(({ properties: p }) => {
     const x = V.toX(p.lx), y = V.toY(p.ly), f = FSN; return { x0: x - f * 0.85, x1: x + f * 0.85, y0: y + f * 0.6, y1: y + f * 1.25 }; });
 }
@@ -97,6 +98,7 @@ function drawHeat() {
   if (!t) return;
   const names = tpMap();                                   // 시군명 색 · 막대(다른 화면이면 색을 벗긴다)
   drawWind();
+  if (GL_OK && !(COLD && CD_L === "ta")) cdPaint(false);
   if (GALE) return drawGale();
   if (COLD) return drawCold();
   const D = htData(), by = Object.fromEntries((D?.rows || []).map(r => [r.sigun, r]));

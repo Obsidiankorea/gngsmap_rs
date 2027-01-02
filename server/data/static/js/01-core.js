@@ -301,6 +301,7 @@ function setTheme(th) {
   applyTheme(th);
   try { localStorage.setItem("gn-theme", th); } catch {}
   LUTS.clear(); OFF.clear();
+  if (COLD) cdPaint();
   glTheme(); draw(); buildLegend(); buildPlay(); buildTL();
   if ($("fall").firstChild) drawSnow();                 // 내리는 눈의 색
 }

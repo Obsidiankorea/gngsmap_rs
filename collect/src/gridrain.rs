@@ -2,6 +2,7 @@
 //!
 //! - `grid`: 500m NetCDF(`sfc_grid_nc_down.php`) rn_15m · rn_60m · rn_day 를 경남 상자로 잘라 둔다, 60분 정각 메움,
 //!   같은 시각 관측소 매분. NetCDF 는 `nc.rs`(좁은 HDF5 리더)가 읽고, 모르는 꼴이면 `Unsupported` 로 멈춘다.
+//! - 기온(같은 자료의 ta)은 30분마다 한 장 — 겨울 화면의 기온 분포(2027-01-02). 못 받아도 `grid` 의 실패로 치지 않는다.
 //! - `odam`: 동네예보 실황 RN1 5km.
 //! - 누적 구간(gridview.acc_window · span_hours)은 메움 칸 수를 정하는 데만 쓴다. 그 구간이 짧아도 5일은 거슬러 메운다([`BACK_MIN`]).
 
@@ -90,6 +91,59 @@ async fn fetch_hr(cx: &Ctx<'_>, obs: &str, tm: &str) -> Result<Hr, Fail> {
         "NetCDF 가 아니다: {}",
         py::head(head, 60)
     )))
+}
+
+/// 기온 층 — 영하가 있어 100 을 더해 둔다(저장 꼴은 음수를 결측으로 친다). 화면이 다시 뺀다
+pub const TA_LAYER: &str = "ta";
+pub const TA_BASE: f64 = 100.0;
+
+/// 기온을 물을 시각 — 6분 물러선 30분 칸과 그 앞 칸
+fn ta_slots(now: NaiveDateTime) -> [NaiveDateTime; 2] {
+    let t = hr_slots(now)[0];
+    let t = t - Duration::minutes(i64::from(t.minute() % 30));
+    [t, t - Duration::minutes(30)]
+}
+
+/// 경남 상자의 기온(℃) → 저장할 값. 자료의 눈금(단위)이 바뀌었으면 그리지 않는다
+fn ta_store(full: &[f64]) -> Result<Vec<f64>, String> {
+    let a = gridstore::crop_hr(full);
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    for v in a.iter().filter(|v| v.is_finite()) {
+        (lo, hi) = (lo.min(*v), hi.max(*v));
+    }
+    if lo > hi {
+        return Err("값이 없다".into());
+    }
+    if lo < -50.0 || hi > 50.0 {
+        return Err(format!("기온이 아니다({lo:.1} ~ {hi:.1})"));
+    }
+    Ok(a.iter().map(|v| v + TA_BASE).collect())
+}
+
+/// 500m 기온 한 장 — 받은 시각(이미 있으면 그것)과 못 받은 까닭
+async fn ta_grid(cx: &Ctx<'_>) -> Result<(Option<String>, Option<String>), Fail> {
+    for t in ta_slots(cx.now) {
+        let tm = stamp(t);
+        if gridstore::has(cx.st, TA_LAYER, &tm) {
+            return Ok((Some(tm), None));
+        }
+        let why = match fetch_hr(cx, "ta", &tm).await {
+            Ok(Hr::NotYet) => continue,
+            Ok(Hr::Grid(full)) => match ta_store(&full) {
+                Ok(a) => {
+                    gridstore::save(cx.st, TA_LAYER, &tm, &a)
+                        .map_err(|e| Fail::Io(e.to_string()))?;
+                    return Ok((Some(tm), None));
+                }
+                Err(e) => e,
+            },
+            Ok(Hr::Failed(e)) => e,
+            Err(Fail::Unsupported(e)) => e.to_string(),
+            Err(e) => return Err(e),
+        };
+        return Ok((None, Some(why)));
+    }
+    Ok((None, None))
 }
 
 fn save_hr(cx: &Ctx<'_>, layer: &str, tm: &str, full: &[f64]) -> Result<(), Fail> {
@@ -311,7 +365,8 @@ pub async fn collect_grid(cx: &Ctx<'_>) -> Result<(), Fail> {
     } else {
         0
     };
-    gridstore::prune_obs(cx.st, &["obs15", "obs60", "obsday"], cx.now);
+    let (ta, ta_why) = ta_grid(cx).await?;
+    gridstore::prune_obs(cx.st, &["obs15", "obs60", "obsday", TA_LAYER], cx.now);
     let ok = failed.is_empty();
     got.sort();
     got.dedup();
@@ -326,6 +381,12 @@ pub async fn collect_grid(cx: &Ctx<'_>) -> Result<(), Fail> {
     }
     if stn_new > 0 {
         msg.push_str(&format!(" · 관측소 {stn_new}"));
+    }
+    if let Some(t) = ta {
+        msg.push_str(&format!(" · 기온 {}:{}", &t[8..10], &t[10..12]));
+    }
+    if let Some(e) = ta_why {
+        msg.push_str(&format!(" · 기온 못 받음({e})"));
     }
     if !failed.is_empty() || !stn_failed.is_empty() {
         let all: Vec<String> = failed.iter().chain(&stn_failed).cloned().collect();
@@ -470,6 +531,46 @@ mod tests {
         assert_eq!(
             hr_slots(t("202612040005")),
             [t("202612032350"), t("202612032340")]
+        );
+    }
+
+    #[tokio::test]
+    async fn 기온은_30분마다_한_장() {
+        let b = crate::testkit::Bench::new(|_| Some("# 자료 없음\n".into())).await;
+        let asked = |b: &crate::testkit::Bench| {
+            b.asked("obs=ta")
+                .iter()
+                .map(|u| u.split("tm=").nth(1).expect("tm")[..12].to_owned())
+                .collect::<Vec<_>>()
+        };
+        // 14:37 → 14:30, 아직 없으면 14:00. 둘 다 없으면 실패도 아니다
+        assert_eq!(
+            ta_grid(&b.at("202612271437")).await.expect("받기"),
+            (None, None)
+        );
+        assert_eq!(asked(&b), ["202612271430", "202612271400"]);
+        // 앞 장이 있으면 그것 — 새 장만 묻는다
+        gridstore::save(&b.st, TA_LAYER, "202612271400", &[97.5]).expect("저장");
+        let got = ta_grid(&b.at("202612271437")).await.expect("받기");
+        assert_eq!(got, (Some("202612271400".into()), None));
+        assert_eq!(asked(&b), ["202612271430"]);
+        gridstore::save(&b.st, TA_LAYER, "202612271430", &[97.5]).expect("저장");
+        ta_grid(&b.at("202612271457")).await.expect("받기");
+        assert!(asked(&b).is_empty(), "받은 것은 다시 묻지 않는다");
+    }
+
+    #[test]
+    fn 기온_저장_꼴() {
+        let n = nc::N * nc::N;
+        let mut a = vec![-9.7; n];
+        a[754 * nc::N + 1121] = f64::NAN; // 경남 상자의 첫 칸
+        let s = ta_store(&a).expect("저장할 값");
+        assert!(s[0].is_nan());
+        assert_eq!(gridstore::encode(&s[..2]), [255, 255, 0x87, 0x03]); // 결측 · 903 = (−9.7 + 100) × 10
+        assert!(ta_store(&vec![f64::NAN; n]).is_err());
+        assert!(
+            ta_store(&vec![273.1; n]).is_err(),
+            "절대온도로 바뀌면 그리지 않는다"
         );
     }
 

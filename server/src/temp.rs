@@ -115,7 +115,7 @@ fn by_station(con: &Connection, now: NaiveDateTime) -> anyhow::Result<Option<Val
         let s = spread(&l);
         let cur = l.iter().find(|v| Some(v.1) == hhmm).map(|v| v.0);
         rows.entry(sig).or_default().push(
-            json!({"name": name, "now": cur, "avg": s[1], "lo": s[0], "lo_at": s[3], "hi": s[2], "hi_at": s[4], "n": s[5]}),
+            json!({"stn": stn, "name": name, "now": cur, "avg": s[1], "lo": s[0], "lo_at": s[3], "hi": s[2], "hi_at": s[4], "n": s[5]}),
         );
     }
     Ok(Some(

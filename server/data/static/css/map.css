@@ -1774,17 +1774,17 @@ body.heat.cold .cc { display: flex; }
 .cd-ly button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .cd-kpi { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .cd-kpi b { font-size: calc(21px * var(--k, 1)); }
-.cdr { display: grid; grid-template-columns: calc(108px * var(--k, 1)) repeat(5, minmax(0, 1fr)) calc(112px * var(--k, 1)); align-items: center;
+.cdr { display: grid; grid-template-columns: calc(104px * var(--k, 1)) repeat(3, minmax(0, 1fr)) calc(78px * var(--k, 1)) minmax(0, 1fr) calc(112px * var(--k, 1)); align-items: center;
   gap: calc(6px * var(--k, 1)); min-height: calc(30px * var(--k, 1)); padding: 0 6px; border-radius: 8px;
   font: 700 calc(14px * var(--k, 1)) var(--mono); font-variant-numeric: tabular-nums; }
-.cdr > span { text-align: right; }
-.cdr > span em { font-style: normal; font-weight: 600; color: var(--ink-3); }
+.cdr > span { text-align: right; white-space: nowrap; }
+.cdr > span em { font-size: .86em; font-style: normal; font-weight: 600; color: var(--ink-3); }
 .cdr > span.near { color: var(--lv-watch); } .cdr > span.watch { color: #EE8B2B; } .cdr > span.warn { color: #F2704F; }
 .cdr.h { min-height: calc(20px * var(--k, 1)); font: 600 calc(11px * var(--k, 1)) var(--sans); color: var(--ink-3); }
 .cdr.h span:first-child { text-align: left; }
 .cdr:not(.h):hover, .cdr.hov { background: color-mix(in oklab, var(--accent) 13%, transparent); }
-.cdb { display: flex; flex-wrap: wrap; gap: 3px; justify-content: flex-end; }
-.cdb i { padding: 1px 6px; border-radius: 5px; font: 700 calc(11px * var(--k, 1)) var(--sans); font-style: normal; color: var(--ink); background: color-mix(in oklab, var(--lv-watch) 28%, transparent); }
+.cdb { display: flex; flex-wrap: nowrap; gap: 3px; justify-content: flex-end; }
+.cdb i { white-space: nowrap; padding: 1px 4px; border-radius: 5px; font: 700 calc(10px * var(--k, 1)) var(--sans); font-style: normal; color: var(--ink); background: color-mix(in oklab, var(--lv-watch) 28%, transparent); }
 .cdb i.watch { color: #1A1400; background: var(--lv-watch); } .cdb i.warn { color: #fff; background: var(--lv-warn); }
 @container (max-width: 520px) { .cdr { grid-template-columns: calc(92px * var(--k, 1)) repeat(5, minmax(0, 1fr)); } .cdr > :last-child { display: none; } }
 #c-cd { container-type: inline-size; }

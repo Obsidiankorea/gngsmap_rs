@@ -53,7 +53,7 @@ const AGED: [(&str, &str); 5] = [
     ("bangjae_temp", "tm"),
 ];
 /// gridstore.GRID_OF 차례
-const GRID_LAYERS: [&str; 6] = ["obs15", "obs60", "obsday", "odam", "vsrt", "shrt"];
+const GRID_LAYERS: [&str; 7] = ["obs15", "obs60", "obsday", "odam", "vsrt", "shrt", "ta"];
 const GRID_KEEP_DAYS: i64 = 3;
 const GRID_KEEP_HOURLY_DAYS: i64 = 9;
 const GRID_KEEP_RUNS: usize = 3;

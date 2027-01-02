@@ -24,3 +24,26 @@ body.tp-noal #ly-alerts, body.tp-nosm #snowmsg { visibility: hidden; }
 #tplist .t s { position: absolute; top: -2px; width: 1.6px; height: 7px; margin-left: -.8px; border-radius: 1px; background: var(--ink); }
 #tplist .g { margin-top: 5px; } #tplist .g div { height: 3px; border-radius: 2px; }
 #tplist .g p { display: flex; justify-content: space-between; margin: 2px 0 0; font-size: 9px; color: var(--ink-2); }
+/* 겨울 화면의 기온 층(js/06g-cold.js) — 분포 위의 막대 · 지점 숫자, 오른쪽 표 */
+#tempg .cdbar .k { fill: #06101F; opacity: .9; } #tempg .cdbar .e { fill: #0E1826; stroke: #fff; stroke-width: 1.3; } #tempg .cdbar .m { fill: #fff; }
+#tempg .cdp { fill: #fff; opacity: .85; stroke: #06101F; stroke-width: .8; } #tempg text.cdv { font-family: var(--sans); fill: #E8F0FA; } #tempg :is(.cdbar, .cdp, .cdv).dim { opacity: .3; }
+.cdt { grid-template-columns: calc(96px * var(--k, 1)) minmax(0, 1fr) repeat(2, calc(39px * var(--k, 1))) calc(68px * var(--k, 1)) calc(30px * var(--k, 1)) calc(102px * var(--k, 1)); min-height: calc(33px * var(--k, 1)); font-size: calc(13px * var(--k, 1)); }
+.cdt .nm2 { display: flex; align-items: center; align-self: center; line-height: 1.3; } .cdt > span em { font-size: .88em; }
+.cdt > span { white-space: nowrap; } .cdt > span b { font-weight: 700; } .cdt.det { cursor: pointer; } .cdt .nm2 small { margin: 0 0 0 5px; overflow: hidden; text-overflow: ellipsis; }
+.cdt .ar { display: inline-block; flex: none; width: 13px; font: 400 calc(12px * var(--k, 1)) var(--sans); color: var(--ink-3); } .cdt .cdb { flex-wrap: nowrap; } .cdt .cdb i { padding: 1px calc(3px * var(--k, 1)); font-size: calc(10px * var(--k, 1)); white-space: nowrap; }
+.cdc { display: grid; grid-template-columns: calc(36px * var(--k, 1)) minmax(0, 1fr) calc(36px * var(--k, 1)); gap: calc(5px * var(--k, 1)); align-items: center; } .cdc > :first-child { text-align: right; } .cdc > :last-child { text-align: left; }
+.cdc .t { position: relative; height: calc(8px * var(--k, 1)); border-radius: 99px; background: color-mix(in oklab, var(--ink) 11%, transparent); }
+.cdc .t i { position: absolute; top: calc(-8px * var(--k, 1)); bottom: calc(-8px * var(--k, 1)); width: 1px; background: var(--ink); opacity: .1; } .cdc .t i.z { opacity: .3; }
+.cdc .t u { position: absolute; top: 0; bottom: 0; border-radius: 99px; } .cdc .t em { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); }
+.cdc .t s { position: absolute; top: 50%; width: 9px; height: 9px; margin: -4.5px; border-radius: 50%; }
+.cdc .t.ax { height: 12px; background: none; } .cdc .ax span { position: absolute; transform: translateX(-50%); }
+.cdt.sub { min-height: calc(25px * var(--k, 1)); font-size: calc(12px * var(--k, 1)); } .cdt.sub .nm2 { padding-left: calc(13px * var(--k, 1)); font-size: calc(12.5px * var(--k, 1)); font-weight: 600; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; } .cdt.sub .day { grid-column: 3 / -1; text-align: left; padding-left: 8px; font-size: .85em; font-weight: 600; color: var(--ink-3); } .cdt.sub .cdc .t { height: 2px; }
+#ht-lg .cdl { width: 150px; height: 6px; border-radius: 4px; } #ht-lg .cdn { width: 150px; justify-content: space-between; font-size: 10px; }
+.cd-ly .bg { margin-left: 6px; border-left: 1px solid var(--line); border-radius: 0 999px 999px 0; font-weight: 600; } .cd-ly .bg b { color: var(--ink); }
+/* 좁은 판 — 아침 최저(막대 왼쪽 끝과 비슷하다)를 빼고, 더 좁으면 특보 기준도 */
+@container (max-width: 560px) { .cdt { grid-template-columns: calc(96px * var(--k, 1)) minmax(0, 1fr) calc(39px * var(--k, 1)) calc(68px * var(--k, 1)) calc(30px * var(--k, 1)) calc(102px * var(--k, 1)); } .cdt:not(.sub) > :nth-child(4) { display: none; } }
+@container (max-width: 470px) { .cdt { grid-template-columns: calc(96px * var(--k, 1)) minmax(0, 1fr) calc(39px * var(--k, 1)) calc(68px * var(--k, 1)) calc(30px * var(--k, 1)); } }
+@container (max-width: 520px) and (min-width: 471px) { .cdt > .cdb:last-child { display: flex; } }
+/* 시군명 옆 특보 글자 */
+#tempg .cdtag { --c: var(--al-watch); } #tempg .cdtag.warn { --c: var(--al-warn); } #tempg .cdtag.severe { --c: var(--al-severe); } #tempg .cdtag.dim { opacity: .3; }
+#tempg .cdtag rect { fill: rgba(6, 12, 22, .5); stroke: var(--c); stroke-width: 1.5; } #tempg .cdtag text { font-family: var(--sans); text-anchor: start; fill: #fff; stroke: rgba(6, 12, 22, .75); }
