@@ -172,16 +172,18 @@ function snowFcShare(h) {
   FCSH.set(h, n);
   return n;
 }
-/* 예상 딱지 — { t: '눈', pct: '4~20%', tip: '22시 눈날림 4% → 23시 눈 12% · 눈날림 8%' }. 비율은 시작하는 시각 ~ 3시간 안에 가장 넓은 시각(사용자 27-01-01), 눈 · 눈날림 · 비/눈을 더한 것.
+/* 시군 땅에서 차지하는 넓이 — %는 강수확률로 읽혀서 말로(사용자 27-01-01) */
+const snowFcWide = v => (v < 10 ? "극소" : v < 50 ? "일부" : v < 90 ? "대부분" : "전지역");
+/* 예상 딱지 — { t: '눈', wide: '일부→대부분', tip: '22시 눈날림 14%(일부) → 23시 눈 42% · 눈날림 18%(대부분)' }. 넓이는 시작하는 시각 → 3시간 안에 가장 넓은 시각, 눈 · 눈날림 · 비/눈을 더한 것.
    이름은 가장 넓은 시각에 넓은 쪽. 시각은 시작부터 몇 시간 뒤인지로 줄 세운다(자정을 넘는다) */
 function snowFcLab(sg, c) {
   const base = c.k === "snow" ? "눈" : "비/눈", p = v => (v < 1 ? "1% 미만" : Math.round(v) + "%"), KS = [[1, "눈"], [4, "눈날림"], [2, "비/눈"], [5, "빗방울 · 눈날림"]];
   const hs = Object.keys(SNOW?.fcg || {}).map(h => ({ h, d: (+h - +c.h + 24) % 24, o: snowFcShare(h)?.[sg] })).filter(e => e.d < 12 && e.o).sort((a, b) => a.d - b.d);
-  for (const e of hs) { e.sum = KS.reduce((s, [t]) => s + (e.o[t] || 0), 0); e.n = Math.max(1, Math.round(e.sum)); }
-  if (!hs.length || hs[0].d) return { t: base, pct: "", tip: "" };
-  const a = hs[0], m = hs.reduce((x, e) => (e.n > x.n ? e : x)), sn = (m.o[1] || 0) + (m.o[4] || 0), mx = (m.o[2] || 0) + (m.o[5] || 0);
-  return { t: mx > sn ? "비/눈" : (m.o[4] || 0) > (m.o[1] || 0) ? "눈날림" : "눈", pct: (m.n > a.n ? a.n + "~" : "") + m.n + "%",
-    tip: hs.map(e => `${+e.h}시 ${KS.filter(([t]) => e.o[t]).map(([t, n]) => `${n} ${p(e.o[t])}`).join(" · ")}`).join(" → ") };
+  for (const e of hs) { e.sum = KS.reduce((s, [t]) => s + (e.o[t] || 0), 0); e.w = snowFcWide(e.sum); }
+  if (!hs.length || hs[0].d) return { t: base, wide: "", tip: "" };
+  const a = hs[0], m = hs.reduce((x, e) => (e.sum > x.sum ? e : x)), sn = (m.o[1] || 0) + (m.o[4] || 0), mx = (m.o[2] || 0) + (m.o[5] || 0);
+  return { t: mx > sn ? "비/눈" : (m.o[4] || 0) > (m.o[1] || 0) ? "눈날림" : "눈", wide: (m.w !== a.w ? a.w + "→" : "") + m.w,
+    tip: hs.map(e => `${+e.h}시 ${KS.filter(([t]) => e.o[t]).map(([t, n]) => `${n} ${p(e.o[t])}`).join(" · ")}(${e.w})`).join(" → ") };
 }
 function snowPtyMask() {
   if (!snowOn() || BV.on || !snowGrid() || !/[12]/.test(SNOW.ptg)) return null;
@@ -268,11 +270,11 @@ function drawSnow() {
   const chips = Object.entries((!CASE && SNOW.fc) || {}).map(([sg, c]) => {
     const ft = FEAT.find(f => f.properties.sigun === sg);
     if (!ft) return "";
-    const f = Math.max(10, FSN * 0.46), fl = snowFcLab(sg, c), txt = `${+c.h}시~ ${fl.t}${fl.pct ? " " + fl.pct : ""}`, w = txt.length * f * 0.66 + f * 1.3, h = f * 1.55;
+    const f = Math.max(10, FSN * 0.46), fl = snowFcLab(sg, c), txt = `${+c.h}시~ ${fl.t}${fl.wide ? " " + fl.wide : ""}`, w = [...txt].reduce((n, c) => n + (/[가-힣→]/.test(c) ? 0.95 : 0.55), 0) * f + f * 1.1, h = f * 1.55;
     const x = V.toX(ft.properties.lx), y = V.toY(ft.properties.ly) - FSN * 0.62 - h - 3;
     SNBOX.push({ x0: x - w / 2, x1: x + w / 2, y0: y, y1: y + h, sn: true });
     const at = (c.emd || []).join(" · ") + (c.n > (c.emd || []).length ? ` 등 ${c.n}곳` : "");
-    return `<g class="snc2 ${c.k}${dim(sg)}"><title>${escH(`${sg} ${+c.h}시부터 ${fl.t} 예상(초단기예측 강수형태)${fl.tip ? ` — 시군 땅 중 ${fl.tip}` : ""}${at ? ` — ${at}` : ""}`)}</title>
+    return `<g class="snc2 ${c.k}${dim(sg)}"><title>${escH(`${sg} ${+c.h}시부터 ${fl.t} 예상(초단기예측 강수형태)${fl.tip ? ` — 시군 땅에서 차지하는 넓이 ${fl.tip}` : ""}${at ? ` — ${at}` : ""}`)}</title>
       <rect x="${(x - w / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${(h / 2).toFixed(1)}"/>
       <text x="${x.toFixed(1)}" y="${(y + h / 2).toFixed(1)}" style="font-size:${f.toFixed(1)}px">${escH(txt)}</text></g>`;
   }).join("");
