@@ -163,6 +163,9 @@ function drawCold() {
 }
 
 /* 한 칸 — 값과 그 값이 특보 기준에 걸리면 색 */
+/* 평균 · 순간풍속 — 기준(server obs.rs levels 와 같은 값)에 걸린 숫자에만 색 */
+const cdWlv = (v, t) => (v == null ? "" : ["warn", "watch", "near"].find((_, i) => v >= t[i]) || "");
+const cdWind = r => `<span class="${cdWlv(r.ws, [21, 14, 10])}" title="평균 · 순간풍속 m/s — 노란색은 강풍주의보 기준(평균 14 · 순간 20)에 가까움">${r.ws == null ? "—" : r.ws.toFixed(1)}<em class="${cdWlv(r.wss, [26, 20, 15])}">${r.wss == null ? "" : `·${r.wss.toFixed(1)}`}</em></span>`;
 const cdV = (v, f, lv) => `<span class="${lv || ""}">${v == null ? "—" : f(v)}</span>`;
 function renderCold() {
   const D = CD, L = CD_LY[CD_L], k = V?.k || 1, rows = [...(D?.rows || [])];
@@ -192,7 +195,7 @@ function renderCold() {
     const one = v => v.toFixed(1);
     body.innerHTML = `<div class="ht-kpi cd-kpi">${kpi}</div>` + (N ? cdTable(N, rows) :
       ""
-      + `<div class="cdr h"><span>시군 · 지점</span><span>기온</span><span>체감</span><span>아침 최저</span><span>바람 · 순간</span><span>실효습도</span><span>특보 기준</span></div>`
+      + `<div class="cdr h"><span>시군 · 지점</span><span>기온</span><span>체감</span><span>아침 최저</span><span>바람·순간 m/s</span><span>실효습도</span><span>특보 기준</span></div>`
       + rows.map(r => {
         const badge = Object.entries({ cold: "한파", wind: "강풍", dry: "건조" }).filter(([key]) => r.lv[key])
           .map(([key, n]) => `<i class="${r.lv[key]}" title="${n} ${CD_LV[r.lv[key]][0]}">${n}${r.lv[key] === "near" ? "↗" : ""}</i>`).join("");
@@ -201,7 +204,7 @@ function renderCold() {
         return `<div class="cdr det" data-s="${r.sigun}" title="${escH(tip)}">`
           + `<div class="nm2"><small>${r.sigun}</small>${escH(r.stn)}</div>`
           + cdV(r.ta, one) + cdV(r.feel, one) + cdV(r.tmin, one, r.lv.cold)
-          + `<span class="${r.lv.wind}">${r.ws == null ? "—" : one(r.ws)}<em>${r.wss == null ? "" : `·${one(r.wss)}`}</em></span>`
+          + cdWind(r)
           + cdV(r.he, v => `${Math.round(v)}%`, r.lv.dry)
           + `<div class="cdb">${badge}</div></div>`;
       }).join(""))
@@ -238,13 +241,13 @@ $("cd-ly").onclick = ev => {
 /* 기온 층의 표 — 시군마다 막대, 누르면 지점이 추운 차례로 펼쳐진다 */
 function cdTable(N, rows) {
   const t = v => (v == null ? "—" : `<b style="color:${tpCol(v)}">${tpTxt(v)}</b>`), pc = v => (cdX(N, v) * 100).toFixed(1);
-  return `<div class="cdr cdt h"><span>시군 · 추운 곳</span><div class="cdc"><span>최저</span><div class="t ax">${cdTicks(N).map(v => `<span style="left:${pc(v)}%">${String(v).replace("-", "−")}</span>`).join("")}</div><span>최고</span></div><span>체감</span><span>아침</span><span>바람 · 순간</span><span>습도</span><span>특보 기준</span></div>`
+  return `<div class="cdr cdt h"><span>시군 · 추운 곳</span><div class="cdc"><span>최저</span><div class="t ax">${cdTicks(N).map(v => `<span style="left:${pc(v)}%">${String(v).replace("-", "−")}</span>`).join("")}</div><span>최고</span></div><span>체감</span><span>아침</span><span>바람·순간 m/s</span><span>습도</span><span>특보 기준</span></div>`
     + rows.filter(r => N.rows[r.sigun]).map(r => {
       const [lo, av, hi, st] = N.rows[r.sigun], open = CD_X.has(r.sigun);
       const badge = Object.entries({ cold: "한파", wind: "강풍", dry: "건조" }).filter(([k]) => r.lv[k]).map(([k, n]) => `<i class="${r.lv[k]}" title="${n} ${CD_LV[r.lv[k]][0]}">${n}${r.lv[k] === "near" ? "↗" : ""}</i>`).join("");
       const tip = `${r.sigun} 평균 ${tpTxt(av)}℃ — 가장 추운 곳 ${st[0].name} ${tpTxt(lo)}℃ · 따뜻한 곳 ${st.at(-1).name} ${tpTxt(hi)}℃${r.drop != null ? ` · 아침 최저가 전날보다 ${Math.abs(r.drop)}℃ ${r.drop > 0 ? "내려감" : "오름"}` : ""} · 누르면 지점 ${st.length}곳`;
       return `<div class="cdr cdt det" data-s="${r.sigun}" title="${escH(tip)}"><div class="nm2" style="color:${tpCol(av)}"><span class="ar">${open ? "▾" : "▸"}</span>${r.sigun}<small>${escH(st[0].name)}</small></div>${cdCell(N, lo, av, hi)}<span>${t(r.feel)}</span><span>${t(r.tmin)}</span>`
-        + `<span class="${r.lv.wind}">${r.ws == null ? "—" : r.ws.toFixed(1)}<em>${r.wss == null ? "" : `·${r.wss.toFixed(1)}`}</em></span><span class="${r.lv.dry}">${r.he == null ? "—" : `${Math.round(r.he)}%`}</span><div class="cdb">${badge}</div></div>`
+        + cdWind(r) + `<span class="${r.lv.dry}">${r.he == null ? "—" : `${Math.round(r.he)}%`}</span><div class="cdb">${badge}</div></div>`
         + (open ? st.map(s => `<div class="cdr cdt sub"><div class="nm2">${escH(s.name)}</div>${cdCell(N, s.now, s.now, s.now, true)}<span class="day">오늘 ${tpTxt(s.lo)} ~ ${tpTxt(s.hi)}</span></div>`).join("") : "");
     }).join("");
 }

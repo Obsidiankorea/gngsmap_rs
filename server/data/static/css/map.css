@@ -1780,6 +1780,7 @@ body.heat.cold .cc { display: flex; }
 .cdr > span { text-align: right; white-space: nowrap; }
 .cdr > span em { font-size: .86em; font-style: normal; font-weight: 600; color: var(--ink-3); }
 .cdr > span.near { color: var(--lv-watch); } .cdr > span.watch { color: #EE8B2B; } .cdr > span.warn { color: #F2704F; }
+.cdr > span em.near { color: var(--lv-watch); } .cdr > span em.watch { color: #EE8B2B; } .cdr > span em.warn { color: #F2704F; }
 .cdr.h { min-height: calc(20px * var(--k, 1)); font: 600 calc(11px * var(--k, 1)) var(--sans); color: var(--ink-3); }
 .cdr.h span:first-child { text-align: left; }
 .cdr:not(.h):hover, .cdr.hov { background: color-mix(in oklab, var(--accent) 13%, transparent); }
